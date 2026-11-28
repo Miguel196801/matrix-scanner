@@ -991,19 +991,13 @@ def esegui_palestra_staffetta_eod(bot_token, profili_attivi, forza=False):
         print("[PALESTRA] Watchlist vuota in impostazioni.json: uscita.")
         return False
 
-    tks_dl = set(wl_tks) | {"SPY", "^VIX", "EURUSD=X"}
+    tks_dl = set(wl_tks) | {"SPY", "^VIX"}
     tr_att = trk.get("trade_attivo")
     if isinstance(tr_att, dict) and tr_att.get("ticker"):
         tks_dl.add(str(tr_att["ticker"]).strip().upper())
 
     print(f"[PALESTRA] Avvio check EOD su {len(wl_tks)} titoli Watchlist ({oggi_iso})...")
-    raw = _scarica_batch_ohlc(sorted(tks_dl), period="1y")
-    multi_flag = len(tks_dl) > 1
-    ohlc_map = {}
-    for tk in tks_dl:
-        df_t = _estrai_df_da_batch(raw, tk, multi_flag)
-        if df_t is not None and not df_t.empty:
-            ohlc_map[tk] = df_t
+    ohlc_map, eurusd = _scarica_batch_ohlc(sorted(tks_dl), period="1y")
 
     spy_df = ohlc_map.get("SPY")
     if spy_df is None or spy_df.empty or len(spy_df) < 15:
@@ -1025,9 +1019,6 @@ def esegui_palestra_staffetta_eod(bot_token, profili_attivi, forza=False):
             spy_stato = "giallo"
     else:
         spy_stato = "verde" if spy_now > spy_sma10 else "rosso"
-
-    fx_df = ohlc_map.get("EURUSD=X")
-    eurusd = float(pd.to_numeric(fx_df["Close"], errors="coerce").dropna().iloc[-1]) if (fx_df is not None and not fx_df.empty) else 1.10
 
     # Scarica .info in parallelo per Scudo Tom Nash v2 e S-Score
     def _fetch_info(tk):
