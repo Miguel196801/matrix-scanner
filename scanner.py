@@ -8709,6 +8709,31 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
     # Carica stato Palestra e calcola KPI live (riusa eventuale prezzo live solo per il trade aperto)
     tracker_pal = _carica_staffetta_tracker_ro()
     staffetta_res = st.session_state.get("staffetta_tom_nash")
+    # Fallback automatico anti-rate-limit Cloud: se il radar live è vuoto o a 0 (Yahoo limita .info su Cloud),
+    # usa lo snapshot Radar EOD calcolato da GitHub Actions e salvato in staffetta_tracker.json
+    fonte_radar_eod = None
+    _live_c1 = int(((staffetta_res or {}).get("stats") or {}).get("passa_cancello1_fondamentali") or 0) if isinstance(staffetta_res, dict) else 0
+    _rad_eod = tracker_pal.get("radar_eod") if isinstance(tracker_pal, dict) else None
+    _eod_c1 = int(((_rad_eod or {}).get("stats") or {}).get("passa_cancello1_fondamentali") or 0) if isinstance(_rad_eod, dict) else 0
+    if _live_c1 == 0 and isinstance(_rad_eod, dict) and _eod_c1 > 0:
+        staffetta_res = dict(_rad_eod)
+        fonte_radar_eod = str(_rad_eod.get("aggiornato_il") or tracker_pal.get("ultimo_check_data") or "EOD")
+        # Se presente un campione attivo nello snapshot EOD, calcola la Pedina read-only sul portafoglio dell'utente loggato
+        if staffetta_res.get("campione") and staffetta_tom_nash is not None and hasattr(staffetta_tom_nash, "calcola_piano_pedina_staffetta"):
+            try:
+                _port_pal = st.session_state.get("portafoglio") or []
+                _sal_pal = st.session_state.get("home_salute_portafoglio") or {}
+                _liq_pal = float(st.session_state.get("liquidita_totale_alloc") or 0.0)
+                staffetta_res["pedina"] = staffetta_tom_nash.calcola_piano_pedina_staffetta(
+                    portafoglio=_port_pal,
+                    salute_map=_sal_pal,
+                    liq_libera=_liq_pal,
+                    esclusioni=_get_esclusioni_switch_attive(),
+                    target_eur=1000.0,
+                    campione_attivo=staffetta_res.get("campione"),
+                )
+            except Exception:
+                pass
     eurusd_live = get_live_eurusd()
     ohlc_trade = {}
     tr_att = tracker_pal.get("trade_attivo")
@@ -8909,12 +8934,13 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
             st.markdown("".join(righe_r), unsafe_allow_html=True)
 
         if stats_c:
+            _nota_src_rad = f" • 📡 Fonte: Radar EOD GitHub Actions ({fonte_radar_eod})" if fonte_radar_eod else ""
             st.caption(
                 f"🔎 Filtro 3 Cancelli su {stats_c.get('totale_analizzati', 0)} titoli Watchlist: "
                 f"Tom Nash v2 + S≥70: **{stats_c.get('passa_cancello1_fondamentali', 0)}** → "
                 f"Sopra SMA 200: **{stats_c.get('passa_cancello2_sma200', 0)}** → "
                 f"Qualità Candela & Volumi: **{stats_c.get('passa_cancello2_qualita_candela', 0)}** → "
-                f"Super Segnali: **{stats_c.get('super_segnali_trovati', 0)}**"
+                f"Super Segnali: **{stats_c.get('super_segnali_trovati', 0)}**{_nota_src_rad}"
             )
     else:
         st.info("ℹ️ Apri prima la Home Reale o clicca '🔄 Aggiorna Analisi' per popolare il radar giornaliero della Staffetta.")

@@ -1053,9 +1053,32 @@ def esegui_palestra_staffetta_eod(bot_token, profili_attivi, forza=False):
         forza=forza,
     )
 
+    # Salva sempre anche lo snapshot Radar EOD (contatori 3 Cancelli + Campione + 3 in Rampa di Lancio)
+    # così la vista Palestra su Streamlit Cloud è sempre popolata anche se Yahoo limita .info su Cloud
+    radar_eod_snap = {
+        "stato_box": staff_res.get("stato_box"),
+        "motivo_box": staff_res.get("motivo_box"),
+        "spy_stato": staff_res.get("spy_stato"),
+        "campione": staff_res.get("campione"),
+        "altri_campioni_count": int(staff_res.get("altri_campioni_count") or 0),
+        "rampa_lancio": staff_res.get("rampa_lancio") or [],
+        "stats": staff_res.get("stats") or {},
+        "aggiornato_il": _now_italia().strftime("%d/%m/%Y %H:%M"),
+    }
+    if radar_eod_snap != trk.get("radar_eod"):
+        nuovo_trk["radar_eod"] = radar_eod_snap
+        modificato = True
+
     if modificato:
         _salva_staffetta_tracker(nuovo_trk)
-        print(f"[PALESTRA] staffetta_tracker.json aggiornato (SPY={spy_stato}, eventi={len(eventi)}, cap=€{nuovo_trk['capitale_attuale']:.2f}).")
+        st_rad = radar_eod_snap.get("stats") or {}
+        print(
+            f"[PALESTRA] staffetta_tracker.json aggiornato (SPY={spy_stato}, "
+            f"cancelli={st_rad.get('passa_cancello1_fondamentali', 0)}->{st_rad.get('passa_cancello2_sma200', 0)}->"
+            f"{st_rad.get('passa_cancello2_qualita_candela', 0)}->{st_rad.get('super_segnali_trovati', 0)}, "
+            f"rampa={[r.get('ticker') for r in radar_eod_snap['rampa_lancio']]}, "
+            f"eventi={len(eventi)}, cap=€{nuovo_trk['capitale_attuale']:.2f})."
+        )
     else:
         print(f"[PALESTRA] Nessuna variazione da salvare (SPY={spy_stato}).")
 

@@ -1022,6 +1022,7 @@ def stato_iniziale_palestra(capitale_iniziale=1000.0):
         "trade_attivo": None,
         "storico": [],
         "ultimo_check_data": "",
+        "radar_eod": None,
     }
 
 
@@ -1038,6 +1039,8 @@ def _normalizza_tracker_palestra(tracker_data):
     stor = tracker_data.get("storico")
     out["storico"] = [dict(x) for x in stor if isinstance(x, dict)] if isinstance(stor, list) else []
     out["ultimo_check_data"] = str(tracker_data.get("ultimo_check_data") or "").strip()
+    rad = tracker_data.get("radar_eod")
+    out["radar_eod"] = dict(rad) if isinstance(rad, dict) else None
     return out
 
 
