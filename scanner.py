@@ -9909,6 +9909,13 @@ def render_home_pilota_automatico(impostazioni, semaforo_header):
 
     # Card azzurra guidata "Protezione Profitto" (solo quote Spot, linguaggio semplice passo-passo per Trade Republic)
     if avvisi_protezione_home:
+        def _fmt_eur_sl(val_num, signed=False):
+            if nascondi_eur:
+                return "€ ••••"
+            if signed:
+                return f"{val_num:+,.2f} €".replace(",", "_").replace(".", ",").replace("_", ".")
+            return f"€ {val_num:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
+
         for idx_pr, av_p in enumerate(avvisi_protezione_home):
             tk_p = av_p["ticker"]
             pnl_s = f"{float(av_p.get('pnl_pct') or 0.0):+.1f}%".replace(".", ",")
@@ -9916,10 +9923,23 @@ def render_home_pilota_automatico(impostazioni, semaforo_header):
             pmc_f = float(av_p.get("pmc_eur") or 0.0)
             pr_f = float(av_p.get("prezzo_eur") or 0.0)
             mx_f = float(av_p.get("max_eur") or 0.0)
-            sl_s = "€ ••••" if nascondi_eur else f"€ {sl_f:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
-            max_s = "€ ••••" if nascondi_eur else f"€ {mx_f:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
-            prezzo_s = "€ ••••" if nascondi_eur else f"€ {pr_f:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
-            pmc_s = "€ ••••" if nascondi_eur else f"€ {pmc_f:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
+            sl_s = _fmt_eur_sl(sl_f)
+            max_s = _fmt_eur_sl(mx_f)
+            prezzo_s = _fmt_eur_sl(pr_f)
+            pmc_s = _fmt_eur_sl(pmc_f)
+
+            # Recupera la quantità Spot effettiva per calcolare il gain netto al volo
+            q_spot_av = float(av_p.get("qta_spot") or 0.0)
+            if q_spot_av <= 1e-6:
+                for _pos_h in (port_h or []):
+                    if isinstance(_pos_h, dict) and str(_pos_h.get("Ticker") or "").strip().upper() == tk_p:
+                        _, q_spot_av = _calcola_ripartizione_pac_spot(_pos_h)
+                        break
+            q_spot_lbl = (
+                f"{int(round(q_spot_av))}"
+                if abs(q_spot_av - round(q_spot_av)) < 1e-4
+                else f"{q_spot_av:.2f}".replace(".", ",")
+            )
 
             dist_att_f = av_p.get("dist_da_attuale_pct")
             if dist_att_f is None and pr_f > 0:
@@ -9932,9 +9952,7 @@ def render_home_pilota_automatico(impostazioni, semaforo_header):
             gain_bl_s = f"{float(gain_bl_f or 0.0):+.1f}%".replace(".", ",")
 
             if av_p.get("is_misto_pac_spot"):
-                q_sp_raw = float(av_p.get("qta_spot") or 0.0)
-                q_sp_lbl = f"{int(q_sp_raw)}" if abs(q_sp_raw - round(q_sp_raw)) < 1e-4 else f"{q_sp_raw:.2f}".replace(".", ",")
-                nota_misto_p = f" sulle sole <b>{q_sp_lbl} azioni Spot</b> (lascia intatto il tuo PAC)"
+                nota_misto_p = f" sulle sole <b>{q_spot_lbl} azioni Spot</b> (lascia intatto il tuo PAC)"
             else:
                 nota_misto_p = ""
             nota_racc_p = (
@@ -9981,15 +9999,97 @@ def render_home_pilota_automatico(impostazioni, semaforo_header):
             ])
             st.markdown(_card_prot_html, unsafe_allow_html=True)
 
-            lbl_btn_sl = (
-                "✅ Fatto, Stop Loss inserito su Trade Republic"
-                if len(avvisi_protezione_home) == 1
-                else f"✅ Fatto, Stop Loss su {tk_p} inserito su Trade Republic"
+            # Calcolatore interattivo Stop / Stop Limit (+1% Prezzo Segnale TR) e Gain Netto al volo
+            sl_default_in = round(max(0.01, sl_f), 2)
+            c_sl_in, c_sl_calc = st.columns([1.15, 2.35])
+            with c_sl_in:
+                sl_scelto = round(
+                    float(
+                        st.number_input(
+                            f"🎯 Stop / Prezzo Limite su TR — {tk_p} (€)",
+                            min_value=0.01,
+                            value=sl_default_in,
+                            step=0.50,
+                            format="%.2f",
+                            key=f"inp_home_sl_custom_{idx_pr}_{tk_p}",
+                            help="Precompilato con il livello consigliato da MATRIX. Se su Trade Republic vuoi alzarlo, scrivi qui il prezzo minimo (Limite) a cui vuoi uscire.",
+                        )
+                    ),
+                    2,
+                )
+
+            sl_segnale_tr = round(sl_scelto * 1.01, 2)  # +1% sopra il Limite per ordine Stop Limit su Trade Republic
+            dist_sc_pct = round(((sl_scelto / pr_f) - 1.0) * 100.0, 1) if pr_f > 0 else 0.0
+            pnl_sc_pct = round(((sl_scelto / pmc_f) - 1.0) * 100.0, 1) if pmc_f > 0 else 0.0
+            gain_lordo_sc = (sl_scelto - pmc_f) * q_spot_av if (pmc_f > 0 and q_spot_av > 1e-6) else 0.0
+            tasse_sc = max(0.0, gain_lordo_sc) * 0.26
+            gain_netto_sc = round(gain_lordo_sc - tasse_sc - (1.0 if q_spot_av > 1e-6 else 0.0), 2)
+
+            is_custom_sl = abs(sl_scelto - sl_default_in) >= 0.01
+            is_custom_alto = sl_scelto > sl_default_in + 0.01
+            is_custom_basso = sl_scelto < sl_default_in - 0.01
+            alert_sopra_prezzo = (pr_f > 0 and sl_scelto >= pr_f)
+            alert_vicino = (pr_f > 0 and sl_segnale_tr >= pr_f)
+
+            limite_s = _fmt_eur_sl(sl_scelto)
+            segnale_s = _fmt_eur_sl(sl_segnale_tr)
+            soglia_next_s = _fmt_eur_sl(round(sl_scelto * 1.01, 2))
+            dist_sc_s = f"{dist_sc_pct:+.1f}%".replace(".", ",")
+            pnl_sc_s = f"{pnl_sc_pct:+.1f}%".replace(".", ",")
+            gain_netto_s = _fmt_eur_sl(gain_netto_sc, signed=True)
+            col_gain_sc = "#4ADE80" if gain_netto_sc > 0.0 else ("#FBBF24" if gain_netto_sc >= -1.50 else "#F87171")
+            badge_custom = (
+                "<span style='background:#0EA5E9; color:#082F49; font-weight:800; font-size:0.72rem; "
+                "padding:0.12rem 0.45rem; border-radius:999px; margin-left:0.4rem;'>PERSONALIZZATO</span>"
+                if is_custom_sl else ""
             )
+
+            nota_extra_sl = ""
+            if alert_sopra_prezzo:
+                nota_extra_sl = (
+                    f"<div style='color:#FCA5A5; font-size:0.81rem; margin-top:0.25rem;'>⚠️ <b>Attenzione:</b> "
+                    f"il prezzo scelto ({limite_s}) è uguale o sopra il prezzo attuale ({prezzo_s}) — "
+                    f"su Trade Republic uno Stop di vendita deve stare sotto il prezzo di mercato.</div>"
+                )
+            elif alert_vicino:
+                nota_extra_sl = (
+                    f"<div style='color:#FDE68A; font-size:0.81rem; margin-top:0.25rem;'>⚠️ <b>Attenzione:</b> "
+                    f"il Prezzo Segnale +1% ({segnale_s}) raggiunge il prezzo attuale ({prezzo_s}) — "
+                    f"abbassa leggermente il Limite oppure usa <b>Ordine a mercato stop</b> a mercato aperto.</div>"
+                )
+            elif is_custom_alto:
+                nota_extra_sl = (
+                    f"<div style='color:#7DD3FC; font-size:0.80rem; margin-top:0.25rem;'>🛡️ <b>Allineamento MATRIX &amp; Telegram:</b> "
+                    f"cliccando Fatto salverò <b>{limite_s}</b> come tuo Stop reale e non ti invierò nuovi avvisi "
+                    f"finché il Trailing non salirà sopra <b>{soglia_next_s}</b> (+1%).</div>"
+                )
+            elif is_custom_basso:
+                nota_extra_sl = (
+                    f"<div style='color:#FDE68A; font-size:0.80rem; margin-top:0.25rem;'>ℹ️ Stop più largo del livello "
+                    f"consigliato ({sl_s}): cliccando Fatto confermerò comunque la tua scelta su MATRIX.</div>"
+                )
+
+            with c_sl_calc:
+                _box_calc_sl = "".join([
+                    "<div style='background:#0B1929; border:1px solid rgba(56,189,248,0.45); border-radius:10px; ",
+                    "padding:0.65rem 0.90rem; margin-top:0.10rem; color:#E2E8F0;'>",
+                    f"<div style='font-size:0.86rem; line-height:1.45;'>📌 <b>Trade Republic → Stop Limit:</b> ",
+                    f"Segnale / Stop (+1%) <b style='color:#38BDF8;'>{segnale_s}</b> &nbsp;|&nbsp; ",
+                    f"Prezzo Limite <b style='color:#F8FAFC;'>{limite_s}</b>{badge_custom}</div>",
+                    f"<div style='font-size:0.85rem; line-height:1.45; margin-top:0.22rem;'>💶 <b>Gain al volo se scatta a {limite_s}</b> ",
+                    f"({dist_sc_s} dal prezzo attuale): <b style='color:{col_gain_sc};'>{pnl_sc_s}</b> sul PMC → ",
+                    f"<b style='color:{col_gain_sc};'>{gain_netto_s} netti in tasca</b> ",
+                    f"<span style='color:#94A3B8; font-size:0.79rem;'>(su {q_spot_lbl} az. Spot, post 26% tasse e € 1 TR)</span></div>",
+                    nota_extra_sl,
+                    "</div>",
+                ])
+                st.markdown(_box_calc_sl, unsafe_allow_html=True)
+
+            lbl_btn_sl = f"✅ Fatto, Stop Loss su {tk_p} confermato a {limite_s} su Trade Republic"
             if st.button(lbl_btn_sl, key=f"btn_home_conferma_sl_{idx_pr}_{tk_p}", type="primary", use_container_width=True):
                 if "regia_tracker" in globals() and hasattr(regia_tracker, "conferma_avviso_sl"):
-                    regia_tracker.conferma_avviso_sl(tk_p, av_p.get("sl_eur"))
-                st.toast(f"✅ Stop Loss confermato su {tk_p} ({sl_s}): avviso archiviato in Home e nel Tracker!", icon="🛡️")
+                    regia_tracker.conferma_avviso_sl(tk_p, sl_scelto)
+                st.toast(f"✅ Stop Loss confermato su {tk_p} ({limite_s}): avviso archiviato in Home e nel Tracker!", icon="🛡️")
                 st.rerun()
             st.markdown("<div style='height:6px;'></div>", unsafe_allow_html=True)
 

@@ -1495,8 +1495,17 @@ def conferma_avviso_sl(ticker, nuovo_sl=None):
             rec['Avviso_SL'] = ''
             rec['Avviso_SL_Tipo'] = ''
             if sl_val > 0:
-                rec['SL_Confermato_TR'] = sl_val
-                rec['SL_Notificato_Telegram'] = max(float(rec.get('SL_Notificato_Telegram') or 0.0), sl_val)
+                sl_prec_rec = round(float(rec.get('Stop_Loss') or 0.0), 2)
+                sl_eff_conf = round(max(sl_val, sl_prec_rec), 2)
+                rec['SL_Confermato_TR'] = sl_eff_conf
+                rec['SL_Notificato_Telegram'] = max(float(rec.get('SL_Notificato_Telegram') or 0.0), sl_eff_conf)
+                # Se l'utente sceglie su TR uno Stop personalizzato diverso da quello proposto da MATRIX,
+                # salviamo la scelta e sul solo Portafoglio Reale alziamo anche Stop_Loss (senza mai abbassarlo)
+                # così app e monitor_telegram.py restano silenziosi finché il Trailing non supera +1%.
+                if sl_conf_ref > 0 and abs(sl_conf_ref - sl_prec_rec) >= 0.01:
+                    rec['SL_Personalizzato_TR'] = sl_conf_ref
+                if _is_operazione_portafoglio_reale(rec) and sl_val > sl_prec_rec:
+                    rec['Stop_Loss'] = sl_val
             rec['Data_Conferma_SL'] = oggi
             bid_c = str(rec.get('Bivio_ID') or '').strip()
             if bid_c:
@@ -1517,9 +1526,6 @@ def conferma_avviso_sl(ticker, nuovo_sl=None):
             if sl_conf_ref > 0:
                 if float(rec.get('SL_Confermato_TR') or 0.0) < sl_conf_ref:
                     rec['SL_Confermato_TR'] = sl_conf_ref
-                    mod = True
-                if float(rec.get('Stop_Loss') or 0.0) < sl_conf_ref:
-                    rec['Stop_Loss'] = sl_conf_ref
                     mod = True
             if rec.get('Data_Conferma_SL') != oggi:
                 rec['Data_Conferma_SL'] = oggi
