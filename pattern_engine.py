@@ -1421,12 +1421,19 @@ def analizza_pattern_titolo(
 
         if validi_buy:
             best_buy = max(validi_buy, key=lambda x: (x["confidenza"], x["rr"]))
+            # Distinzione visiva chiara: su buy_nuovo in PRE-BREAKOUT mostra badge arancione invece del verde
+            is_pre_buy_nuovo = (
+                cat_buy == "buy_nuovo"
+                and "PRE-BREAKOUT" in str(best_buy.get("stato_trigger", "")).upper()
+            )
+            badge_eff = "⏳ PRE-BREAKOUT (In Preparazione)" if is_pre_buy_nuovo else badge_buy
+            color_eff = "#F59E0B" if is_pre_buy_nuovo else color_buy
             best_buy.update(
                 {
                     "ticker": str(ticker).upper(),
                     "categoria": cat_buy,
-                    "badge": badge_buy,
-                    "badge_color": color_buy,
+                    "badge": badge_eff,
+                    "badge_color": color_eff,
                     "prezzo_usd": round(prezzo_nat, 2),
                     "prezzo_eur": _to_eur(prezzo_nat),
                     "trigger_y_eur": _to_eur(best_buy["trigger_y"]),
@@ -1652,8 +1659,9 @@ def applica_priorita_portafoglio(contenitore, s_score_map=None):
         for al in candidati_nuovi:
             sc = al.get("s_score")
             if sc is not None and float(sc) >= MIN_SSCORE_NUOVO_STD:
-                al["badge"] = "🟢 BUY NUOVO ACQUISTO"
-                al["badge_color"] = "#089981"
+                is_pre_al = "PRE-BREAKOUT" in str(al.get("stato_trigger", "")).upper()
+                al["badge"] = "⏳ PRE-BREAKOUT (In Preparazione)" if is_pre_al else "🟢 BUY NUOVO ACQUISTO"
+                al["badge_color"] = "#F59E0B" if is_pre_al else "#089981"
                 al["irrinunciabile"] = False
                 al["score_combinato"] = _calcola_punteggio_combinato(al)
                 filtrati_nuovi.append(al)
@@ -1873,7 +1881,11 @@ def render_sezione_pattern_riepilogo(st, pattern_alerts):
             "(Confidenza ≥ 92/100, S-Score ≥ 85/100, R/R ≥ 2.5 e SPY non ribassista)."
         )
     else:
-        titolo_nuovi = f"🟢 BUY NUOVO ACQUISTO (Watchlist • Confluenza S-Score ≥ 75 • Top 3) — {len(l_nuovo)}"
+        solo_pre_nuovi = bool(l_nuovo) and all("PRE-BREAKOUT" in str(x.get("stato_trigger", "")).upper() for x in l_nuovo)
+        if solo_pre_nuovi:
+            titolo_nuovi = f"⏳ PRE-BREAKOUT (In Preparazione • Watchlist S-Score ≥ 75 • Top 3) — {len(l_nuovo)}"
+        else:
+            titolo_nuovi = f"🟢 BUY NUOVO ACQUISTO (Watchlist • Confluenza S-Score ≥ 75 • Top 3) — {len(l_nuovo)}"
         msg_vuoto_nuovi = "Nessun setup BUY ad alta probabilità con S-Score ≥ 75 sui titoli Watchlist fuori portafoglio."
 
     with st.expander(titolo_nuovi, expanded=bool(l_nuovo) or priorita_port):
