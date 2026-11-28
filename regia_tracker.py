@@ -2442,10 +2442,13 @@ def render_check_3_regole(
                 sec_buys_p = int(inf_sal.get("sec_buys") or 0) if isinstance(inf_sal, dict) else 0
 
                 # Recupera dati Tom Nash da salute_map o calcolandoli con tom_nash_fn
+                elite_tn_ok = False
                 if isinstance(inf_sal, dict) and ("scudo_tom_nash" in inf_sal):
                     scudo_ok = bool(inf_sal.get("scudo_tom_nash"))
                     nota_tn = str(inf_sal.get("scudo_tom_nash_nota") or "")
                     badge_m = str(inf_sal.get("badge_multipli") or "")
+                    bonus_m_v = int(inf_sal.get("bonus_multipli") or 0)
+                    elite_tn_ok = bool(inf_sal.get("elite_tn")) or bool(scudo_ok and int(s_score or 0) >= 80 and bonus_m_v >= 5)
                 else:
                     _inf_raw = {}
                     try:
@@ -2457,6 +2460,8 @@ def render_check_3_regole(
                         scudo_ok = bool(_tn_r.get("scudo_tom_nash"))
                         nota_tn = str(_tn_r.get("scudo_tom_nash_nota") or "")
                         badge_m = str(_tn_r.get("badge_multipli") or "")
+                        bonus_m_v = int(_tn_r.get("bonus_multipli") or 0)
+                        elite_tn_ok = bool(_tn_r.get("elite_tn")) or bool(scudo_ok and int(s_score or 0) >= 80 and bonus_m_v >= 5)
                     else:
                         rg = _inf_raw.get("revenueGrowth")
                         fpe = _inf_raw.get("forwardPE")
@@ -2482,7 +2487,7 @@ def render_check_3_regole(
                         motivi_prot.append(f"{sec_buys_p} acq. Insider SEC 90gg")
 
                     if motivi_prot:
-                        esito_tn = "🛡️ PROTETTO"
+                        esito_tn = "💎 ELITE TN" if elite_tn_ok else "🛡️ PROTETTO"
                         det_tn_str = f"🛡️ Protetto da {' + '.join(motivi_prot)}"
                         if not scudo_ok and nota_tn and nota_tn != "Dati fondamentali N/D":
                             det_tn_str += f" | {nota_tn}"
@@ -2491,7 +2496,10 @@ def render_check_3_regole(
                         det_tn_str = f"📂 Posizione Spot ({nota_tn})"
                 else:
                     # Titoli non ancora in portafoglio: mostra comunque la 4a riga (Scudo Tom Nash + Non in portafoglio)
-                    if scudo_ok:
+                    if elite_tn_ok:
+                        esito_tn = "💎 ELITE TN"
+                        det_tn_str = f"💎 ELITE TN — Scudo Tom Nash ATTIVO ({nota_tn}) | Non in portafoglio"
+                    elif scudo_ok:
                         esito_tn = "🛡️ SANO"
                         det_tn_str = f"🛡️ Scudo Tom Nash ATTIVO ({nota_tn}) | Non in portafoglio"
                     else:

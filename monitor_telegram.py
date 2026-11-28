@@ -13,9 +13,11 @@ Standalone puro (zero dipendenze da Streamlit):
 """
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import math
 import os
+import re
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -29,6 +31,7 @@ import yfinance as yf
 # Directory radice del progetto (dove risiedono i JSON e pattern_engine.py)
 BASE_DIR = Path(__file__).resolve().parent
 STATE_FILE = BASE_DIR / "telegram_monitor_state.json"
+STAFFETTA_TRACKER_FILE = BASE_DIR / "staffetta_tracker.json"
 
 # Suffissi titoli quotati direttamente in EUR (nessuna conversione EUR/USD)
 _SUFFISSI_EUR = (".DE", ".MI", ".PA", ".AS", ".BR", ".MC", ".LS", ".VI", ".F", ".SW")
@@ -903,21 +906,197 @@ def esegui_report_sabato(bot_token, state, profili_attivi, forza=False):
 
 
 # ==============================================================================
-# 7. ENTRYPOINT CLI (--mode auto|intraday|sabato|test)
+# 6B. PALESTRA VIRTUALE € 1.000 — AGGIORNAMENTO END-OF-DAY & NOTIFICA FABIO
+# ==============================================================================
+
+def _salva_staffetta_tracker(data_dict):
+    """Salva in modo atomico staffetta_tracker.json nella radice del repository."""
+    try:
+        tmp_f = STAFFETTA_TRACKER_FILE.with_suffix(".json.tmp")
+        with open(tmp_f, "w", encoding="utf-8") as f:
+            json.dump(data_dict, f, indent=4, ensure_ascii=False)
+        os.replace(tmp_f, STAFFETTA_TRACKER_FILE)
+        return True
+    except Exception as ex:
+        print(f"[PALESTRA] Errore salvataggio {STAFFETTA_TRACKER_FILE.name}: {ex}")
+        return False
+
+
+def _formatta_msg_palestra_telegram(ev, capitale_att):
+    """Costruisce il messaggio Telegram compatto per gli eventi della Palestra Virtuale (solo Fabio)."""
+    tipo = str(ev.get("tipo") or "")
+    tk = str(ev.get("ticker") or "")
+    cur = str(ev.get("currency") or "USD").upper()
+    simb = "$" if cur == "USD" else "€"
+
+    if tipo == "APERTURA":
+        el_tag = " 💎 ELITE TN" if ev.get("elite_tn") else ""
+        return (
+            f"🧪 <b>PALESTRA VIRTUALE € 1.000 — NUOVO INGRESSO</b>\n"
+            f"🚀 <b>{tk}</b>{el_tag} ({ev.get('segnale', 'Super Segnale')})\n"
+            f"📥 Entry: <b>{simb}{float(ev.get('entry_nat') or 0):.2f}</b> | "
+            f"🛑 Stop: <b>{simb}{float(ev.get('stop_nat') or 0):.2f}</b> ({float(ev.get('stop_pct') or 0):.1f}%)\n"
+            f"🏁 Target +15%: <b>{simb}{float(ev.get('target_15_nat') or 0):.2f}</b> → Trailing EMA 10\n"
+            f"💼 Taglia virtuale: <b>€ {_eur_it(ev.get('taglia_eur') or capitale_att)}</b> • "
+            f"Score <b>{ev.get('staffetta_score', 0)}/100</b> • RS 20gg <b>{float(ev.get('rs_20g_pct') or 0):+.1f}%</b>\n"
+            f"<i>Simulazione pura automatica (nessun ordine reale).</i>"
+        )
+    if tipo == "ATTIVAZIONE_TRAILING_EMA10":
+        return (
+            f"🧪 <b>PALESTRA VIRTUALE € 1.000 — TARGET +15% RAGGIUNTO!</b>\n"
+            f"🔥 <b>{tk}</b> a <b>{simb}{float(ev.get('prezzo_nat') or 0):.2f}</b> "
+            f"(<b>{float(ev.get('pnl_pct') or 0):+.2f}%</b> | netto stimato <b>€ {float(ev.get('pnl_netto_eur') or 0):+,.2f}</b>)\n"
+            f"📈 Attivato <b>Trailing EMA 10</b> ({simb}{float(ev.get('ema10_nat') or 0):.2f}) • "
+            f"Stop protettivo alzato a {simb}{float(ev.get('stop_prot_nat') or 0):.2f}.\n"
+            f"<i>Lascio correre finché non chiude sotto EMA 10.</i>"
+        )
+    if tipo in ("CHIUSURA_STOP", "CHIUSURA_TRAILING_EMA10"):
+        es_ico = "🏁" if tipo == "CHIUSURA_TRAILING_EMA10" else "🛑"
+        es_lbl = "CHIUSURA TRAILING EMA 10" if tipo == "CHIUSURA_TRAILING_EMA10" else "CHIUSURA STOP LOSS"
+        return (
+            f"🧪 <b>PALESTRA VIRTUALE € 1.000 — {es_ico} {es_lbl}</b>\n"
+            f"📌 <b>{tk}</b> chiuso a <b>{simb}{float(ev.get('exit_nat') or 0):.2f}</b> "
+            f"(da {simb}{float(ev.get('entry_nat') or 0):.2f} in {int(ev.get('giorni_durata') or 0)} gg)\n"
+            f"📊 Esito: <b>{float(ev.get('pnl_pct') or 0):+.2f}%</b> | "
+            f"Netto (post 26% + €2 TR): <b>€ {float(ev.get('pnl_netto_eur') or 0):+,.2f}</b>\n"
+            f"💰 Nuovo Capitale Palestra: <b>€ {_eur_it(capitale_att)}</b> (pedina libera per il prossimo segnale)."
+        )
+    return ""
+
+
+def esegui_palestra_staffetta_eod(bot_token, profili_attivi, forza=False):
+    """
+    Aggiorna automaticamente staffetta_tracker.json una volta al giorno a chiusura Wall Street
+    (End-of-Day) e invia notifica Telegram SOLO a Fabio in caso di eventi significativi.
+    """
+    try:
+        sys.path.insert(0, str(BASE_DIR))
+        import staffetta_tom_nash as stn
+    except Exception as ex:
+        print(f"[PALESTRA] Impossibile importare staffetta_tom_nash: {ex}")
+        return False
+
+    oggi_iso = _now_italia().strftime("%Y-%m-%d")
+    trk_raw = _carica_json(STAFFETTA_TRACKER_FILE.name, stn.stato_iniziale_palestra(1000.0))
+    trk = stn._normalizza_tracker_palestra(trk_raw)
+
+    if (not forza) and trk.get("ultimo_check_data") == oggi_iso:
+        print(f"[PALESTRA] Check EOD già eseguito oggi ({oggi_iso}): nessuna azione.")
+        return False
+
+    imp = _carica_json("impostazioni.json", {})
+    wl_raw = str(imp.get("lista_ticker_default") or "") if isinstance(imp, dict) else ""
+    wl_tks = list(dict.fromkeys([t.strip().upper() for t in re.split(r"[,;\s\n]+", wl_raw) if t.strip()]))
+    if not wl_tks:
+        print("[PALESTRA] Watchlist vuota in impostazioni.json: uscita.")
+        return False
+
+    tks_dl = set(wl_tks) | {"SPY", "^VIX", "EURUSD=X"}
+    tr_att = trk.get("trade_attivo")
+    if isinstance(tr_att, dict) and tr_att.get("ticker"):
+        tks_dl.add(str(tr_att["ticker"]).strip().upper())
+
+    print(f"[PALESTRA] Avvio check EOD su {len(wl_tks)} titoli Watchlist ({oggi_iso})...")
+    raw = _scarica_batch_ohlc(sorted(tks_dl), period="1y")
+    multi_flag = len(tks_dl) > 1
+    ohlc_map = {}
+    for tk in tks_dl:
+        df_t = _estrai_df_da_batch(raw, tk, multi_flag)
+        if df_t is not None and not df_t.empty:
+            ohlc_map[tk] = df_t
+
+    spy_df = ohlc_map.get("SPY")
+    if spy_df is None or spy_df.empty or len(spy_df) < 15:
+        print("[PALESTRA] Dati SPY insufficienti: uscita sicura.")
+        return False
+
+    # Calcola regime SPY identico a scanner.py (SPY vs SMA10 + VIX)
+    spy_c = pd.to_numeric(spy_df["Close"], errors="coerce").dropna()
+    spy_now = float(spy_c.iloc[-1])
+    spy_sma10 = float(spy_c.rolling(10).mean().iloc[-1])
+    vix_df = ohlc_map.get("^VIX")
+    vix_now = float(pd.to_numeric(vix_df["Close"], errors="coerce").dropna().iloc[-1]) if (vix_df is not None and not vix_df.empty) else None
+    if vix_now is not None:
+        if spy_now > spy_sma10 and vix_now < 18.5:
+            spy_stato = "verde"
+        elif spy_now < spy_sma10 or vix_now > 30.0:
+            spy_stato = "rosso"
+        else:
+            spy_stato = "giallo"
+    else:
+        spy_stato = "verde" if spy_now > spy_sma10 else "rosso"
+
+    fx_df = ohlc_map.get("EURUSD=X")
+    eurusd = float(pd.to_numeric(fx_df["Close"], errors="coerce").dropna().iloc[-1]) if (fx_df is not None and not fx_df.empty) else 1.10
+
+    # Scarica .info in parallelo per Scudo Tom Nash v2 e S-Score
+    def _fetch_info(tk):
+        try:
+            return tk, (yf.Ticker(tk).info or {})
+        except Exception:
+            return tk, {}
+
+    info_map = {}
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        for tk, d_inf in ex.map(_fetch_info, wl_tks):
+            info_map[tk] = d_inf
+
+    staff_res = stn.valuta_staffetta_tom_nash(
+        watchlist_tickers=wl_tks,
+        ohlc_map=ohlc_map,
+        spy_df=spy_df,
+        info_getter=lambda tk: info_map.get(tk, {}),
+        s_score_fn=stn.calcola_s_score_standalone,
+        tom_nash_fn=stn.valuta_fondamentali_tom_nash_standalone,
+        spy_stato=spy_stato,
+        eurusd_rate=eurusd,
+        target_pedina_eur=float(trk.get("capitale_attuale") or 1000.0),
+    )
+
+    nuovo_trk, modificato, eventi = stn.aggiorna_palestra_virtuale(
+        tracker_data=trk,
+        staffetta_res=staff_res,
+        ohlc_map=ohlc_map,
+        eurusd_rate=eurusd,
+        data_oggi=oggi_iso,
+        forza=forza,
+    )
+
+    if modificato:
+        _salva_staffetta_tracker(nuovo_trk)
+        print(f"[PALESTRA] staffetta_tracker.json aggiornato (SPY={spy_stato}, eventi={len(eventi)}, cap=€{nuovo_trk['capitale_attuale']:.2f}).")
+    else:
+        print(f"[PALESTRA] Nessuna variazione da salvare (SPY={spy_stato}).")
+
+    # Invia eventuali notifiche Telegram SOLO a Fabio (mai a Lisi/Alessia)
+    fabio_entry = (profili_attivi or {}).get("fabio")
+    if eventi and bot_token and fabio_entry:
+        _, cid_fabio = fabio_entry
+        for ev in eventi:
+            msg = _formatta_msg_palestra_telegram(ev, nuovo_trk.get("capitale_attuale", 1000.0))
+            if msg:
+                ok_tg = _invia_telegram(bot_token, cid_fabio, msg)
+                print(f"[PALESTRA] Telegram Fabio ({ev.get('tipo')} {ev.get('ticker')}): {'OK' if ok_tg else 'ERRORE'}")
+
+    return modificato
+
+
+# ==============================================================================
+# 7. ENTRYPOINT CLI (--mode auto|intraday|sabato|staffetta|test)
 # ==============================================================================
 
 def main():
     parser = argparse.ArgumentParser(description="MATRIX PRO — Monitor Telegram Headless")
     parser.add_argument(
         "--mode",
-        choices=("auto", "intraday", "sabato", "test"),
+        choices=("auto", "intraday", "sabato", "staffetta", "test"),
         default="auto",
         help="Modalità di esecuzione (default: auto guidata da Europe/Rome).",
     )
     args = parser.parse_args()
 
     bot_token = str(os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
-    if not bot_token:
+    if not bot_token and args.mode != "staffetta":
         print("[MONITOR] TELEGRAM_BOT_TOKEN non configurato: uscita pulita.")
         return 0
 
@@ -927,7 +1106,7 @@ def main():
         if cid:
             profili_attivi[u_key] = (prof, cid)
 
-    if not profili_attivi:
+    if not profili_attivi and args.mode != "staffetta":
         print("[MONITOR] Nessun TELEGRAM_CHAT_ID_* configurato: uscita pulita.")
         return 0
 
@@ -946,7 +1125,12 @@ def main():
             print(f"[TEST] {u_key}: {'OK' if ok else 'ERRORE'}")
         return 0
 
+    if args.mode == "staffetta":
+        esegui_palestra_staffetta_eod(bot_token, profili_attivi, forza=True)
+        return 0
+
     mode_eff = args.mode
+    orario_ridotto_oggi = False
     if mode_eff == "auto":
         # Sabato 09:00–12:00 italiane -> Report Settimanale
         if oggi_d.weekday() == 5:
@@ -965,12 +1149,16 @@ def main():
             if oggi_d in chiusure:
                 print(f"[AUTO] Borsa USA chiusa oggi ({chiusure[oggi_d]}): uscita.")
                 return 0
-            fine_hm = 19 * 60 + 15 if oggi_d in orari_ridotti else 22 * 60 + 15
+            orario_ridotto_oggi = oggi_d in orari_ridotti
+            fine_hm = 19 * 60 + 15 if orario_ridotto_oggi else 22 * 60 + 15
             if 15 * 60 + 30 <= hm <= fine_hm:
                 mode_eff = "intraday"
             else:
                 print(f"[AUTO] {now_it.strftime('%H:%M')} italiane fuori fascia Wall Street: uscita.")
                 return 0
+    elif mode_eff == "intraday":
+        _, orari_ridotti = _get_calendario_nyse_anno(oggi_d.year)
+        orario_ridotto_oggi = oggi_d in orari_ridotti
 
     state = _carica_json(STATE_FILE.name, {})
     if not isinstance(state, dict):
@@ -978,6 +1166,11 @@ def main():
 
     if mode_eff == "intraday":
         mod = esegui_intraday(bot_token, state, profili_attivi)
+        # Aggiornamento automatico Palestra Virtuale € 1.000 una sola volta a chiusura Wall Street (EOD)
+        inizio_eod = 18 * 60 + 45 if orario_ridotto_oggi else 21 * 60 + 45
+        fine_eod = 19 * 60 + 15 if orario_ridotto_oggi else 22 * 60 + 15
+        if inizio_eod <= hm <= fine_eod:
+            esegui_palestra_staffetta_eod(bot_token, profili_attivi, forza=False)
     elif mode_eff == "sabato":
         mod = esegui_report_sabato(bot_token, state, profili_attivi, forza=(args.mode == "sabato"))
     else:
