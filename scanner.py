@@ -8534,20 +8534,23 @@ def _esegui_cascata_home_cached(
         if _dca_b1 and int(_dca_b1.get("binario", 2)) == 1 and int(_dca_b1.get("s_score", 0)) >= 75 and float(_dca_b1.get("riduzione_rimb", 0)) >= 6.0:
             dca_piano_b_snap = _dca_b1
 
-    # Calcolo separato "⚡ Staffetta Grafica Tom Nash (+15%)" a costo zero di rete (riusa hub_ohlc e cache già in RAM)
+    # Calcolo separato "⚡ Staffetta Grafica Tom Nash (+15%)" a costo zero di rete (riusa hub_ohlc + cache singola Fase 3/5)
     staffetta_snap = None
     try:
         if staffetta_tom_nash is not None and hasattr(staffetta_tom_nash, "valuta_staffetta_tom_nash"):
-            wl_tks_staff = [t.strip().upper() for t in re.split(r"[,;\s\n]+", str(wl_home or "")) if t.strip()]
-            spy_df_staff = (hub_ohlc or {}).get("SPY")
-            if spy_df_staff is None or getattr(spy_df_staff, "empty", True):
-                spy_df_staff = _get_single_ohlc_cached("SPY", period="1y")
+            wl_tks_staff = list(dict.fromkeys([t.strip().upper() for t in re.split(r"[,;\s\n]+", str(wl_home or "")) if t.strip()]))
+            ohlc_staff = {}
+            for tk_s in wl_tks_staff:
+                df_s_h = _get_ohlc_from_hub(tk_s, ohlc_map=hub_ohlc, period="1y")
+                if df_s_h is not None and not df_s_h.empty:
+                    ohlc_staff[tk_s] = df_s_h
+            spy_df_staff = _get_ohlc_from_hub("SPY", ohlc_map=hub_ohlc, period="1y")
             met_scan_staff = (st.session_state.get("dashboard_stats") or {}).get("metriche_scan") or {}
             escl_staff = _get_esclusioni_switch_attive()
             cd_staff = list((_get_tickers_cooldown_vendite(21) or {}).keys())
             staffetta_snap = staffetta_tom_nash.valuta_staffetta_tom_nash(
                 watchlist_tickers=wl_tks_staff,
-                ohlc_map=hub_ohlc,
+                ohlc_map=ohlc_staff,
                 spy_df=spy_df_staff,
                 info_getter=_get_info_cached,
                 s_score_fn=calcola_s_score,
