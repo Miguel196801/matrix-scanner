@@ -2,58 +2,71 @@ name: MATRIX PRO — Monitor Telegram
 
 on:
   schedule:
-    - cron: '*/30 13-21 * * 1-5'
-    - cron: '30 7,8 * * 6'
+    # Lun-Ven 15:30-22:15 italiane (finestra UTC ampia 13-21 per gestire automaticamente ora solare/legale CET/CEST)
+    - cron: "*/30 13-21 * * 1-5"
+    # Sabato mattina 09:30 italiane (07:30 UTC in ora legale, 08:30 UTC in ora solare; anti-duplicato YYYY-Www)
+    - cron: "30 7,8 * * 6"
   workflow_dispatch:
     inputs:
       mode:
-        description: 'Modalità esecuzione (auto | intraday | sabato | test)'
+        description: "Modalità di esecuzione manuale"
         required: true
-        default: 'auto'
+        default: "test"
         type: choice
         options:
+          - test
           - auto
           - intraday
           - sabato
-          - test
+          - staffetta
 
 permissions:
   contents: write
 
+concurrency:
+  group: matrix-telegram-monitor
+  cancel-in-progress: false
+
 jobs:
   monitor:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Setup Python
+      - name: Setup Python 3.11
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
-          cache: 'pip'
+          python-version: "3.11"
+          cache: "pip"
 
-      - name: Installa dipendenze leggere
-        run: pip install --upgrade pip && pip install yfinance pandas numpy requests
+      - name: Installa dipendenze leggere (senza Streamlit/Plotly)
+        run: |
+          python -m pip install --upgrade pip
+          pip install yfinance pandas numpy requests
 
-      - name: Esegui Monitor Telegram
+      - name: Esegui Monitor Telegram MATRIX PRO
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID_FABIO: ${{ secrets.TELEGRAM_CHAT_ID_FABIO }}
           TELEGRAM_CHAT_ID_LISI: ${{ secrets.TELEGRAM_CHAT_ID_LISI }}
           TELEGRAM_CHAT_ID_ALESSIA: ${{ secrets.TELEGRAM_CHAT_ID_ALESSIA }}
-        run: python monitor_telegram.py --mode "${{ github.event.inputs.mode || 'auto' }}"
-
-      - name: Salva stato anti-duplicati su GitHub
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@://github.com"
-          if [ -n "$(git status --porcelain telegram_monitor_state.json)" ]; then
-            git add telegram_monitor_state.json
-            git commit -m "chore(telegram): aggiorna stato alert [skip ci]"
-            git pull --rebase origin main
-            git push
-          fi
+          MODE="${{ github.event.inputs.mode || 'auto' }}"
+          python monitor_telegram.py --mode "$MODE"
 
+      - name: Salva stato notifiche e Palestra su GitHub (solo se modificati)
+        run: |
+          git config user.name "matrix-telegram-bot"
+          git config user.email "matrix-telegram-bot@users.noreply.github.com"
+          if [ -n "$(git status --porcelain -- telegram_monitor_state.json staffetta_tracker.json)" ]; then
+            git add telegram_monitor_state.json staffetta_tracker.json
+            git commit -m "chore(monitor): aggiorna stato Telegram / Palestra [skip ci]"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          else
+            echo "Nessuna modifica a telegram_monitor_state.json o staffetta_tracker.json: nessun commit."
+          fi
