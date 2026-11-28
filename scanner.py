@@ -8706,7 +8706,7 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
     # Carica stato Palestra e calcola KPI live (riusa eventuale prezzo live solo per il trade aperto)
     tracker_pal = _carica_staffetta_tracker_ro()
     staffetta_res = st.session_state.get("staffetta_tom_nash")
-    eurusd_live = get_eurusd_rate()
+    eurusd_live = get_live_eurusd()
     ohlc_trade = {}
     tr_att = tracker_pal.get("trade_attivo")
     if isinstance(tr_att, dict) and tr_att.get("ticker"):
