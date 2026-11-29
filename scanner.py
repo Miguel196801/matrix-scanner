@@ -3817,59 +3817,133 @@ def prepara_dataframe_per_segnali(df, sma_short=50, sma_long=200):
     return df
 
 def trova_segnali_by(df, sma_short=50, sma_long=200):
+    """
+    Rileva i veri segnali ▲ BY coerenti con MATRIX (Weinstein Fase 2 + Volumi istituzionali):
+    - Prezzo sopra SMA 200 piatta o crescente (mai BY in Fase 4 sotto SMA 200)
+    - Candela verde solida (Close > Open, chiusura nel 45% alto del range) con volumi >= 1.25x media 20gg
+    - Trigger: appoggio/rimbalzo su SMA 50 (Close >= SMA 50 entro ±2.5%) oppure breakout massimi 20 sedute
+    - Cooldown anti-spam: minimo 10 sedute tra due segnali BY consecutivi
+    """
     by_signals = list()
-    for i in range(sma_long, len(df)):
+    if df is None or len(df) < max(int(sma_long), 60) + 5:
+        return by_signals
+    start_i = max(int(sma_long), 25)
+    ultimo_idx_by = -999
+    for i in range(start_i, len(df)):
         try:
-            prezzo = df['Close'].iloc[i]
-            sma50 = df['SMA_Short'].iloc[i]
-            vol = df['Volume'].iloc[i]
-            vol_medio = df['Vol_Media_20'].iloc[i]
-            open_price = df['Open'].iloc[i]
-            distanza_sma50 = abs(prezzo - sma50) / sma50
-            if distanza_sma50 <= 0.02 and vol > vol_medio and prezzo > open_price:
+            if (i - ultimo_idx_by) < 10:
+                continue
+            prezzo = float(df['Close'].iloc[i])
+            open_p = float(df['Open'].iloc[i])
+            high_p = float(df['High'].iloc[i])
+            low_p = float(df['Low'].iloc[i])
+            sma50 = float(df['SMA_Short'].iloc[i])
+            sma200 = float(df['SMA_Long'].iloc[i])
+            sma200_prev = float(df['SMA_Long'].iloc[max(0, i - 20)])
+            vol = float(df['Volume'].iloc[i])
+            vol_medio = float(df['Vol_Media_20'].iloc[i])
+            if any(pd.isna(v) for v in (prezzo, open_p, sma50, sma200, sma200_prev, vol, vol_medio)):
+                continue
+            if sma50 <= 0 or sma200 <= 0 or vol_medio <= 0:
+                continue
+            # Filtro Weinstein obbligatorio: prezzo sopra SMA 200 piatta o in salita
+            if prezzo <= sma200 or sma200 < sma200_prev * 0.995:
+                continue
+            # Candela verde di forza (chiusura nella parte alta) e volumi istituzionali (>= 1.25x)
+            rng_c = high_p - low_p
+            cl_pos = ((prezzo - low_p) / rng_c) if rng_c > 1e-9 else 0.5
+            if prezzo <= open_p or cl_pos < 0.55 or vol < vol_medio * 1.25:
+                continue
+            # Trigger 1: rimbalzo/appoggio pulito su SMA 50 in trend sano
+            dist_sma50 = abs(prezzo - sma50) / sma50
+            ok_pullback = (dist_sma50 <= 0.025 and prezzo >= sma50 * 0.995 and sma50 >= sma200 * 0.98)
+            # Trigger 2: breakout pulito del massimo delle 20 sedute precedenti
+            max_20_prev = float(df['High'].iloc[i - 20:i].max())
+            ok_breakout = (max_20_prev > 0 and prezzo > max_20_prev and prezzo <= sma50 * 1.18)
+            if ok_pullback or ok_breakout:
                 by_signals.append({'Data': df.index[i].strftime("%Y-%m-%d"), 'Prezzo': round(prezzo, 2), 'Idx': i})
-        except:
+                ultimo_idx_by = i
+        except Exception:
             continue
     return by_signals
 
 def trova_segnali_sell(df, sma_short=50, sma_long=200):
+    """
+    Rileva i veri segnali ▼ SELL strutturali (zero finte da 1 giorno sulle basi):
+    - Conferma di 2 chiusure consecutive sotto SMA 200 con volumi >= 1.10x media (dopo essere stato sopra)
+    - Oppure rottura pesante di SMA 50 con candela rossa <= -3% e volumi >= 1.40x media
+    - Cooldown anti-spam: minimo 15 sedute tra due segnali SELL consecutivi
+    """
     sell_signals = list()
-    for i in range(sma_long, len(df)):
+    if df is None or len(df) < max(int(sma_long), 60) + 5:
+        return sell_signals
+    start_i = max(int(sma_long), 25)
+    ultimo_idx_sell = -999
+    for i in range(start_i, len(df)):
         try:
-            prezzo = df['Close'].iloc[i]
-            prezzo_prev = df['Close'].iloc[i-1]
-            sma200 = df['SMA_Long'].iloc[i]
-            sma200_prev = df['SMA_Long'].iloc[i-1]
-            vol = df['Volume'].iloc[i]
-            vol_medio = df['Vol_Media_20'].iloc[i]
-            if prezzo < sma200 and prezzo_prev >= sma200_prev and vol > vol_medio:
-                sell_signals.append({'Data': df.index[i].strftime("%Y-%m-%d"), 'Prezzo': round(prezzo, 2), 'Idx': i})
-        except:
+            if (i - ultimo_idx_sell) < 15 or i < 2:
+                continue
+            p0 = float(df['Close'].iloc[i])
+            p1 = float(df['Close'].iloc[i - 1])
+            p2 = float(df['Close'].iloc[i - 2])
+            s50_0 = float(df['SMA_Short'].iloc[i])
+            s50_1 = float(df['SMA_Short'].iloc[i - 1])
+            s200_0 = float(df['SMA_Long'].iloc[i])
+            s200_1 = float(df['SMA_Long'].iloc[i - 1])
+            s200_2 = float(df['SMA_Long'].iloc[i - 2])
+            v0 = float(df['Volume'].iloc[i])
+            v1 = float(df['Volume'].iloc[i - 1])
+            vm = float(df['Vol_Media_20'].iloc[i])
+            if any(pd.isna(v) for v in (p0, p1, p2, s50_0, s50_1, s200_0, s200_1, s200_2, v0, v1, vm)) or vm <= 0 or p1 <= 0:
+                continue
+            # Trigger 1: conferma 2 sedute sotto SMA 200 (elimina le finte di 1 giorno sulla base)
+            ok_s200 = (p0 < s200_0 and p1 < s200_1 and p2 >= s200_2 and max(v0, v1) >= vm * 1.10)
+            # Trigger 2: rottura violenta della SMA 50 con scarico istituzionale
+            chg_1d = (p0 / p1) - 1.0
+            ok_s50_pesante = (p0 < s50_0 and p1 >= s50_1 and chg_1d <= -0.03 and v0 >= vm * 1.40)
+            if ok_s200 or ok_s50_pesante:
+                sell_signals.append({'Data': df.index[i].strftime("%Y-%m-%d"), 'Prezzo': round(p0, 2), 'Idx': i})
+                ultimo_idx_sell = i
+        except Exception:
             continue
     return sell_signals
 
-def ricostruisci_segnali_retroattivi(ticker, anni_indietro=1):
+def ricostruisci_segnali_retroattivi(ticker, anni_indietro=2):
     try:
         ticker_obj = yf.Ticker(ticker)
-        df = ticker_obj.history(period=f"{anni_indietro}y")
-        if df.empty or len(df) < 250:
+        anni_eff = max(2, int(anni_indietro or 2))
+        df = ticker_obj.history(period=f"{anni_eff}y")
+        if df.empty or len(df) < 220:
             return 0
         df = prepara_dataframe_per_segnali(df, sma_short=50, sma_long=200)
         by_signals = trova_segnali_by(df, sma_short=50, sma_long=200)
         sell_signals = trova_segnali_sell(df, sma_short=50, sma_long=200)
         segnali = carica_json(SEGNALI_STORICI_FILE)
+        if not isinstance(segnali, list):
+            segnali = []
         ticker_norm = ticker.strip().upper()
+        # Rimuove i vecchi segnali legacy (pre-v2) di questo ticker preservando eventuali BY_FABIO reali
+        segnali_puliti = [
+            s for s in segnali
+            if not (
+                str(s.get('Ticker', '')).strip().upper() == ticker_norm
+                and str(s.get('Tipo', '')).upper() != 'BY_FABIO'
+                and str(s.get('V', '')) != 'v2'
+            )
+        ]
+        rimossi_legacy = len(segnali) - len(segnali_puliti)
+        segnali = segnali_puliti
         segnali_aggiunti = 0
         for sig in by_signals:
             if not any(s.get('Ticker', '').strip().upper() == ticker_norm and s.get('Data') == sig['Data'] and s.get('Tipo') == 'BY' for s in segnali):
-                segnali.append({'Ticker': ticker_norm, 'Tipo': 'BY', 'Data': sig['Data'], 'Prezzo': sig['Prezzo']})
+                segnali.append({'Ticker': ticker_norm, 'Tipo': 'BY', 'Data': sig['Data'], 'Prezzo': sig['Prezzo'], 'V': 'v2'})
                 segnali_aggiunti += 1
         for sig in sell_signals:
             if not any(s.get('Ticker', '').strip().upper() == ticker_norm and s.get('Data') == sig['Data'] and s.get('Tipo') == 'SELL' for s in segnali):
                 if not any(s.get('Ticker', '').strip().upper() == ticker_norm and s.get('Data') == sig['Data'] and s.get('Tipo') == 'BY' for s in segnali):
-                    segnali.append({'Ticker': ticker_norm, 'Tipo': 'SELL', 'Data': sig['Data'], 'Prezzo': sig['Prezzo']})
+                    segnali.append({'Ticker': ticker_norm, 'Tipo': 'SELL', 'Data': sig['Data'], 'Prezzo': sig['Prezzo'], 'V': 'v2'})
                     segnali_aggiunti += 1
-        if segnali_aggiunti > 0:
+        if segnali_aggiunti > 0 or rimossi_legacy > 0:
             salva_json(SEGNALI_STORICI_FILE, segnali)
         return segnali_aggiunti
     except Exception as e:
@@ -5614,17 +5688,21 @@ def genera_grafico_baleine(ticker, period, sma_short, sma_long, prezzo_medio_eur
             col=1,
         )
 
+    # Triangolini ▲ BY e ▼ SELL unificati con la logica Weinstein v2 (stesse funzioni dello Storico Segnali)
     by_x, by_y, sell_x, sell_y = list(), list(), list(), list()
-    if len(df) >= 60:
-        for i in range(max(sma_short, 20), len(df)):
-            sma_s_val, sma_l_val, sma_l_prev = df['SMA_Short'].iloc[i], df['SMA_Long'].iloc[i], df['SMA_Long'].iloc[i - 1]
-            vol_val, vol_m_val = df['Volume'].iloc[i], df['Vol_Media_20'].iloc[i]
-            if pd.notna(sma_s_val) and sma_s_val > 0 and pd.notna(vol_m_val):
-                if abs(df['Close'].iloc[i] - sma_s_val) / sma_s_val <= 0.02 and vol_val > vol_m_val and df['Close'].iloc[i] > df['Open'].iloc[i]:
-                    by_x.append(df.index[i]); by_y.append(df['Low'].iloc[i] * 0.985)
-            if pd.notna(sma_l_val) and pd.notna(sma_l_prev) and pd.notna(vol_m_val):
-                if df['Close'].iloc[i] < sma_l_val and df['Close'].iloc[i - 1] >= sma_l_prev and vol_val > vol_m_val:
-                    sell_x.append(df.index[i]); sell_y.append(df['High'].iloc[i] * 1.015)
+    if len(df) >= max(int(sma_long), 60) + 5:
+        _sigs_by_g = trova_segnali_by(df, sma_short=sma_short, sma_long=sma_long)
+        _sigs_sell_g = trova_segnali_sell(df, sma_short=sma_short, sma_long=sma_long)
+        for _sb in _sigs_by_g:
+            _ix_g = int(_sb.get('Idx', -1))
+            if 0 <= _ix_g < len(df):
+                by_x.append(df.index[_ix_g])
+                by_y.append(float(df['Low'].iloc[_ix_g]) * 0.985)
+        for _ss in _sigs_sell_g:
+            _ix_g = int(_ss.get('Idx', -1))
+            if 0 <= _ix_g < len(df):
+                sell_x.append(df.index[_ix_g])
+                sell_y.append(float(df['High'].iloc[_ix_g]) * 1.015)
 
     if by_x:
         fig.add_trace(go.Scatter(x=by_x, y=by_y, mode='markers', marker=dict(symbol='triangle-up', size=12, color='#10B981', line=dict(width=1.2, color='#FFFFFF')), name=f'▲ BY ({len(by_x)})'), row=1, col=1)
@@ -12076,15 +12154,21 @@ with tab_analisi:
         st.markdown("---")
         st.markdown('<div class="signal-history-box"><div class="signal-history-title">📊 STORICO SEGNALI MATRIX</div></div>', unsafe_allow_html=True)
         ultimo_segnale_check = get_ultimo_segnale(r['ticker'])
-        if not ultimo_segnale_check and not r.get('is_ipo_recente'):
-            with st.spinner(f"🔄 Ricostruzione segnali storici per {r['ticker']}..."):
+        _needs_v2_rec = (
+            not ultimo_segnale_check
+            or (
+                str(ultimo_segnale_check.get('Tipo', '')).upper() != 'BY_FABIO'
+                and str(ultimo_segnale_check.get('V', '')) != 'v2'
+            )
+        )
+        _k_rec_v2 = f"_rec_sig_v2_{str(r['ticker']).upper()}"
+        if _needs_v2_rec and not r.get('is_ipo_recente') and not st.session_state.get(_k_rec_v2):
+            st.session_state[_k_rec_v2] = True
+            with st.spinner(f"🔄 Aggiornamento segnali storici v2 per {r['ticker']}..."):
                 try:
-                    segnali_aggiunti = ricostruisci_segnali_retroattivi(r['ticker'], anni_indietro=1)
+                    segnali_aggiunti = ricostruisci_segnali_retroattivi(r['ticker'], anni_indietro=2)
                     if segnali_aggiunti > 0:
-                        st.success(f"✅ Trovati {segnali_aggiunti} segnali storici per {r['ticker']}")
                         st.rerun()
-                    else:
-                        st.info(f"ℹ️ Nessun segnale storico trovato per {r['ticker']} negli ultimi 12 mesi")
                 except Exception as e:
                     st.error(f"❌ Errore ricostruzione: {e}")
         ultimo_segnale = get_ultimo_segnale(r['ticker'])
