@@ -312,23 +312,25 @@ def _deduplica_e_allinea_tracker_list(sh_list):
     pulita = []
     mod = False
 
-    # Bonifica automatica una-tantum delle false chiusure retroattive di domenica 2026-11-29 (borsa chiusa)
-    bivi_err_29 = set()
-    tk_err_29 = set()
+    # Bonifica automatica una-tantum delle false chiusure retroattive pre-fix cronologico (<= 2026-11-29) ancora 'Da Gestire'
+    bivi_err_pre = set()
+    tk_err_pre = set()
     for r0 in sh_list:
         if not isinstance(r0, dict) or not _is_operazione_portafoglio_reale(r0):
             continue
+        dtu0 = str(r0.get('Data_Uscita') or '')[:10]
         if (
             str(r0.get('Stato') or '') in ('Chiuso (SL)', 'Chiuso (Trailing)')
             and str(r0.get('Esito_Reale') or '') == 'Da Gestire'
-            and str(r0.get('Data_Uscita') or '')[:10] == '2026-11-29'
+            and dtu0
+            and dtu0 <= '2026-11-29'
         ):
             bid0 = str(r0.get('Bivio_ID') or '').strip()
             tk0 = str(r0.get('Ticker') or '').strip().upper()
             if bid0:
-                bivi_err_29.add(bid0)
+                bivi_err_pre.add(bid0)
             if tk0:
-                tk_err_29.add(tk0)
+                tk_err_pre.add(tk0)
             r0['Stato'] = 'Attivo'
             r0['Esito_Reale'] = 'In Portafoglio'
             r0['Data_Uscita'] = ''
@@ -338,7 +340,7 @@ def _deduplica_e_allinea_tracker_list(sh_list):
             r0['Data_Check_SL'] = '2026-11-30'
             mod = True
 
-    if bivi_err_29 or tk_err_29:
+    if bivi_err_pre or tk_err_pre:
         sh_list_filtrata = []
         for r0 in sh_list:
             if isinstance(r0, dict) and not _is_operazione_portafoglio_reale(r0):
@@ -346,11 +348,34 @@ def _deduplica_e_allinea_tracker_list(sh_list):
                 tk0 = str(r0.get('Ticker') or '').strip().upper()
                 dtu0 = str(r0.get('Data_Uscita') or '')[:10]
                 es0 = str(r0.get('Esito_Reale') or '')
-                if dtu0 == '2026-11-29' and ((bid0 and bid0 in bivi_err_29) or (tk0 in tk_err_29 and 'Chiusura Automatica' in es0)):
+                if dtu0 and dtu0 <= '2026-11-29' and ((bid0 and bid0 in bivi_err_pre) or (tk0 in tk_err_pre and 'Chiusura Automatica' in es0)):
                     mod = True
                     continue
             sh_list_filtrata.append(r0)
         sh_list = sh_list_filtrata
+
+    # Ripristina subito Avviso_SL se svuotato dal bug su posizioni reali Attive in Pareggio/Trailing non ancora confermate su TR
+    for r0 in sh_list:
+        if not isinstance(r0, dict) or not _is_operazione_portafoglio_reale(r0):
+            continue
+        if str(r0.get('Stato') or '') != 'Attivo':
+            continue
+        if str(r0.get('Avviso_SL') or '').strip():
+            continue
+        tk0 = str(r0.get('Ticker') or '').strip().upper()
+        en0 = float(r0.get('Entry') or 0.0)
+        sl0 = float(r0.get('Stop_Loss') or 0.0)
+        sl_c0 = float(r0.get('SL_Confermato_TR') or 0.0)
+        st_tr0 = int(r0.get('Step_Trailing') or 0)
+        if tk0 and en0 > 0 and sl0 > 0 and (st_tr0 >= 1 or sl0 >= en0 * 0.999) and _sl_merita_nuovo_avviso(sl0, sl_c0):
+            if st_tr0 >= 2 or sl0 > en0 * 1.01:
+                mot0 = str(r0.get('Avviso_SL_Motivo_Grafico') or '-6% dal massimo, calibrato sulla volatilità del titolo')
+                r0['Avviso_SL_Tipo'] = 'TRAILING'
+                r0['Avviso_SL'] = f"🏆 {tk0}: Proteggi il profitto accumulato — sposta lo Stop Loss su Trade Republic a € {sl0:.2f} ({mot0})."
+            else:
+                r0['Avviso_SL_Tipo'] = 'PAREGGIO'
+                r0['Avviso_SL'] = f"🛡️ {tk0}: Metti al sicuro il capitale — imposta lo Stop Loss su Trade Republic a € {sl0:.2f} (pareggio)."
+            mod = True
 
     # Indici di deduplicazione per Portafoglio Reale e Metodo Sistema
     visti_reali_attivi = {}       # tk -> indice in pulita
@@ -1487,6 +1512,9 @@ def ottieni_avvisi_protezione_pendenti(portafoglio=None):
     sh_list = _load_j(SHADOW_FILE, [])
     if not isinstance(sh_list, list):
         return []
+    sh_list, mod_pend = _deduplica_e_allinea_tracker_list(sh_list)
+    if mod_pend:
+        _save_j(SHADOW_FILE, sh_list)
 
     avvisi = []
     visti = set()
