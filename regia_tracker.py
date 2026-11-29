@@ -231,6 +231,11 @@ def _is_protetto_anti_panico_tracker(tk):
             return True, "Trend sopra SMA 200"
         if int(inf.get('sec_buys') or 0) > 0:
             return True, f"Insider SEC 90gg ({int(inf.get('sec_buys') or 0)} acq.)"
+
+    # Guardia di sicurezza: se né il semaforo macro né la salute portafoglio sono ancora in session_state
+    # (es. subito dopo un riavvio di Streamlit Cloud), blocca la chiusura automatica in perdita alla cieca
+    if not (isinstance(sem, dict) and sem) and not (isinstance(sal_map, dict) and sal_map):
+        return True, "Contesto macro/salute in caricamento (blocco sicurezza)"
     return False, ""
 
 
@@ -306,6 +311,47 @@ def _deduplica_e_allinea_tracker_list(sh_list):
         return [], False
     pulita = []
     mod = False
+
+    # Bonifica automatica una-tantum delle false chiusure retroattive di domenica 2026-11-29 (borsa chiusa)
+    bivi_err_29 = set()
+    tk_err_29 = set()
+    for r0 in sh_list:
+        if not isinstance(r0, dict) or not _is_operazione_portafoglio_reale(r0):
+            continue
+        if (
+            str(r0.get('Stato') or '') in ('Chiuso (SL)', 'Chiuso (Trailing)')
+            and str(r0.get('Esito_Reale') or '') == 'Da Gestire'
+            and str(r0.get('Data_Uscita') or '')[:10] == '2026-11-29'
+        ):
+            bid0 = str(r0.get('Bivio_ID') or '').strip()
+            tk0 = str(r0.get('Ticker') or '').strip().upper()
+            if bid0:
+                bivi_err_29.add(bid0)
+            if tk0:
+                tk_err_29.add(tk0)
+            r0['Stato'] = 'Attivo'
+            r0['Esito_Reale'] = 'In Portafoglio'
+            r0['Data_Uscita'] = ''
+            r0.pop('Prezzo_Uscita', None)
+            if bid0:
+                r0.pop('Bivio_ID', None)
+            r0['Data_Check_SL'] = '2026-11-30'
+            mod = True
+
+    if bivi_err_29 or tk_err_29:
+        sh_list_filtrata = []
+        for r0 in sh_list:
+            if isinstance(r0, dict) and not _is_operazione_portafoglio_reale(r0):
+                bid0 = str(r0.get('Bivio_ID') or '').strip()
+                tk0 = str(r0.get('Ticker') or '').strip().upper()
+                dtu0 = str(r0.get('Data_Uscita') or '')[:10]
+                es0 = str(r0.get('Esito_Reale') or '')
+                if dtu0 == '2026-11-29' and ((bid0 and bid0 in bivi_err_29) or (tk0 in tk_err_29 and 'Chiusura Automatica' in es0)):
+                    mod = True
+                    continue
+            sh_list_filtrata.append(r0)
+        sh_list = sh_list_filtrata
+
     # Indici di deduplicazione per Portafoglio Reale e Metodo Sistema
     visti_reali_attivi = {}       # tk -> indice in pulita
     visti_reali_chiusi = {}       # chiave -> indice in pulita
@@ -1269,7 +1315,7 @@ def sincronizza_avvisi_protezione_spot(portafoglio, eurusd_rate=1.12, ohlc_map=N
                 'Avviso_SL': '',
                 'Avviso_SL_Tipo': '',
                 'Data_Ingresso': data_acq,
-                'Data_Check_SL': data_acq,
+                'Data_Check_SL': oggi,
                 'Fonti': 'Portafoglio Reale',
                 'Stato': 'Attivo',
                 'Esito_Reale': 'In Portafoglio',
@@ -1873,81 +1919,99 @@ def render_tracker_regia(piano_ok, port_ok, eurusd_rate, taglia_ok):
                             prezzi_live_tk[tk_r] = p_cur
                             is_pac_no_sl = is_port_reale and (tk_r in pac_tickers or str(r.get('Tipo_Posizione') or '').upper() == 'PAC')
                             if not is_pac_no_sl:
+                                # Simulazione cronologica candela-per-candela: mai confrontare uno Stop alzato oggi con un minimo passato
                                 sr = hr[hr.index.strftime('%Y-%m-%d') >= dt_chk] if dt_chk else hr.tail(1)
-                                lo = float(sr['Low'].min()) / conv_r if not sr.empty else p_cur
-                                hi = float(sr['High'].max()) / conv_r if not sr.empty else p_cur
-                                if hi > mx_r:
-                                    mx_r = round(hi, 2)
-                                    sh_list[idx_s]['Max_Price'] = mx_r
-                                    upd = True
-                                if step_tr < 1 and t1_r > 0 and hi >= t1_r and sl_r < en_r:
-                                    sl_r = round(en_r, 2)
-                                    step_tr = 1
-                                    sh_list[idx_s]['Stop_Loss'] = sl_r
-                                    sh_list[idx_s]['Step_Trailing'] = 1
-                                    if is_port_reale:
-                                        if _sl_merita_nuovo_avviso(sl_r, sh_list[idx_s].get('SL_Confermato_TR')):
-                                            sh_list[idx_s]['Avviso_SL_Tipo'] = 'PAREGGIO'
-                                            sh_list[idx_s]['Avviso_SL'] = f"🛡️ {tk_r}: Metti al sicuro il capitale — imposta lo Stop Loss su Trade Republic a € {sl_r:.2f} (pareggio)."
-                                    else:
-                                        # Record virtuale 'Metodo Sistema': aggiornamento silenzioso senza banner manuale
-                                        sh_list[idx_s]['SL_Confermato_TR'] = sl_r
-                                        sh_list[idx_s]['Avviso_SL'] = ''
-                                        sh_list[idx_s]['Avviso_SL_Tipo'] = ''
-                                    upd = True
-                                if tg_r > 0 and hi >= tg_r:
-                                    nuovo_sl, dist_mx_tr, mot_tr = _calcola_trailing_stop_adattivo_grafico(
-                                        df_ohlc=hr,
-                                        mx_eur=mx_r,
-                                        p_live_eur=p_cur,
-                                        pmc_eur=en_r,
-                                        t1_eur=t1_r,
-                                        conv=conv_r,
-                                        dist_prec_pct=sh_list[idx_s].get('Avviso_SL_Dist_Max_Pct'),
-                                    )
-                                    if nuovo_sl > sl_r:
-                                        sl_r = nuovo_sl
-                                        step_tr = 2
-                                        sh_list[idx_s]['Stop_Loss'] = sl_r
-                                        sh_list[idx_s]['Step_Trailing'] = 2
-                                        sh_list[idx_s]['Avviso_SL_Motivo_Grafico'] = mot_tr
-                                        sh_list[idx_s]['Avviso_SL_Dist_Max_Pct'] = dist_mx_tr
-                                        if is_port_reale:
-                                            if _sl_merita_nuovo_avviso(sl_r, sh_list[idx_s].get('SL_Confermato_TR')):
-                                                sh_list[idx_s]['Avviso_SL_Tipo'] = 'TRAILING'
-                                                sh_list[idx_s]['Avviso_SL'] = f"🏆 {tk_r}: Proteggi il profitto accumulato — sposta lo Stop Loss su Trade Republic a € {sl_r:.2f} ({mot_tr})."
-                                        else:
-                                            # Record virtuale 'Metodo Sistema': aggiornamento silenzioso senza banner manuale
-                                            sh_list[idx_s]['SL_Confermato_TR'] = sl_r
-                                            sh_list[idx_s]['Avviso_SL'] = ''
-                                            sh_list[idx_s]['Avviso_SL_Tipo'] = ''
-                                        upd = True
-                                if sl_r > 0 and lo <= sl_r:
-                                    # Unificazione regole Home vs Tracker:
-                                    # - Pareggio / Trailing in profitto (step_tr >= 1): scatta SEMPRE su entrambi i portafogli.
-                                    # - SL in perdita (step_tr == 0, sl_r < en_r): bloccato se il titolo ha protezione Anti-Panico / Scudo Tom Nash.
-                                    chiudi_sl = True
-                                    if step_tr == 0 and sl_r < en_r:
-                                        prot_ap, mot_ap = _is_protetto_anti_panico_tracker(tk_r)
-                                        if prot_ap:
-                                            chiudi_sl = False
-                                            if sh_list[idx_s].get('Protezione_Anti_Panico') != mot_ap:
-                                                sh_list[idx_s]['Protezione_Anti_Panico'] = mot_ap
+                                chiuso_cron = False
+                                dt_chiusura_cron = _oggi_italia_str()
+                                if not sr.empty:
+                                    for dt_bar, row_bar in sr.iterrows():
+                                        dt_b_str = dt_bar.strftime('%Y-%m-%d')
+                                        lo_b = float(row_bar['Low']) / conv_r
+                                        hi_b = float(row_bar['High']) / conv_r
+                                        cl_b = float(row_bar['Close']) / conv_r
+                                        # 1) Verifica PRIMA lo Stop GIÀ attivo prima della seduta corrente
+                                        if sl_r > 0 and lo_b <= sl_r:
+                                            # - Pareggio / Trailing in profitto (step_tr >= 1): scatta SEMPRE.
+                                            # - SL in perdita (step_tr == 0, sl_r < en_r): bloccato se protetto da Anti-Panico / Scudo Tom Nash.
+                                            chiudi_sl = True
+                                            if step_tr == 0 and sl_r < en_r:
+                                                prot_ap, mot_ap = _is_protetto_anti_panico_tracker(tk_r)
+                                                if prot_ap:
+                                                    chiudi_sl = False
+                                                    if sh_list[idx_s].get('Protezione_Anti_Panico') != mot_ap:
+                                                        sh_list[idx_s]['Protezione_Anti_Panico'] = mot_ap
+                                                        upd = True
+                                            if chiudi_sl:
+                                                chiuso_cron = True
+                                                dt_chiusura_cron = dt_b_str
+                                                break
+                                        # 2) Solo se sopravvissuto alla seduta, aggiorna Max_Price e alza lo Stop per le sedute SUCCESSIVE
+                                        if hi_b > mx_r:
+                                            mx_r = round(hi_b, 2)
+                                            sh_list[idx_s]['Max_Price'] = mx_r
+                                            upd = True
+                                        if step_tr < 1 and t1_r > 0 and hi_b >= t1_r and sl_r < en_r:
+                                            sl_r = round(en_r, 2)
+                                            step_tr = 1
+                                            sh_list[idx_s]['Stop_Loss'] = sl_r
+                                            sh_list[idx_s]['Step_Trailing'] = 1
+                                            if is_port_reale:
+                                                if _sl_merita_nuovo_avviso(sl_r, sh_list[idx_s].get('SL_Confermato_TR')):
+                                                    sh_list[idx_s]['Avviso_SL_Tipo'] = 'PAREGGIO'
+                                                    sh_list[idx_s]['Avviso_SL'] = f"🛡️ {tk_r}: Metti al sicuro il capitale — imposta lo Stop Loss su Trade Republic a € {sl_r:.2f} (pareggio)."
+                                            else:
+                                                sh_list[idx_s]['SL_Confermato_TR'] = sl_r
+                                                sh_list[idx_s]['Avviso_SL'] = ''
+                                                sh_list[idx_s]['Avviso_SL_Tipo'] = ''
+                                            upd = True
+                                        if tg_r > 0 and hi_b >= tg_r:
+                                            nuovo_sl, dist_mx_tr, mot_tr = _calcola_trailing_stop_adattivo_grafico(
+                                                df_ohlc=hr.loc[:dt_bar],
+                                                mx_eur=mx_r,
+                                                p_live_eur=cl_b,
+                                                pmc_eur=en_r,
+                                                t1_eur=t1_r,
+                                                conv=conv_r,
+                                                dist_prec_pct=sh_list[idx_s].get('Avviso_SL_Dist_Max_Pct'),
+                                            )
+                                            if nuovo_sl > sl_r:
+                                                sl_r = nuovo_sl
+                                                step_tr = 2
+                                                sh_list[idx_s]['Stop_Loss'] = sl_r
+                                                sh_list[idx_s]['Step_Trailing'] = 2
+                                                sh_list[idx_s]['Avviso_SL_Motivo_Grafico'] = mot_tr
+                                                sh_list[idx_s]['Avviso_SL_Dist_Max_Pct'] = dist_mx_tr
+                                                if is_port_reale:
+                                                    if _sl_merita_nuovo_avviso(sl_r, sh_list[idx_s].get('SL_Confermato_TR')):
+                                                        sh_list[idx_s]['Avviso_SL_Tipo'] = 'TRAILING'
+                                                        sh_list[idx_s]['Avviso_SL'] = f"🏆 {tk_r}: Proteggi il profitto accumulato — sposta lo Stop Loss su Trade Republic a € {sl_r:.2f} ({mot_tr})."
+                                                else:
+                                                    sh_list[idx_s]['SL_Confermato_TR'] = sl_r
+                                                    sh_list[idx_s]['Avviso_SL'] = ''
+                                                    sh_list[idx_s]['Avviso_SL_Tipo'] = ''
                                                 upd = True
-                                    if chiudi_sl:
-                                        dt_uscita_oggi = _oggi_italia_str()
+                                    if chiuso_cron:
                                         st_r = 'Chiuso (Trailing)' if step_tr >= 1 else 'Chiuso (SL)'
                                         p_cur, upd = sl_r, True
                                         sh_list[idx_s]['Stato'] = st_r
                                         sh_list[idx_s]['Prezzo_Uscita'] = sl_r
-                                        sh_list[idx_s]['Data_Uscita'] = dt_uscita_oggi
+                                        sh_list[idx_s]['Data_Uscita'] = dt_chiusura_cron
                                         sh_list[idx_s]['Esito_Reale'] = 'Da Gestire' if is_port_reale else 'Chiusura Automatica'
                                         sh_list[idx_s]['Avviso_SL'] = ''
                                         # Crea subito 1 copia congelata Origine='Metodo Sistema' (senza duplicati)
                                         if is_port_reale:
                                             tmp_chk = list(sh_list) + nuovi_sys_chiusi
-                                            if _crea_copia_sistema_chiusura_sl(tmp_chk, sh_list[idx_s], st_r, sl_r, dt_uscita_oggi):
+                                            if _crea_copia_sistema_chiusura_sl(tmp_chk, sh_list[idx_s], st_r, sl_r, dt_chiusura_cron):
                                                 nuovi_sys_chiusi.append(tmp_chk[-1])
+                                    else:
+                                        # Avanza Data_Check_SL oltre l'ultima seduta già superata (zero ri-controlli retroattivi)
+                                        try:
+                                            dt_ult_ver = (sr.index[-1] + timedelta(days=1)).strftime('%Y-%m-%d')
+                                            if dt_ult_ver > dt_chk:
+                                                sh_list[idx_s]['Data_Check_SL'] = dt_ult_ver
+                                                upd = True
+                                        except Exception:
+                                            pass
                     except Exception:
                         pass
                 else:

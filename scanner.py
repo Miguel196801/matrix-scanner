@@ -583,15 +583,35 @@ def richiedi_login_matrix():
             font-weight: 600 !important;
             font-size: 0.92rem !important;
         }
-        div[data-testid="stForm"] input {
+        div[data-testid="stForm"] div[data-baseweb="input"] {
             background-color: #0F172A !important;
-            color: #F8FAFC !important;
             border: 1px solid #334155 !important;
             border-radius: 8px !important;
+            overflow: hidden !important;
         }
-        div[data-testid="stForm"] input:focus {
+        div[data-testid="stForm"] div[data-baseweb="input"]:focus-within {
             border-color: #10B981 !important;
             box-shadow: 0 0 0 1px #10B981 !important;
+        }
+        div[data-testid="stForm"] div[data-baseweb="base-input"] {
+            background-color: transparent !important;
+            border: none !important;
+        }
+        div[data-testid="stForm"] input {
+            background-color: transparent !important;
+            color: #F8FAFC !important;
+            border: none !important;
+            box-shadow: none !important;
+        }
+        div[data-testid="stForm"] div[data-baseweb="input"] button {
+            background-color: transparent !important;
+            border: none !important;
+            color: #94A3B8 !important;
+            box-shadow: none !important;
+        }
+        div[data-testid="stForm"] div[data-baseweb="input"] button:hover {
+            color: #F8FAFC !important;
+            background-color: rgba(148, 163, 184, 0.12) !important;
         }
         div[data-testid="stFormSubmitButton"] button {
             background-color: #10B981 !important;
@@ -4014,28 +4034,84 @@ def calcola_variazione_giornaliera(ticker_obj):
     except:
         return None, None
 
-def rileva_gap_storico(df, soglia_minima_pct=3.0):
+def rileva_gap_aperti_reali(df, soglia_minima_pct=2.0, max_distanza_pct=35.0):
+    """
+    Rileva i veri Gap Aperti (vuoti tra High e Low senza sovrapposizione mai ancora richiusi
+    dalle candele successive) entro +/- max_distanza_pct dal prezzo attuale:
+    - 'sopra': gap down non ancora richiuso sopra il prezzo attuale (resistenza / calamita target)
+    - 'sotto': gap up non ancora richiuso sotto il prezzo attuale (supporto)
+    Restituisce al massimo 1 gap più vicino sopra e 1 gap più vicino sotto.
+    """
+    out = {"sopra": None, "sotto": None}
     try:
-        if len(df) < 30:
-            return None
-        prezzo_attuale = df['Close'].dropna().iloc[-1]
-        max_gap_sotto, max_gap_size = None, 0
-        df_scan = df.copy()
-        df_scan['Prev_Close'] = df_scan['Close'].shift(1)
-        for idx in range(1, len(df_scan)):
-            prev_close = df_scan.iloc[idx-1]['Close']
-            open_price = df_scan.iloc[idx]['Open']
-            if open_price < prev_close:
-                gap_pct = ((prev_close - open_price) / prev_close) * 100
-                if open_price < prezzo_attuale and gap_pct >= soglia_minima_pct:
-                    post_gap_lows = df_scan.iloc[idx:]['Low']
-                    if post_gap_lows.min() >= open_price * 0.95:
-                        if gap_pct > max_gap_size:
-                            max_gap_size = gap_pct
-                            max_gap_sotto = open_price
-        return round(max_gap_sotto, 2) if max_gap_sotto else None
-    except:
-        return None
+        if df is None or len(df) < 15:
+            return out
+        d = df.dropna(subset=["High", "Low", "Close"])
+        if len(d) < 15:
+            return out
+        p_now = float(d["Close"].iloc[-1])
+        if p_now <= 0:
+            return out
+        highs = d["High"].astype(float).values
+        lows = d["Low"].astype(float).values
+        dates = d.index
+        cand_sopra = []
+        cand_sotto = []
+        n = len(d)
+        for i in range(1, n):
+            # Gap Down (vuoto SOPRA): High[i] < Low[i-1]
+            if highs[i] < lows[i - 1]:
+                g_lo, g_hi = float(highs[i]), float(lows[i - 1])
+                if g_hi > p_now and ((g_hi - g_lo) / g_hi) * 100.0 >= float(soglia_minima_pct):
+                    max_post = float(highs[i + 1:].max()) if (i + 1) < n else g_lo
+                    if max_post < g_hi * 0.998:
+                        open_lo = max(g_lo, max_post)
+                        if open_lo < g_hi and ((g_hi - open_lo) / g_hi) * 100.0 >= 1.2:
+                            dist_pct = ((g_hi / p_now) - 1.0) * 100.0
+                            if 0.0 < dist_pct <= float(max_distanza_pct):
+                                dt_s = dates[i].strftime("%Y-%m-%d") if hasattr(dates[i], "strftime") else str(dates[i])[:10]
+                                cand_sopra.append({
+                                    "y0": round(open_lo, 2),
+                                    "y1": round(g_hi, 2),
+                                    "dist_pct": round(dist_pct, 1),
+                                    "data": dt_s,
+                                })
+            # Gap Up (vuoto SOTTO): Low[i] > High[i-1]
+            if lows[i] > highs[i - 1]:
+                g_lo, g_hi = float(highs[i - 1]), float(lows[i])
+                if g_lo < p_now and g_lo > 0 and ((g_hi - g_lo) / g_lo) * 100.0 >= float(soglia_minima_pct):
+                    min_post = float(lows[i + 1:].min()) if (i + 1) < n else g_hi
+                    if min_post > g_lo * 1.002:
+                        open_hi = min(g_hi, min_post)
+                        if open_hi > g_lo and ((open_hi - g_lo) / g_lo) * 100.0 >= 1.2:
+                            dist_pct = ((g_lo / p_now) - 1.0) * 100.0
+                            if -float(max_distanza_pct) <= dist_pct < 0.0:
+                                dt_s = dates[i].strftime("%Y-%m-%d") if hasattr(dates[i], "strftime") else str(dates[i])[:10]
+                                cand_sotto.append({
+                                    "y0": round(g_lo, 2),
+                                    "y1": round(open_hi, 2),
+                                    "dist_pct": round(dist_pct, 1),
+                                    "data": dt_s,
+                                })
+        if cand_sopra:
+            cand_sopra.sort(key=lambda x: x["dist_pct"])
+            out["sopra"] = cand_sopra[0]
+        if cand_sotto:
+            cand_sotto.sort(key=lambda x: abs(x["dist_pct"]))
+            out["sotto"] = cand_sotto[0]
+    except Exception:
+        pass
+    return out
+
+
+def rileva_gap_storico(df, soglia_minima_pct=3.0):
+    """Wrapper retrocompatibile: restituisce il bordo del gap aperto reale più vicino (se presente)."""
+    res = rileva_gap_aperti_reali(df, soglia_minima_pct=max(2.0, float(soglia_minima_pct or 2.0)))
+    if res.get("sopra"):
+        return res["sopra"]["y1"]
+    if res.get("sotto"):
+        return res["sotto"]["y0"]
+    return None
 
 def verifica_trigger_by_fortezza(df, sma_short, ticker_obj=None):
     if len(df) < sma_short + 5:
@@ -5197,7 +5273,7 @@ def genera_grafico_baleine(ticker, period, sma_short, sma_long, prezzo_medio_eur
     recent_df = df.tail(60)
     supporto = float(recent_df['Low'].min())
     resistenza = float(recent_df['High'].max())
-    gap_level = rileva_gap_storico(df, soglia_minima_pct=3.0)
+    gap_aperti = rileva_gap_aperti_reali(df, soglia_minima_pct=2.0, max_distanza_pct=35.0)
 
     prezzo_attuale = float(df['Close'].iloc[-1])
     prezzo_prec = float(df['Close'].iloc[-2]) if len(df) >= 2 else prezzo_attuale
@@ -5397,8 +5473,41 @@ def genera_grafico_baleine(ticker, period, sma_short, sma_long, prezzo_medio_eur
     res_vicina_y = (_trig_y_val is not None and _trig_y_val > 0 and abs(resistenza - _trig_y_val) / _trig_y_val <= 0.015)
     if not res_vicina_y:
         fig.add_hline(y=resistenza, line_dash="dash", line_color="#EF4444", line_width=1.1, annotation_text=f" Res {resistenza:.2f} ", annotation_position="top left", annotation_bgcolor="rgba(11, 14, 17, 0.85)", annotation_font=dict(color="#EF4444", size=10), row=1, col=1)
-    if gap_level:
-        fig.add_hline(y=gap_level, line_dash="dot", line_color="#F59E0B", line_width=1.3, annotation_text=f" Gap {gap_level:.2f} ", annotation_position="top right", annotation_bgcolor="rgba(11, 14, 17, 0.85)", annotation_font=dict(color="#F59E0B", size=10), row=1, col=1)
+    # Fasce discrete per veri Gap Aperti (max 1 sopra ambra = resistenza/calamita, max 1 sotto ciano = supporto)
+    _gap_up = (gap_aperti or {}).get("sopra")
+    if _gap_up:
+        _g_lbl_up = f" ⬆️ Gap aperto {simb_g}{_gap_up['y0']:.2f}–{simb_g}{_gap_up['y1']:.2f} ({_gap_up['dist_pct']:+.1f}%) "
+        fig.add_hrect(
+            y0=_gap_up["y0"],
+            y1=_gap_up["y1"],
+            fillcolor="rgba(245, 158, 11, 0.14)",
+            line_width=1.0,
+            line_dash="dot",
+            line_color="rgba(245, 158, 11, 0.72)",
+            annotation_text=_g_lbl_up,
+            annotation_position="top right",
+            annotation_bgcolor="rgba(11, 14, 17, 0.86)",
+            annotation_font=dict(color="#FBBF24", size=10),
+            row=1,
+            col=1,
+        )
+    _gap_dn = (gap_aperti or {}).get("sotto")
+    if _gap_dn:
+        _g_lbl_dn = f" ⬇️ Gap aperto {simb_g}{_gap_dn['y0']:.2f}–{simb_g}{_gap_dn['y1']:.2f} ({_gap_dn['dist_pct']:+.1f}%) "
+        fig.add_hrect(
+            y0=_gap_dn["y0"],
+            y1=_gap_dn["y1"],
+            fillcolor="rgba(56, 189, 248, 0.13)",
+            line_width=1.0,
+            line_dash="dot",
+            line_color="rgba(56, 189, 248, 0.72)",
+            annotation_text=_g_lbl_dn,
+            annotation_position="bottom right",
+            annotation_bgcolor="rgba(11, 14, 17, 0.86)",
+            annotation_font=dict(color="#38BDF8", size=10),
+            row=1,
+            col=1,
+        )
 
     by_x, by_y, sell_x, sell_y = list(), list(), list(), list()
     if len(df) >= 60:
@@ -10250,6 +10359,8 @@ def render_home_pilota_automatico(impostazioni, semaforo_header):
 # INTERFACCIA PRINCIPALE - ROUTING HOME PILOTA AUTOMATICO VS TERMINALE COMPLETO
 # ==============================================================================
 semaforo_header = calcola_semaforo_mercato()
+if isinstance(semaforo_header, dict) and semaforo_header:
+    st.session_state["semaforo_mercato"] = semaforo_header
 _fp_impostazioni = _get_impostazioni_path()
 _imp_caricate = carica_json(IMPOSTAZIONI_FILE, default={})
 if isinstance(_imp_caricate, dict) and _imp_caricate:
