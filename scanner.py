@@ -3885,22 +3885,49 @@ if st.session_state.portafoglio is None:
 # FUNZIONI CORE
 # ==============================================================================
 def calcola_s_score(info, ticker=None):
+    if not isinstance(info, dict) or not info:
+        return 50
     score = 50
-    cr = info.get('currentRatio', 1.0) or 1.0
+    def _num_s(val, default=None):
+        try:
+            if val is None:
+                return default
+            v = float(val)
+            return default if (np.isnan(v) or np.isinf(v)) else v
+        except Exception:
+            return default
+
+    cr = _num_s(info.get('currentRatio'), 1.0)
     if cr > 2.0: score += 15
     elif cr > 1.5: score += 10
     elif cr < 1.0: score -= 15
-    de = info.get('debtToEquity', 50.0) or 50.0
+    de = _num_s(info.get('debtToEquity'), 50.0)
     if de < 30: score += 15
     elif de < 50: score += 10
     elif de > 100: score -= 15
-    pm = info.get('profitMargins', 0.0) or 0.0
-    if pm > 0.15: score += 10
-    elif pm > 0.05: score += 5
-    rg = info.get('revenueGrowth', 0.0) or 0.0
+
+    pm = _num_s(info.get('profitMargins'), 0.0)
+    om = _num_s(info.get('operatingMargins'), None)
+    ocf = _num_s(info.get('operatingCashflow'), None)
+    fcf = _num_s(info.get('freeCashflow'), None)
+
+    # Guardia anti-illusione contabile: se il margine operativo è in perdita reale (< -5%),
+    # non assegna il bonus profitMargins e penalizza chi è in grave perdita operativa con cash-burn
+    if om is not None and om < -0.05:
+        if om < -0.20 and ((ocf is not None and ocf < 0) or (fcf is not None and fcf < 0)):
+            score -= 15
+    else:
+        if pm > 0.15: score += 10
+        elif pm > 0.05: score += 5
+
+    rg = _num_s(info.get('revenueGrowth'), 0.0)
     if rg > 0.10: score += 10
     elif rg > 0: score += 5
-    return max(0, min(100, score))
+
+    # Tetto massimo 60 se coesistono perdita operativa severa (< -20%) e doppio cash-burn (OCF < 0 e FCF < 0)
+    if (om is not None and om < -0.20) and (ocf is not None and ocf < 0) and (fcf is not None and fcf < 0):
+        score = min(score, 60)
+    return int(max(0, min(100, score)))
 
 def rileva_fase_weinstein(df):
     if len(df) < 200:
@@ -4120,15 +4147,30 @@ def _valuta_verdetto_coerente_scudi(r, prezzo_nat_corrente=None):
     return seg_orig, False, ""
 
 def render_scheda_titolo_pro(r, eurusd_rate=1.12):
-    tk = r['ticker']
-    info_y = {}
+    tk = str(r['ticker']).strip().upper()
+    # Usa la cache condivisa anti-rate-limit della Home per i fondamentali .info (evita falsi N/D e S-Score 50)
+    info_y = _get_info_cached(tk) if "_get_info_cached" in globals() else {}
     df_1y = None
     try:
-        t_obj = yf.Ticker(tk)
-        info_y = t_obj.info if isinstance(t_obj.info, dict) else {}
-        df_1y = t_obj.history(period="1y", interval="1d").dropna(subset=['Close', 'Low', 'High'])
+        if "_get_ohlc_from_hub" in globals():
+            df_1y = _get_ohlc_from_hub(tk, period="1y")
+        if df_1y is None or df_1y.empty:
+            t_obj = yf.Ticker(tk)
+            df_1y = t_obj.history(period="1y", interval="1d")
+        if df_1y is not None and not df_1y.empty:
+            df_1y = df_1y.dropna(subset=['Close', 'Low', 'High'])
     except Exception:
         pass
+
+    # Allinea sempre l'S-Score della scheda ai dati reali in cache (o a quelli già calcolati in Home)
+    _s_score_scheda = r.get("s_score")
+    if info_y:
+        _s_score_scheda = calcola_s_score(info_y, tk)
+    elif _s_score_scheda is None or int(_s_score_scheda or 50) == 50:
+        _sal_h = (st.session_state.get("home_salute_portafoglio") or {}).get(tk)
+        if isinstance(_sal_h, dict) and _sal_h.get("s_score") is not None:
+            _s_score_scheda = int(_sal_h.get("s_score"))
+    _s_score_scheda = int(_s_score_scheda if _s_score_scheda is not None else 50)
 
     nome_az = info_y.get('longName') or info_y.get('shortName') or tk
     settore = info_y.get('sector', '')
@@ -4143,7 +4185,7 @@ def render_scheda_titolo_pro(r, eurusd_rate=1.12):
     _seg_coerente, _in_attesa_scudo, _motivo_scudo = _valuta_verdetto_coerente_scudi(r, prezzo_nat_corrente=_p_nat_live)
 
     # Badge Scudo Fondamentale Tom Nash & Stato manuale PAC/Spot nell'intestazione accanto al verdetto
-    _tn_scheda = _valuta_fondamentali_tom_nash(info_y, s_score=r.get("s_score", 50)) if "_valuta_fondamentali_tom_nash" in globals() else {}
+    _tn_scheda = _valuta_fondamentali_tom_nash(info_y, s_score=_s_score_scheda) if "_valuta_fondamentali_tom_nash" in globals() else {}
     _badge_tn_hdr = ""
     if _tn_scheda.get("scudo_tom_nash"):
         _nota_tn_h = str(_tn_scheda.get("scudo_tom_nash_nota") or "")
@@ -4264,7 +4306,7 @@ def render_scheda_titolo_pro(r, eurusd_rate=1.12):
     tgt_str = f"${tgt_1y:.2f} ({upside_1y:+.1f}%)" if tgt_1y > 0 else "N/D"
 
     f1, f2, f3, f4 = st.columns(4)
-    f1.metric("⚡ S-Score Matrix", f"{r.get('s_score', 0)}/100")
+    f1.metric("⚡ S-Score Matrix", f"{_s_score_scheda}/100")
     f2.metric("🏢 Market Cap", mcap_str, sub_mcap)
     f3.metric("🎯 Target Analisti 1y", tgt_str)
     f4.metric("📅 Stagionalità 60gg", stag_txt or "N/D", str(r.get('earnings_str', '')))
@@ -5903,14 +5945,40 @@ def _get_single_ohlc_cached(ticker, period="1y"):
         pass
     return pd.DataFrame()
 
-@st.cache_data(ttl=1800, show_spinner=False)
+@st.cache_resource
+def _get_info_cache_store():
+    """Archivio in RAM per i fondamentali .info (evita di cachare risposte vuote in caso di rate-limit Yahoo)."""
+    return {}
+
 def _get_info_cached(ticker):
-    """Scarica e mette in cache per 30 min i fondamentali .info del ticker evitando chiamate duplicate."""
-    try:
-        inf = yf.Ticker(str(ticker).strip().upper()).info
-        return inf if isinstance(inf, dict) else {}
-    except Exception:
+    """Scarica e mette in cache per 30 min i fondamentali .info del ticker senza mai cachare risposte vuote."""
+    import time
+    tk_u = str(ticker or "").strip().upper()
+    if not tk_u:
         return {}
+    store = _get_info_cache_store()
+    now_ts = time.time()
+    entry = store.get(tk_u)
+    if isinstance(entry, dict) and entry.get("data") and (now_ts - float(entry.get("ts") or 0.0)) < 1800.0:
+        return entry["data"]
+    try:
+        inf = yf.Ticker(tk_u).info
+        if isinstance(inf, dict) and (
+            inf.get("shortName")
+            or inf.get("longName")
+            or inf.get("marketCap")
+            or inf.get("currentRatio") is not None
+            or inf.get("trailingPE") is not None
+            or inf.get("forwardPE") is not None
+        ):
+            store[tk_u] = {"ts": now_ts, "data": inf}
+            return inf
+    except Exception:
+        pass
+    # Se Yahoo ha fatto rate-limit al momento ma abbiamo uno snapshot valido precedente, riusalo invece di {}
+    if isinstance(entry, dict) and entry.get("data"):
+        return entry["data"]
+    return {}
 
 def _get_ohlc_from_hub(ticker, ohlc_map=None, period="1y"):
     """Recupera lo storico OHLCV prima dal batch in RAM, poi dalla cache singola."""
@@ -11416,10 +11484,13 @@ with tab_analisi:
             ticker_s = ticker_input.strip().upper()
             try:
                 ticker_obj = yf.Ticker(ticker_s)
-                df = ticker_obj.history(period="1y")
+                df = _get_ohlc_from_hub(ticker_s, period="1y") if "_get_ohlc_from_hub" in globals() else ticker_obj.history(period="1y")
+                if df is None or df.empty:
+                    df = ticker_obj.history(period="1y")
                 if df is not None and not df.empty:
                     df = df.dropna(subset=['Open', 'High', 'Low', 'Close']).copy()
-                info = ticker_obj.info if isinstance(ticker_obj.info, dict) else {}
+                # Usa la cache condivisa anti-rate-limit della Home (evita N/D e falsi S-Score 50)
+                info = _get_info_cached(ticker_s) if "_get_info_cached" in globals() else (ticker_obj.info if isinstance(ticker_obj.info, dict) else {})
                 # In Analisi Singola consentiamo anche titoli neo-quotati (IPO recenti) con almeno 2 candele
                 if df is None or df.empty or len(df) < 2:
                     st.error("Dati insufficienti (meno di 2 candele disponibili)")
@@ -11449,6 +11520,10 @@ with tab_analisi:
                     vol_medio = round(float(_vm_raw), 0) if pd.notna(_vm_raw) else 0.0
                     vol_ratio = (vol_oggi / vol_medio) if vol_medio > 0 else 0.0
                     s_score = calcola_s_score(info, ticker_s)
+                    if not info:
+                        _sal_an = (st.session_state.get("home_salute_portafoglio") or {}).get(ticker_s)
+                        if isinstance(_sal_an, dict) and _sal_an.get("s_score") is not None:
+                            s_score = int(_sal_an.get("s_score"))
                     earnings_giorni, earnings_msg, _ = controlla_earnings(ticker_obj)
                     supporto = round(float(df.tail(min(60, n_sedute))['Low'].min()), 2)
                     resistenza = round(float(df.tail(min(60, n_sedute))['High'].max()), 2)

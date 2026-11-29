@@ -916,6 +916,8 @@ COMMISSIONI_TR_ROUNDTRIP_EUR = 2.0  # € 1,00 acquisto + € 1,00 vendita Trade
 def calcola_s_score_standalone(info_dict):
     """Replica al centesimo calcola_s_score() di scanner.py senza dipendere da Streamlit."""
     info = info_dict if isinstance(info_dict, dict) else {}
+    if not info:
+        return 50
     score = 50
     cr = _safe_float(info.get("currentRatio"), 1.0)
     if cr is None:
@@ -940,10 +942,20 @@ def calcola_s_score_standalone(info_dict):
     pm = _safe_float(info.get("profitMargins"), 0.0)
     if pm is None:
         pm = 0.0
-    if pm > 0.15:
-        score += 10
-    elif pm > 0.05:
-        score += 5
+    om = _safe_float(info.get("operatingMargins"), None)
+    ocf = _safe_float(info.get("operatingCashflow"), None)
+    fcf = _safe_float(info.get("freeCashflow"), None)
+
+    # Guardia anti-illusione contabile: se il margine operativo è in perdita reale (< -5%),
+    # non assegna il bonus profitMargins e penalizza chi è in grave perdita operativa con cash-burn
+    if om is not None and om < -0.05:
+        if om < -0.20 and ((ocf is not None and ocf < 0) or (fcf is not None and fcf < 0)):
+            score -= 15
+    else:
+        if pm > 0.15:
+            score += 10
+        elif pm > 0.05:
+            score += 5
 
     rg = _safe_float(info.get("revenueGrowth"), 0.0)
     if rg is None:
@@ -952,6 +964,10 @@ def calcola_s_score_standalone(info_dict):
         score += 10
     elif rg > 0:
         score += 5
+
+    # Tetto massimo 60 se coesistono perdita operativa severa (< -20%) e doppio cash-burn (OCF < 0 e FCF < 0)
+    if (om is not None and om < -0.20) and (ocf is not None and ocf < 0) and (fcf is not None and fcf < 0):
+        score = min(score, 60)
     return int(max(0, min(100, score)))
 
 
