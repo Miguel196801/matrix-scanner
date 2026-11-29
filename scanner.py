@@ -3834,6 +3834,7 @@ def trova_segnali_by(df, sma_short=50, sma_long=200):
             if (i - ultimo_idx_by) < 10:
                 continue
             prezzo = float(df['Close'].iloc[i])
+            prezzo_prev = float(df['Close'].iloc[i - 1])
             open_p = float(df['Open'].iloc[i])
             high_p = float(df['High'].iloc[i])
             low_p = float(df['Low'].iloc[i])
@@ -3842,17 +3843,17 @@ def trova_segnali_by(df, sma_short=50, sma_long=200):
             sma200_prev = float(df['SMA_Long'].iloc[max(0, i - 20)])
             vol = float(df['Volume'].iloc[i])
             vol_medio = float(df['Vol_Media_20'].iloc[i])
-            if any(pd.isna(v) for v in (prezzo, open_p, sma50, sma200, sma200_prev, vol, vol_medio)):
+            if any(pd.isna(v) for v in (prezzo, prezzo_prev, open_p, sma50, sma200, sma200_prev, vol, vol_medio)):
                 continue
-            if sma50 <= 0 or sma200 <= 0 or vol_medio <= 0:
+            if sma50 <= 0 or sma200 <= 0 or vol_medio <= 0 or prezzo_prev <= 0:
                 continue
             # Filtro Weinstein obbligatorio: prezzo sopra SMA 200 piatta o in salita
             if prezzo <= sma200 or sma200 < sma200_prev * 0.995:
                 continue
-            # Candela verde di forza (chiusura nella parte alta) e volumi istituzionali (>= 1.25x)
+            # Giornata veramente positiva (Close > Close_ieri E Close > Open): evita falsi BY su gap down rossi
             rng_c = high_p - low_p
             cl_pos = ((prezzo - low_p) / rng_c) if rng_c > 1e-9 else 0.5
-            if prezzo <= open_p or cl_pos < 0.55 or vol < vol_medio * 1.25:
+            if prezzo <= prezzo_prev or prezzo <= open_p or cl_pos < 0.55 or vol < vol_medio * 1.25:
                 continue
             # Trigger 1: rimbalzo/appoggio pulito su SMA 50 in trend sano
             dist_sma50 = abs(prezzo - sma50) / sma50
@@ -3922,13 +3923,13 @@ def ricostruisci_segnali_retroattivi(ticker, anni_indietro=2):
         if not isinstance(segnali, list):
             segnali = []
         ticker_norm = ticker.strip().upper()
-        # Rimuove i vecchi segnali legacy (pre-v2) di questo ticker preservando eventuali BY_FABIO reali
+        # Rimuove i vecchi segnali legacy (pre-v3) di questo ticker preservando eventuali BY_FABIO reali
         segnali_puliti = [
             s for s in segnali
             if not (
                 str(s.get('Ticker', '')).strip().upper() == ticker_norm
                 and str(s.get('Tipo', '')).upper() != 'BY_FABIO'
-                and str(s.get('V', '')) != 'v2'
+                and str(s.get('V', '')) != 'v3'
             )
         ]
         rimossi_legacy = len(segnali) - len(segnali_puliti)
@@ -3936,12 +3937,12 @@ def ricostruisci_segnali_retroattivi(ticker, anni_indietro=2):
         segnali_aggiunti = 0
         for sig in by_signals:
             if not any(s.get('Ticker', '').strip().upper() == ticker_norm and s.get('Data') == sig['Data'] and s.get('Tipo') == 'BY' for s in segnali):
-                segnali.append({'Ticker': ticker_norm, 'Tipo': 'BY', 'Data': sig['Data'], 'Prezzo': sig['Prezzo'], 'V': 'v2'})
+                segnali.append({'Ticker': ticker_norm, 'Tipo': 'BY', 'Data': sig['Data'], 'Prezzo': sig['Prezzo'], 'V': 'v3'})
                 segnali_aggiunti += 1
         for sig in sell_signals:
             if not any(s.get('Ticker', '').strip().upper() == ticker_norm and s.get('Data') == sig['Data'] and s.get('Tipo') == 'SELL' for s in segnali):
                 if not any(s.get('Ticker', '').strip().upper() == ticker_norm and s.get('Data') == sig['Data'] and s.get('Tipo') == 'BY' for s in segnali):
-                    segnali.append({'Ticker': ticker_norm, 'Tipo': 'SELL', 'Data': sig['Data'], 'Prezzo': sig['Prezzo'], 'V': 'v2'})
+                    segnali.append({'Ticker': ticker_norm, 'Tipo': 'SELL', 'Data': sig['Data'], 'Prezzo': sig['Prezzo'], 'V': 'v3'})
                     segnali_aggiunti += 1
         if segnali_aggiunti > 0 or rimossi_legacy > 0:
             salva_json(SEGNALI_STORICI_FILE, segnali)
@@ -5254,6 +5255,7 @@ def _apri_grafico_fullscreen_dedicato(
     sma_short=50,
     sma_long=200,
     ritorno="terminale",
+    ritorno_tab=None,
 ):
     """Salva i parametri del grafico e apre la schermata dedicata 100% schermo intero (senza popup)."""
     tf_init = default_tf_label if default_tf_label in TIMEFRAME_GRAFICO_OPZIONI else TIMEFRAME_GRAFICO_DEFAULT
@@ -5264,6 +5266,7 @@ def _apri_grafico_fullscreen_dedicato(
         "sma_short": int(sma_short or 50),
         "sma_long": int(sma_long or 200),
         "ritorno": str(ritorno or "terminale"),
+        "ritorno_tab": str(ritorno_tab) if ritorno_tab else None,
     }
     st.session_state["sel_vista_full_chart_tf"] = tf_init
     st.session_state["vista_attiva"] = "grafico_full"
@@ -5311,6 +5314,9 @@ def render_vista_grafico_fullscreen():
     with c_gx:
         if st.button("✖️ Chiudi Grafico", key="btn_vista_full_chiudi_grafico", use_container_width=True):
             dest = str(cfg.get("ritorno") or "terminale")
+            tab_rit = cfg.get("ritorno_tab")
+            if dest == "terminale" and tab_rit:
+                st.session_state["_target_tab_terminale"] = str(tab_rit)
             st.session_state["vista_attiva"] = dest
             st.rerun()
 
@@ -10756,6 +10762,37 @@ tab_riepilogo, tab_portafoglio, tab_console, tab_confronto, tab_scanner, tab_ana
     "Registro Acquisti & Vendite",
     "Portfolio AI", "🕵️ Insider & Stagionalità", "🩺 Check 4 Regole"])
 
+# Ripristino automatico del tab esatto (es. "Analisi Singola" o "Portafoglio") al rientro da Grafico Schermo Intero
+_target_tab_ret = st.session_state.pop("_target_tab_terminale", None)
+if _target_tab_ret:
+    try:
+        import streamlit.components.v1 as _st_comp_tab
+        _tab_js_lbl = json.dumps(str(_target_tab_ret))
+        _st_comp_tab.html(
+            f"""<script>
+            (function() {{
+                const target = {_tab_js_lbl};
+                let tries = 0;
+                function goTab() {{
+                    try {{
+                        const tabs = window.parent.document.querySelectorAll('button[role="tab"]');
+                        for (const b of tabs) {{
+                            if ((b.innerText || '').trim() === target) {{
+                                b.click();
+                                return;
+                            }}
+                        }}
+                    }} catch(e) {{}}
+                    if (tries++ < 12) setTimeout(goTab, 60);
+                }}
+                setTimeout(goTab, 30);
+            }})();
+            </script>""",
+            height=0,
+        )
+    except Exception:
+        pass
+
 with tab_riepilogo:
     st.subheader("🧭 Riepilogo Operativo Unificato (Allineato al Pilota Automatico)")
     st.caption("Stesso verdetto della Home Page Pilota Automatico (3 Scudi, Tom Nash, Protezione PAC, Piano B Qualitativo & Cooldown 21gg) + Bacheche tecniche complete.")
@@ -11198,6 +11235,7 @@ with tab_portafoglio:
                         sma_short=sma_short,
                         sma_long=sma_long,
                         ritorno="terminale",
+                        ritorno_tab="Portafoglio",
                     )
                 fig_side = genera_grafico_baleine(
                     sel_t, tf_port_cfg["period"], sma_short, sma_long,
@@ -12154,17 +12192,17 @@ with tab_analisi:
         st.markdown("---")
         st.markdown('<div class="signal-history-box"><div class="signal-history-title">📊 STORICO SEGNALI MATRIX</div></div>', unsafe_allow_html=True)
         ultimo_segnale_check = get_ultimo_segnale(r['ticker'])
-        _needs_v2_rec = (
+        _needs_v3_rec = (
             not ultimo_segnale_check
             or (
                 str(ultimo_segnale_check.get('Tipo', '')).upper() != 'BY_FABIO'
-                and str(ultimo_segnale_check.get('V', '')) != 'v2'
+                and str(ultimo_segnale_check.get('V', '')) != 'v3'
             )
         )
-        _k_rec_v2 = f"_rec_sig_v2_{str(r['ticker']).upper()}"
-        if _needs_v2_rec and not r.get('is_ipo_recente') and not st.session_state.get(_k_rec_v2):
-            st.session_state[_k_rec_v2] = True
-            with st.spinner(f"🔄 Aggiornamento segnali storici v2 per {r['ticker']}..."):
+        _k_rec_v3 = f"_rec_sig_v3_{str(r['ticker']).upper()}"
+        if _needs_v3_rec and not r.get('is_ipo_recente') and not st.session_state.get(_k_rec_v3):
+            st.session_state[_k_rec_v3] = True
+            with st.spinner(f"🔄 Aggiornamento segnali storici v3 per {r['ticker']}..."):
                 try:
                     segnali_aggiunti = ricostruisci_segnali_retroattivi(r['ticker'], anni_indietro=2)
                     if segnali_aggiunti > 0:
@@ -12232,6 +12270,7 @@ with tab_analisi:
                     sma_short=50,
                     sma_long=200,
                     ritorno="terminale",
+                    ritorno_tab="Analisi Singola",
                 )
             fig = genera_grafico_baleine(st.session_state.grafico_ticker, tf_config['period'], 50, 200, prezzo_medio_eur=st.session_state.grafico_prezzo_medio, timeframe=tf_config['tf'], interval=tf_config['interval'], eurusd_rate=eurusd_rate, height=640, pattern_info=_pat_an)
             if fig:
