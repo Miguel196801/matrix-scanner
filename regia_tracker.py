@@ -312,18 +312,18 @@ def _deduplica_e_allinea_tracker_list(sh_list):
     pulita = []
     mod = False
 
-    # Bonifica automatica una-tantum delle false chiusure retroattive pre-fix cronologico (<= 2026-11-29) ancora 'Da Gestire'
+    # Bonifica automatica una-tantum delle false chiusure retroattive pre-fix cronologico (<= 2026-11-29 o senza Data_Uscita) ancora 'Da Gestire'
     bivi_err_pre = set()
     tk_err_pre = set()
     for r0 in sh_list:
         if not isinstance(r0, dict) or not _is_operazione_portafoglio_reale(r0):
             continue
         dtu0 = str(r0.get('Data_Uscita') or '')[:10]
+        es0_eff = str(r0.get('Esito_Reale') or 'Da Gestire')
         if (
             str(r0.get('Stato') or '') in ('Chiuso (SL)', 'Chiuso (Trailing)')
-            and str(r0.get('Esito_Reale') or '') == 'Da Gestire'
-            and dtu0
-            and dtu0 <= '2026-11-29'
+            and es0_eff == 'Da Gestire'
+            and ((not dtu0) or dtu0 <= '2026-11-29')
         ):
             bid0 = str(r0.get('Bivio_ID') or '').strip()
             tk0 = str(r0.get('Ticker') or '').strip().upper()
@@ -348,7 +348,7 @@ def _deduplica_e_allinea_tracker_list(sh_list):
                 tk0 = str(r0.get('Ticker') or '').strip().upper()
                 dtu0 = str(r0.get('Data_Uscita') or '')[:10]
                 es0 = str(r0.get('Esito_Reale') or '')
-                if dtu0 and dtu0 <= '2026-11-29' and ((bid0 and bid0 in bivi_err_pre) or (tk0 in tk_err_pre and 'Chiusura Automatica' in es0)):
+                if ((not dtu0) or dtu0 <= '2026-11-29') and ((bid0 and bid0 in bivi_err_pre) or (tk0 in tk_err_pre and 'Chiusura Automatica' in es0)):
                     mod = True
                     continue
             sh_list_filtrata.append(r0)
@@ -2229,6 +2229,35 @@ def render_tracker_regia(piano_ok, port_ok, eurusd_rate, taglia_ok):
                                 sh_list[ix_g]['Esito_Reale'] = 'Ignorata (Tengo)'
                                 _save_j(SHADOW_FILE, sh_list)
                             st.rerun()
+                    if st.button('♻️ Annulla falsi SL e riapri tutte come Attive', key='btn_riapri_falsi_sl_all', use_container_width=True):
+                        domani_chk = (datetime.strptime(_oggi_italia_str(), '%Y-%m-%d') + timedelta(days=1)).strftime('%Y-%m-%d')
+                        bivi_riap = set()
+                        tks_riap = set()
+                        for ix_g, tk_g, _, _, _, _ in da_gestire:
+                            rec_g = sh_list[ix_g]
+                            bid_g = str(rec_g.get('Bivio_ID') or '').strip()
+                            if bid_g:
+                                bivi_riap.add(bid_g)
+                            tks_riap.add(str(tk_g or '').strip().upper())
+                            rec_g['Stato'] = 'Attivo'
+                            rec_g['Esito_Reale'] = 'In Portafoglio' if _is_operazione_portafoglio_reale(rec_g) else 'In Attesa'
+                            rec_g['Data_Uscita'] = ''
+                            rec_g.pop('Prezzo_Uscita', None)
+                            if bid_g:
+                                rec_g.pop('Bivio_ID', None)
+                            rec_g['Data_Check_SL'] = domani_chk
+                        sh_clean = []
+                        for r_c in sh_list:
+                            if isinstance(r_c, dict) and not _is_operazione_portafoglio_reale(r_c):
+                                bid_c = str(r_c.get('Bivio_ID') or '').strip()
+                                tk_c = str(r_c.get('Ticker') or '').strip().upper()
+                                es_c = str(r_c.get('Esito_Reale') or '')
+                                if (bid_c and bid_c in bivi_riap) or (tk_c in tks_riap and 'Chiusura Automatica' in es_c):
+                                    continue
+                            sh_clean.append(r_c)
+                        _save_j(SHADOW_FILE, sh_clean)
+                        st.toast('♻️ Falsi SL annullati e posizioni riaperte come Attive!', icon='✅')
+                        st.rerun()
                 w = sum(1 for x in pnls if x > 0)
                 n_op = len(pnls)
                 n_att = sum(1 for x in rows if x['Stato'] == 'Attivo')
