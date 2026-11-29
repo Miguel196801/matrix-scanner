@@ -5018,28 +5018,97 @@ def render_barra_intervalli_yahoo(ticker_symbol, key_prefix, default_tf="3M"):
 
     return st.session_state[state_key]
 
-def calcola_livello_balene(df):
+def calcola_zona_balene_pro(df, finestra=120, n_bins=30):
+    """
+    Calcola il Volume Profile reale sulle ultime 120 sedute (~6 mesi) distribuendo il volume di
+    ogni candela lungo l'intero range Low..High attraversato (non sul solo Close).
+    Restituisce un dizionario con:
+    - vpoc: prezzo centrale della fascia a massimo volume (Point of Control)
+    - zone_low / zone_high: zona istituzionale ad alto volume attorno al VPOC (sfondo grafico)
+    - ruolo: 'SUPPORTO' se il prezzo attuale è sopra/sul VPOC, 'RESISTENZA' se è sotto
+    - badge: '🐋🐋' solo se prezzo > VPOC, SMA50 e SMA200 (con SMA50 > SMA200); '🐋' se sopra VPOC; '' se sotto
+    """
     if df is None or len(df) < 30:
+        return None
+    try:
+        sub = df.tail(min(int(finestra), len(df))).dropna(subset=['High', 'Low', 'Close', 'Volume']).copy()
+        if len(sub) < 20:
+            return None
+        lo_min = float(sub['Low'].min())
+        hi_max = float(sub['High'].max())
+        if hi_max <= lo_min or lo_min <= 0:
+            return None
+
+        edges = np.linspace(lo_min, hi_max, int(n_bins) + 1)
+        mids = 0.5 * (edges[:-1] + edges[1:])
+        vols_bin = np.zeros(int(n_bins), dtype=float)
+
+        lows = sub['Low'].astype(float).values
+        highs = sub['High'].astype(float).values
+        closes = sub['Close'].astype(float).values
+        vols = np.maximum(0.0, sub['Volume'].astype(float).values)
+
+        # Distribuisce il volume giornaliero su tutte le fasce di prezzo attraversate tra Low e High
+        for lo_v, hi_v, cl_v, vol_v in zip(lows, highs, closes, vols):
+            if vol_v <= 0:
+                continue
+            i0 = int(np.searchsorted(edges, lo_v, side='right')) - 1
+            i1 = int(np.searchsorted(edges, hi_v, side='right')) - 1
+            i0 = max(0, min(int(n_bins) - 1, i0))
+            i1 = max(i0, min(int(n_bins) - 1, i1))
+            n_coperti = (i1 - i0) + 1
+            vols_bin[i0:i1 + 1] += vol_v / float(n_coperti)
+
+        if vols_bin.sum() <= 0:
+            return None
+        idx_poc = int(np.argmax(vols_bin))
+        vpoc = round(float(mids[idx_poc]), 2)
+        picco_v = float(vols_bin[idx_poc])
+
+        # Espande la zona balene ai bin contigui con volume >= 60% del picco (ampiezza pulita tra ±1.2% e ±4.5%)
+        b_lo = idx_poc
+        b_hi = idx_poc
+        while b_lo > 0 and vols_bin[b_lo - 1] >= picco_v * 0.60 and (vpoc - float(edges[b_lo - 1])) / vpoc <= 0.045:
+            b_lo -= 1
+        while b_hi < int(n_bins) - 1 and vols_bin[b_hi + 1] >= picco_v * 0.60 and (float(edges[b_hi + 2]) - vpoc) / vpoc <= 0.045:
+            b_hi += 1
+
+        z_lo = min(float(edges[b_lo]), vpoc * 0.988)
+        z_hi = max(float(edges[b_hi + 1]), vpoc * 1.012)
+        z_lo = round(max(lo_min, max(z_lo, vpoc * 0.955)), 2)
+        z_hi = round(min(hi_max, min(z_hi, vpoc * 1.045)), 2)
+
+        prezzo_att = float(sub['Close'].iloc[-1])
+        sma50 = float(df['Close'].rolling(window=min(50, len(df))).mean().iloc[-1])
+        sma200 = float(df['Close'].rolling(window=min(200, len(df))).mean().iloc[-1])
+
+        if prezzo_att >= vpoc * 0.99:
+            ruolo = "SUPPORTO"
+            if prezzo_att >= sma50 and prezzo_att >= sma200 and sma50 > sma200:
+                badge = "🐋🐋"
+            else:
+                badge = "🐋"
+        else:
+            ruolo = "RESISTENZA"
+            badge = ""
+
+        return {
+            "vpoc": vpoc,
+            "zone_low": z_lo,
+            "zone_high": z_hi,
+            "ruolo": ruolo,
+            "badge": badge,
+        }
+    except Exception:
+        return None
+
+
+def calcola_livello_balene(df):
+    """Wrapper retrocompatibile: restituisce (vpoc, badge) dal nuovo Volume Profile reale."""
+    z = calcola_zona_balene_pro(df)
+    if not z:
         return None, ""
-    sub = df.tail(60).copy()
-    prezzo_att = float(sub['Close'].iloc[-1])
-    bins = np.linspace(float(sub['Low'].min()), float(sub['High'].max()), 25)
-    if len(bins) < 2 or bins[-1] <= bins[0]:
-        return None, ""
-    sub['bin'] = pd.cut(sub['Close'], bins=bins, include_lowest=True)
-    vol_by_bin = sub.groupby('bin', observed=False)['Volume'].sum()
-    if vol_by_bin.empty:
-        return None, ""
-    vpoc = round(float(vol_by_bin.idxmax().mid), 2)
-    sma50 = float(df['Close'].rolling(window=min(50, len(df))).mean().iloc[-1])
-    sma200 = float(df['Close'].rolling(window=min(200, len(df))).mean().iloc[-1])
-    if sma50 > sma200 and prezzo_att >= min(sma200, vpoc) * 0.98:
-        badge = "🐋🐋"
-    elif prezzo_att >= vpoc * 0.97:
-        badge = "🐋"
-    else:
-        badge = ""
-    return vpoc, badge
+    return z["vpoc"], z["badge"]
 
 def applica_controlli_grafico(fig, chart_id):
     """
@@ -5284,7 +5353,9 @@ def genera_grafico_baleine(ticker, period, sma_short, sma_long, prezzo_medio_eur
     prev_close = df['Close'].shift(1).fillna(df['Open'])
     is_up = df['Close'] >= prev_close
 
-    vpoc_level, whale_badge = calcola_livello_balene(df)
+    zona_balene = calcola_zona_balene_pro(df)
+    vpoc_level = zona_balene["vpoc"] if zona_balene else None
+    whale_badge = zona_balene["badge"] if zona_balene else ""
     rsi_now = float(df['RSI'].iloc[-1]) if 'RSI' in df.columns and pd.notna(df['RSI'].iloc[-1]) else 50.0
     rsi_col = "#10B981" if rsi_now <= 30 else ("#EF4444" if rsi_now >= 70 else "#CE93D8")
     if tn_g.get("elite_tn"):
@@ -5467,14 +5538,47 @@ def genera_grafico_baleine(ticker, period, sma_short, sma_long, prezzo_medio_eur
         )
 
     # Etichette compatte e alternate (evita di stampare Res se coincide entro ±1.5% con Trigger Y)
-    if vpoc_level:
-        fig.add_hline(y=vpoc_level, line_dash="dashdot", line_color="#E040FB", line_width=1.3, annotation_text=f" 🐋 VPOC {simb_g}{vpoc_level:.2f} ", annotation_position="bottom right", annotation_bgcolor="rgba(11, 14, 17, 0.85)", annotation_font=dict(color="#E040FB", size=10), row=1, col=1)
+    _gap_up = (gap_aperti or {}).get("sopra")
+    _gap_dn = (gap_aperti or {}).get("sotto")
+    if zona_balene and vpoc_level:
+        # Fascia morbida nello sfondo del grafico (layer="below") per la vera Zona Balene ad alto volume
+        fig.add_hrect(
+            y0=zona_balene["zone_low"],
+            y1=zona_balene["zone_high"],
+            fillcolor="rgba(224, 64, 251, 0.11)",
+            line_width=0.6,
+            line_dash="dot",
+            line_color="rgba(224, 64, 251, 0.35)",
+            layer="below",
+            row=1,
+            col=1,
+        )
+        _vp_ruolo = "Sup" if zona_balene.get("ruolo") == "SUPPORTO" else "Res"
+        # Anti-sovrapposizione: se il VPOC cade entro ±3.5% da un bordo Gap Aperto a destra, sposta l'etichetta a sinistra
+        _vp_vicino_gap = False
+        for _g_ref in (_gap_up, _gap_dn):
+            if _g_ref and vpoc_level > 0:
+                if abs(vpoc_level - _g_ref["y0"]) / vpoc_level <= 0.035 or abs(vpoc_level - _g_ref["y1"]) / vpoc_level <= 0.035:
+                    _vp_vicino_gap = True
+                    break
+        _vp_pos = "bottom left" if _vp_vicino_gap else "bottom right"
+        fig.add_hline(
+            y=vpoc_level,
+            line_dash="dashdot",
+            line_color="#E040FB",
+            line_width=1.35,
+            annotation_text=f" 🐋 VPOC {_vp_ruolo} {simb_g}{vpoc_level:.2f} ",
+            annotation_position=_vp_pos,
+            annotation_bgcolor="rgba(11, 14, 17, 0.88)",
+            annotation_font=dict(color="#E040FB", size=10),
+            row=1,
+            col=1,
+        )
     fig.add_hline(y=supporto, line_dash="dash", line_color="#10B981", line_width=1.1, annotation_text=f" Sup {supporto:.2f} ", annotation_position="bottom left", annotation_bgcolor="rgba(11, 14, 17, 0.85)", annotation_font=dict(color="#10B981", size=10), row=1, col=1)
     res_vicina_y = (_trig_y_val is not None and _trig_y_val > 0 and abs(resistenza - _trig_y_val) / _trig_y_val <= 0.015)
     if not res_vicina_y:
         fig.add_hline(y=resistenza, line_dash="dash", line_color="#EF4444", line_width=1.1, annotation_text=f" Res {resistenza:.2f} ", annotation_position="top left", annotation_bgcolor="rgba(11, 14, 17, 0.85)", annotation_font=dict(color="#EF4444", size=10), row=1, col=1)
     # Fasce discrete per veri Gap Aperti (max 1 sopra ambra = resistenza/calamita, max 1 sotto ciano = supporto)
-    _gap_up = (gap_aperti or {}).get("sopra")
     if _gap_up:
         _g_lbl_up = f" ⬆️ Gap aperto {simb_g}{_gap_up['y0']:.2f}–{simb_g}{_gap_up['y1']:.2f} ({_gap_up['dist_pct']:+.1f}%) "
         fig.add_hrect(
@@ -5484,6 +5588,7 @@ def genera_grafico_baleine(ticker, period, sma_short, sma_long, prezzo_medio_eur
             line_width=1.0,
             line_dash="dot",
             line_color="rgba(245, 158, 11, 0.72)",
+            layer="below",
             annotation_text=_g_lbl_up,
             annotation_position="top right",
             annotation_bgcolor="rgba(11, 14, 17, 0.86)",
@@ -5491,7 +5596,6 @@ def genera_grafico_baleine(ticker, period, sma_short, sma_long, prezzo_medio_eur
             row=1,
             col=1,
         )
-    _gap_dn = (gap_aperti or {}).get("sotto")
     if _gap_dn:
         _g_lbl_dn = f" ⬇️ Gap aperto {simb_g}{_gap_dn['y0']:.2f}–{simb_g}{_gap_dn['y1']:.2f} ({_gap_dn['dist_pct']:+.1f}%) "
         fig.add_hrect(
@@ -5501,6 +5605,7 @@ def genera_grafico_baleine(ticker, period, sma_short, sma_long, prezzo_medio_eur
             line_width=1.0,
             line_dash="dot",
             line_color="rgba(56, 189, 248, 0.72)",
+            layer="below",
             annotation_text=_g_lbl_dn,
             annotation_position="bottom right",
             annotation_bgcolor="rgba(11, 14, 17, 0.86)",
