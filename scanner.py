@@ -9422,6 +9422,16 @@ def render_vista_tabella_salute_fullscreen(impostazioni):
         ".mx-salute-full-tbl tbody tr:nth-child(even) { background: #0D121B; }"
         ".mx-salute-full-tbl tbody tr:hover { background: #1B2538; }"
         ".mx-salute-full-tbl tbody td { padding: 7px 12px; vertical-align: middle; white-space: nowrap; }"
+        ".mx-tip-wrap { position: relative; display: inline-block; cursor: help; border-bottom: 1px dotted rgba(148, 163, 184, 0.55); }"
+        ".mx-tip-box { visibility: hidden; opacity: 0; pointer-events: none; position: absolute; z-index: 9999; "
+        "background: rgba(15, 23, 42, 0.93); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); "
+        "border: 1px solid rgba(56, 189, 248, 0.55); border-radius: 9px; padding: 7px 11px; "
+        "color: #F8FAFC; font-size: 0.78rem; font-weight: 500; line-height: 1.42; white-space: nowrap; "
+        "box-shadow: 0 10px 26px rgba(0, 0, 0, 0.58); transition: opacity 0.14s ease, visibility 0.14s ease; }"
+        ".mx-tip-down { top: calc(100% + 9px); left: 50%; transform: translateX(-50%); }"
+        ".mx-tip-right { left: calc(100% + 10px); top: 50%; transform: translateY(-50%); }"
+        ".mx-tip-wrap:hover .mx-tip-box, .mx-tip-wrap:focus .mx-tip-box { visibility: visible; opacity: 1; }"
+        "@media (min-width: 900px) { .mx-salute-full-wrap { overflow: visible !important; } }"
         "</style>",
         unsafe_allow_html=True,
     )
@@ -9556,15 +9566,46 @@ def render_vista_tabella_salute_fullscreen(impostazioni):
             st.session_state["vista_attiva"] = "home"
             st.rerun()
 
-    # Riepilogo live aggiornato
+    # Riepilogo live aggiornato + calcolo Netto Reale (post 26% tasse e € 1/titolo TR) per tooltip trasparenti
+    def _fmt_it_eur(v_num, signed=False):
+        if signed:
+            return f"{v_num:+,.2f} €".replace(",", "_").replace(".", ",").replace("_", ".")
+        return f"€ {v_num:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
+
     val_pos_f = 0.0
     cap_inv_f = 0.0
+    plus_tot_f = 0.0
+    minus_tot_f = 0.0
+    n_verdi_f = 0
+    pnl_dettaglio_tk = {}
     for p_f in port_f:
+        tk_f = str(p_f.get("Ticker") or "").strip().upper()
         q_f = float(p_f.get("Quantita", 0) or 0)
         pmc_f = float(p_f.get("Prezzo_Medio", 0) or 0)
         att_f = p_f.get("Prezzo_Attuale_EUR")
-        cap_inv_f += q_f * pmc_f
-        val_pos_f += q_f * float(att_f) if (att_f is not None and float(att_f or 0) > 0) else q_f * pmc_f
+        car_i = q_f * pmc_f
+        val_i = q_f * float(att_f) if (att_f is not None and float(att_f or 0) > 0) else car_i
+        pnl_i = val_i - car_i
+        cap_inv_f += car_i
+        val_pos_f += val_i
+        if pnl_i > 0:
+            plus_tot_f += pnl_i
+            n_verdi_f += 1
+        elif pnl_i < 0:
+            minus_tot_f += abs(pnl_i)
+        tasse_i = round(max(0.0, pnl_i) * 0.26, 2)
+        comm_i = 1.0 if q_f > 0 else 0.0
+        netto_i = round(pnl_i - tasse_i - comm_i, 2)
+        netto_pct_i = ((netto_i / car_i) * 100.0) if car_i > 0 else 0.0
+        if tk_f:
+            pnl_dettaglio_tk[tk_f] = {
+                "lordo": round(pnl_i, 2),
+                "tasse": tasse_i,
+                "comm": comm_i,
+                "netto": netto_i,
+                "netto_pct": netto_pct_i,
+            }
+
     if chiave_u == "fabio":
         liq_f = round(max(0.0, float(calcola_liquidita_totale() or 0.0)), 2)
     else:
@@ -9578,14 +9619,41 @@ def render_vista_tabella_salute_fullscreen(impostazioni):
     str_pe_f = "€ ••••" if nascondi_eur else f"€ {pnl_e_f:+,.2f}"
     ora_f = (st.session_state.get("home_snapshot_decisionale") or {}).get("calcolato_alle") or _now_italia().strftime("%d/%m/%Y %H:%M")
 
+    # Calcolo tooltip trasparente Gain/Loss Netto Totale (post 26% tasse e € 1/titolo TR)
+    tasse_tot_f = round(max(0.0, pnl_e_f) * 0.26, 2)
+    comm_tot_f = round(float(len(port_f)) * 1.0, 2)
+    netto_tot_f = round(pnl_e_f - tasse_tot_f - comm_tot_f, 2)
+    netto_tot_pct_f = ((netto_tot_f / cap_inv_f) * 100.0) if cap_inv_f > 0 else 0.0
+    col_net_f = "#4ADE80" if netto_tot_f >= 0 else "#F87171"
+    if nascondi_eur:
+        tip_tot_html = (
+            f"🔒 <b>Modalità Privacy attiva</b><br>"
+            f"💶 Netto stimato (post 26% e TR): <b style='color:{col_net_f};'>{netto_tot_pct_f:+.2f}%</b><br>"
+            f"<span style='color:#94A3B8; font-size:0.72rem;'>Clicca Mostra Importi in Home per vedere gli €</span>"
+        )
+    else:
+        riga_verdi = ""
+        if plus_tot_f > 0 and minus_tot_f > 0:
+            plus_net_f = round(plus_tot_f - (plus_tot_f * 0.26) - float(n_verdi_f), 2)
+            riga_verdi = (
+                f"<br><span style='color:#94A3B8; font-size:0.72rem;'>Solo titoli in verde ({n_verdi_f}): "
+                f"{_fmt_it_eur(plus_tot_f, signed=True)} lordi → <b style='color:#4ADE80;'>{_fmt_it_eur(plus_net_f, signed=True)} netti</b></span>"
+            )
+        tip_tot_html = (
+            f"💶 <b>P&amp;L Netto Reale:</b> <b style='color:{col_net_f};'>{_fmt_it_eur(netto_tot_f, signed=True)} ({netto_tot_pct_f:+.2f}%)</b><br>"
+            f"<span style='color:#CBD5E1;'>Lordo {_fmt_it_eur(pnl_e_f, signed=True)} • Tasse 26%: -{_fmt_it_eur(tasse_tot_f)} • TR ({len(port_f)} tit.): -{_fmt_it_eur(comm_tot_f)}</span>"
+            f"{riga_verdi}"
+        )
+
     with c_top_l:
         st.markdown(
             f"<div style='background:#131722; border:1px solid #334155; border-left:4px solid #38BDF8; "
             f"border-radius:10px; height:42px; box-sizing:border-box; display:flex; align-items:center; "
-            f"padding:0 1.0rem; margin:0; color:#F8FAFC; font-size:0.95rem; font-weight:700; white-space:nowrap; overflow:hidden;'>"
+            f"padding:0 1.0rem; margin:0; color:#F8FAFC; font-size:0.95rem; font-weight:700; white-space:nowrap; overflow:visible; position:relative; z-index:50;'>"
             f"📊 Tabella Salute Portafoglio &nbsp;|&nbsp; "
             f"💼 Totale:&nbsp;<b>{str_vt_f}</b> &nbsp;•&nbsp; "
-            f"📈 P&amp;L:&nbsp;<span style='color:{col_f};'>{str_pe_f} ({pnl_p_f:+.2f}%)</span> &nbsp;•&nbsp; "
+            f"📈 P&amp;L:&nbsp;<span class='mx-tip-wrap' tabindex='0' style='color:{col_f};'>{str_pe_f} ({pnl_p_f:+.2f}%)"
+            f"<span class='mx-tip-box mx-tip-down'>{tip_tot_html}</span></span> &nbsp;•&nbsp; "
             f"<span style='color:#CBD5E1; font-size:0.84rem;'>🕒 {ora_f}</span></div>",
             unsafe_allow_html=True,
         )
@@ -9593,15 +9661,32 @@ def render_vista_tabella_salute_fullscreen(impostazioni):
     righe_f = _costruisci_righe_tabella_salute(port_f, sal_f)
     trs_html = []
     for rg in righe_f:
+        tk_r_u = str(rg.get("Ticker") or "").strip().upper()
         oggi_v = str(rg.get("Oggi %", ""))
         col_og = "#4ADE80" if "+" in oggi_v else ("#F87171" if "-" in oggi_v else "#E2E8F0")
         pnl_v = str(rg.get("P&L %", ""))
         col_pl = "#4ADE80" if pnl_v.startswith("+") else ("#F87171" if pnl_v.startswith("-") else "#E2E8F0")
+        det_r = pnl_dettaglio_tk.get(tk_r_u)
+        if det_r:
+            col_nr = "#4ADE80" if det_r["netto"] >= 0 else "#F87171"
+            if nascondi_eur:
+                tip_r_html = (
+                    f"🔒 <b>{tk_r_u}</b> Netto stimato: <b style='color:{col_nr};'>{det_r['netto_pct']:+.2f}%</b> "
+                    f"<span style='color:#94A3B8;'>(post 26% e € 1 TR)</span>"
+                )
+            else:
+                tip_r_html = (
+                    f"💶 <b>{tk_r_u} Netto in tasca:</b> <b style='color:{col_nr};'>{_fmt_it_eur(det_r['netto'], signed=True)} ({det_r['netto_pct']:+.2f}%)</b><br>"
+                    f"<span style='color:#CBD5E1;'>Lordo {_fmt_it_eur(det_r['lordo'], signed=True)} • Tasse 26%: -{_fmt_it_eur(det_r['tasse'])} • TR: -€ 1,00</span>"
+                )
+            pnl_cell_html = f"<span class='mx-tip-wrap' tabindex='0' style='color:{col_pl};'>{pnl_v}<span class='mx-tip-box mx-tip-right'>{tip_r_html}</span></span>"
+        else:
+            pnl_cell_html = pnl_v
         trs_html.append(
             "<tr>"
             f"<td style='font-weight:800; color:#F8FAFC;'>{rg['Ticker']}</td>"
             f"<td style='font-weight:700; color:{col_og};'>{oggi_v}</td>"
-            f"<td style='font-weight:700; color:{col_pl};'>{pnl_v}</td>"
+            f"<td style='font-weight:700; color:{col_pl};'>{pnl_cell_html}</td>"
             f"<td style='font-weight:600; color:#E2E8F0;'>{rg['S-Score']}</td>"
             f"<td style='color:#E0F2FE;'>{rg['Insider SEC (90gg)']}</td>"
             f"<td style='font-weight:600;'>{rg['SMA 200']}</td>"
