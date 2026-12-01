@@ -163,26 +163,6 @@
         "Data_Acquisto": "2026-09-01"
     },
     {
-        "Ticker": "APP",
-        "Tipo": "Spot",
-        "Quantita": 0.286318,
-        "Prezzo_Medio": 239.58,
-        "Categoria": "Azione",
-        "Prezzo_Attuale_EUR": 375.28,
-        "Valore_Attuale": 107.45,
-        "PnL_EUR": 38.85,
-        "PnL_%": 56.63,
-        "Trend": "🟢 Forte +",
-        "Earnings": "⚪ Utili tra 85gg",
-        "Variazione_Pct": 0.88,
-        "Prezzo_Attuale_USD": 412.7,
-        "Stato_PAC": "N/A",
-        "Ultimo_Segnale": "🟢 BY: 07/11/2026 (+5.5%)",
-        "Valore_Carico": 68.6,
-        "Variazione_Abs": 6.12,
-        "Data_Acquisto": "2026-09-01"
-    },
-    {
         "Ticker": "CRWD",
         "Tipo": "PAC + Spot",
         "Fonte_Fondi": "🏦 Nuova Liquidità Versata",

@@ -40,5 +40,20 @@
         "Tasse": 9.55,
         "PnL_Netto": 27.18,
         "Tipo": "plusvalenza"
+    },
+    {
+        "id": 4,
+        "Data": "2026-11-30",
+        "Ticker": "APP",
+        "Motivo_Segnale": "Vendita manuale / Limite TR (+54.8%)",
+        "Qta_Venduta": 0.286318,
+        "Prezzo_Medio": 239.58,
+        "Prezzo_Vendita": 370.9,
+        "PnL_Lordo": 36.6,
+        "PnL_Pct": 54.81,
+        "Minusvalenze_Usate": 0.0,
+        "Tasse": 9.52,
+        "PnL_Netto": 27.08,
+        "Tipo": "plusvalenza"
     }
 ]
