@@ -6012,7 +6012,7 @@ def _aggiorna_solo_prezzi_live_portafoglio(portafoglio, eurusd_rate, salute_map=
             cache_st = _get_home_snapshot_cache_store()
             u_low = str(chiave_u or "fabio").strip().lower()
             for ck, cval in list(cache_st.items()):
-                if isinstance(ck, tuple) and len(ck) >= 1 and ck[0] == u_low and isinstance(cval, tuple) and len(cval) == 2 and isinstance(cval[1], dict):
+                if isinstance(ck, tuple) and len(ck) >= 1 and ck[0] == u_low and isinstance(cval, tuple) and len(cval) >= 2 and isinstance(cval[1], dict):
                     cval[1]["portafoglio"] = port_upd
                     cval[1]["home_salute_portafoglio"] = sal_upd
                     if isinstance(cval[1].get("home_snapshot_decisionale"), dict):
@@ -6912,16 +6912,32 @@ def esegui_scansione_completa_motore(
     alcun filtro e salva tutti i risultati in st.session_state.
     """
     _fp_imp = _get_impostazioni_path()
-    if salva_impostazioni:
-        impostazioni["lista_ticker_default"] = tickers_input
-        impostazioni["catalizzatori"] = catalizzatori_input
-        impostazioni["esclusioni"] = esclusioni_input
-        with open(_fp_imp, 'w', encoding='utf-8') as f:
-            json.dump(impostazioni, f, indent=4, ensure_ascii=False)
+    # Lucchetto anti-svuotamento Watchlist: se tickers_input arriva vuoto (es. switch Home -> Terminale),
+    # NON sovrascrive mai impostazioni.json su disco/GitHub e ripristina la lista salvata
+    _tk_in_clean = str(tickers_input or "").strip()
+    if not _tk_in_clean:
+        _tk_in_clean = str((impostazioni or {}).get("lista_ticker_default") or "").strip()
+        if not _tk_in_clean:
             try:
-                _sync_github_file(IMPOSTAZIONI_FILE, json.dumps(impostazioni, indent=4, ensure_ascii=False), mode='push')
+                _imp_dsk_fb = carica_json(IMPOSTAZIONI_FILE, default={}) or {}
+                _tk_in_clean = str(_imp_dsk_fb.get("lista_ticker_default") or "").strip()
             except Exception:
-                pass
+                _tk_in_clean = ""
+
+    if salva_impostazioni:
+        if _tk_in_clean:
+            impostazioni["lista_ticker_default"] = _tk_in_clean
+        if str(catalizzatori_input or "").strip() or not str(impostazioni.get("catalizzatori") or "").strip():
+            impostazioni["catalizzatori"] = catalizzatori_input
+        if str(esclusioni_input or "").strip() or not str(impostazioni.get("esclusioni") or "").strip():
+            impostazioni["esclusioni"] = esclusioni_input
+        if str(impostazioni.get("lista_ticker_default") or "").strip():
+            with open(_fp_imp, 'w', encoding='utf-8') as f:
+                json.dump(impostazioni, f, indent=4, ensure_ascii=False)
+                try:
+                    _sync_github_file(IMPOSTAZIONI_FILE, json.dumps(impostazioni, indent=4, ensure_ascii=False), mode='push')
+                except Exception:
+                    pass
 
     pbar_locale = progress_bar is None
     if pbar_locale:
@@ -6950,7 +6966,7 @@ def esegui_scansione_completa_motore(
     scan_price_map_bacheca = dict()
     salute_portafoglio_scan = dict()
 
-    tickers_base = [t.strip().upper() for t in str(tickers_input or "").split(",") if t.strip()]
+    tickers_base = [t.strip().upper() for t in str(_tk_in_clean or "").split(",") if t.strip()]
     watchlist_only_set = {str(t).strip().upper() for t in tickers_base if str(t).strip()}
     portafoglio_attuale = st.session_state.portafoglio if isinstance(st.session_state.portafoglio, list) else (carica_json(PORTAFOGLIO_FILE) or PORTAFOGLIO_INIZIALE)
     ticker_in_portafoglio = {str(p['Ticker']).strip().upper(): p for p in portafoglio_attuale if p.get('Ticker')}
@@ -8721,9 +8737,45 @@ def _calcola_hash_portafoglio_cache(portafoglio, impostazioni):
     raw = json.dumps({"p": righe_strutt, "i": imp_strutt}, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
+def _chiave_finestra_chiusa_usa(dt_it=None):
+    """
+    Restituisce None se la Borsa USA (NYSE/Nasdaq) è attualmente aperta (finestra 15:25..22:15 IT,
+    o 15:25..19:15 in caso di chiusura anticipata).
+    Se la Borsa USA è CHIUSA (notte, mattina, weekend o festività NYSE), restituisce una chiave
+    univoca legata all'ultima chiusura completata (es. 'CLOSED_AFTER_2026-12-01'), così la cache
+    della Home resta valida istantaneamente fino alla prossima apertura delle 15:25 senza rifare
+    scansioni inutili sugli stessi identici dati di chiusura.
+    """
+    try:
+        now_dt = dt_it if dt_it is not None else _now_italia()
+        d_cur = now_dt.date()
+        chiusure, orari_ridotti = _get_calendario_nyse_anno(d_cur.year)
+
+        is_festa = (d_cur.weekday() >= 5) or (d_cur in chiusure)
+        ora_min = now_dt.hour * 60 + now_dt.minute
+        if not is_festa:
+            close_min = (19 * 60 + 15) if (d_cur in orari_ridotti) else (22 * 60 + 15)
+            # Finestra operativa aperta: 15:25 .. chiusura (+15 min margine)
+            if (15 * 60 + 25) <= ora_min <= close_min:
+                return None
+            if ora_min > close_min:
+                return f"CLOSED_AFTER_{d_cur.isoformat()}"
+
+        # Prima delle 15:25 o in giorno chiuso (weekend/festivo): risale all'ultima seduta USA conclusa
+        d_prev = d_cur - timedelta(days=1)
+        for _ in range(10):
+            chiusure_p, _ = _get_calendario_nyse_anno(d_prev.year)
+            if d_prev.weekday() < 5 and d_prev not in chiusure_p:
+                return f"CLOSED_AFTER_{d_prev.isoformat()}"
+            d_prev -= timedelta(days=1)
+        return f"CLOSED_AFTER_{d_cur.isoformat()}"
+    except Exception:
+        return None
+
+
 @st.cache_resource
 def _get_home_snapshot_cache_store():
-    """Store in memoria di processo (TTL 1200s) per gli snapshot Home Page, con supporto a progress bar live su cache miss."""
+    """Store in memoria di processo (TTL 20 min a borsa aperta, fino a prossima apertura USA a borsa chiusa)."""
     return {}
 
 def _esegui_cascata_home_cached(
@@ -8736,21 +8788,26 @@ def _esegui_cascata_home_cached(
     progress_cb=None,
 ):
     """
-    Esegue e mette in cache per 20 minuti (ttl=1200) l'intera cascata della Home Page Pilota Automatico:
-    1) Quotazioni & Market Data Hub
-    2) Salute Portafoglio, Tom Nash & Insider SEC
-    3) Scansione principale + pattern_engine + Bacheca Segnali Attivi
-    4) Radar IGNITION 80, Insider SEC & Setup Palantir AI
-    5) Calcolo Top 1, Piano B Qualitativo & DCA Doppio Binario
-    Su cache hit (< 1200s) restituisce istantaneamente lo snapshot; su cache miss aggiorna progress_cb live.
+    Esegue e mette in cache l'intera cascata della Home Page Pilota Automatico:
+    - A Borsa USA aperta: TTL 20 minuti (1200s) per dati freschi live.
+    - A Borsa USA chiusa (notte/mattina/weekend/festivi): cache valida fino alla prossima
+      apertura USA delle 15:25 (evita scansioni inutili sugli stessi dati di chiusura;
+      il pulsante '🔄 Aggiorna Analisi' forza sempre il ricalcolo tramite force_refresh_counter).
     """
     import time
     cache_store = _get_home_snapshot_cache_store()
     cache_key = (str(utente_corrente or "fabio").strip().lower(), str(hash_portafoglio or ""), int(force_refresh_counter or 0))
     now_ts = time.monotonic()
+    closed_win_now = _chiave_finestra_chiusa_usa()
     cached_entry = cache_store.get(cache_key)
-    if cached_entry is not None and (now_ts - cached_entry[0]) < 1200.0:
-        return cached_entry[1]
+    if cached_entry is not None:
+        _c_ts = cached_entry[0]
+        _c_snap = cached_entry[1]
+        _c_closed = cached_entry[2] if len(cached_entry) >= 3 else None
+        if (now_ts - _c_ts) < 1200.0:
+            return _c_snap
+        if closed_win_now is not None and _c_closed == closed_win_now:
+            return _c_snap
 
     def _notify(pct, msg):
         if callable(progress_cb):
@@ -8988,7 +9045,7 @@ def _esegui_cascata_home_cached(
         )
     except Exception:
         pass
-    cache_store[cache_key] = (time.monotonic(), snap_res)
+    cache_store[cache_key] = (time.monotonic(), snap_res, _chiave_finestra_chiusa_usa())
     _notify(100, "Analisi completata!")
     return snap_res
 
@@ -9746,7 +9803,7 @@ def render_home_pilota_automatico(impostazioni, semaforo_header):
                 f"<div style='font-size:1.28rem; font-weight:800; color:#F8FAFC;'>"
                 f"👋 Ciao {nome_u}, analisi Pilota Automatico in corso...</div>"
                 f"<div style='font-size:0.86rem; color:#E2E8F0; margin-top:5px;'>"
-                f"Avanzamento live in 5 fasi (alla riapertura entro 20 minuti il ripristino sarà istantaneo).</div></div>",
+                f"Avanzamento live in 5 fasi (a borsa aperta cache 20 min; a borsa chiusa cache istantanea fino alle 15:25).</div></div>",
                 unsafe_allow_html=True,
             )
             prog_bar_home = st.progress(0)
@@ -10754,8 +10811,8 @@ with st.sidebar.expander("⚙️ Impostazioni Avanzate & Watchlist", expanded=Fa
     # Applica eventuale aggiornamento Watchlist arrivato dalla stellina in regia_tracker prima di creare il widget
     if "_pending_tickers_input" in st.session_state:
         st.session_state["tickers_input"] = st.session_state.pop("_pending_tickers_input")
-    if "tickers_input" not in st.session_state:
-        st.session_state["tickers_input"] = impostazioni.get("lista_ticker_default", "")
+    if not str(st.session_state.get("tickers_input") or "").strip():
+        st.session_state["tickers_input"] = str(impostazioni.get("lista_ticker_default") or "")
     tickers_input = st.text_area("Watchlist Scanner (virgola):", height=95, key="tickers_input")
     period = st.selectbox("Periodo:", ["3mo", "6mo", "1y", "2y"], index=2)
     sma_short = st.slider("SMA Breve:", 10, 100, 50)
@@ -11800,7 +11857,7 @@ with tab_scanner:
         if _avvia_ig:
             _pb_ig = st.progress(0, text="Scansione Radar IGNITION in corso...")
             esegui_radar_ignition_80(
-                watchlist_str=st.session_state.get('tickers_input', ''),
+                watchlist_str=str(st.session_state.get('tickers_input') or impostazioni.get('lista_ticker_default', '')),
                 ohlc_map=None,
                 progress_bar=_pb_ig,
             )
