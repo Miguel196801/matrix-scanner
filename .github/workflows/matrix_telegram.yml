@@ -2,10 +2,14 @@ name: MATRIX PRO — Monitor Telegram
 
 on:
   schedule:
-    # Lun-Ven 15:30-22:15 italiane (finestra UTC ampia 13-21 per gestire automaticamente ora solare/legale CET/CEST)
-    - cron: "*/30 13-21 * * 1-5"
-    # Sabato mattina 09:30 italiane (07:30 UTC in ora legale, 08:30 UTC in ora solare; anti-duplicato YYYY-Www)
-    - cron: "30 7,8 * * 6"
+    # Check intraday mirati su minuti dispari scarichi (evita throttling GitHub su :00/:30 -> ~15:42, 18:42, 20:42 IT)
+    - cron: "42 14,17,19 * * 1-5"
+    # Palestra € 1.000 a Wall Street ANCORA APERTA (21:37 IT in ora solare 20:37 UTC e ora legale 19:37 UTC)
+    - cron: "37 19,20 * * 1-5"
+    # Paracadute chiusura Wall Street (22:12 IT in ora solare 21:12 UTC e ora legale 20:12 UTC)
+    - cron: "12 20,21 * * 1-5"
+    # Sabato mattina Report Settimanale su minuto dispari :37 (09:37 IT)
+    - cron: "37 7,8 * * 6"
   workflow_dispatch:
     inputs:
       mode:
