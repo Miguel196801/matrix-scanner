@@ -201,33 +201,5 @@
         "Esito_Reale": "Venduto Reale",
         "Avviso_SL_Motivo_Grafico": "-10,3% dal massimo, calibrato sulla volatilità del titolo",
         "Avviso_SL_Dist_Max_Pct": 10.3
-    },
-    {
-        "Ticker": "APP",
-        "Segnale": "💼 PORTAFOGLIO REALE",
-        "Origine": "Portafoglio Reale",
-        "Tipo_Posizione": "Spot",
-        "Quantita_Spot": 0.286318,
-        "Quantita_PAC": 0.0,
-        "Currency": "USD",
-        "Taglia_EUR": 68.6,
-        "Entry": 239.58,
-        "Stop_Loss": 363.08,
-        "T1": 276.46,
-        "Target": 301.05,
-        "Max_Price": 403.51,
-        "Step_Trailing": 2,
-        "SL_Confermato_TR": 0.0,
-        "SL_Notificato_Telegram": 0.0,
-        "Gain_Notificato_Telegram": 0,
-        "Avviso_SL": "",
-        "Avviso_SL_Tipo": "TRAILING",
-        "Data_Ingresso": "2026-09-01",
-        "Data_Check_SL": "2026-12-01",
-        "Fonti": "Portafoglio Reale",
-        "Stato": "Chiuso (Venduto Reale)",
-        "Esito_Reale": "Venduto Reale",
-        "Avviso_SL_Motivo_Grafico": "-10,0% dal massimo, calibrato sulla volatilità del titolo / supporto media 20 giorni",
-        "Avviso_SL_Dist_Max_Pct": 10.0
     }
 ]
