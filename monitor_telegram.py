@@ -964,10 +964,50 @@ def _formatta_msg_palestra_telegram(ev, capitale_att):
     return ""
 
 
-def esegui_palestra_staffetta_eod(bot_token, profili_attivi, forza=False):
+def _ultima_seduta_usa_conclusa_iso(now_it=None):
+    """
+    Restituisce in formato YYYY-MM-DD la data dell'ultima seduta USA pronta per il check EOD Palestra:
+    - In giorno feriale NYSE dalle 21:35 in poi (o 18:35 in caso di chiusura anticipata): restituisce OGGI
+      così la Palestra gira a Wall Street ancora aperta (ultimi 20 minuti liquidi per poterla seguire).
+    - Prima delle 21:35, di notte, nel weekend o nei festivi NYSE: risale all'ultima seduta USA conclusa.
+    """
+    dt_cur = now_it if now_it is not None else _now_italia()
+    d_cur = dt_cur.date()
+    hm = dt_cur.hour * 60 + dt_cur.minute
+    chiusure, orari_ridotti = _get_calendario_nyse_anno(d_cur.year)
+    if d_cur.weekday() < 5 and d_cur not in chiusure:
+        inizio_eod = 18 * 60 + 35 if (d_cur in orari_ridotti) else 21 * 60 + 35
+        if hm >= inizio_eod:
+            return d_cur.isoformat()
+    d_prev = d_cur - timedelta(days=1)
+    for _ in range(10):
+        chiusure_p, _ = _get_calendario_nyse_anno(d_prev.year)
+        if d_prev.weekday() < 5 and d_prev not in chiusure_p:
+            return d_prev.isoformat()
+        d_prev -= timedelta(days=1)
+    return d_cur.isoformat()
+
+
+def _recupera_palestra_se_mancante(bot_token, profili_attivi, now_it=None):
+    """
+    Paracadute anti-ritardo GitHub Actions: se un cron parte fuori fascia (es. 04:26 di notte o mattina)
+    e l'ultima seduta USA conclusa non risulta ancora registrata in staffetta_tracker.json,
+    esegue automaticamente il recupero EOD prima di uscire (zero giorni persi).
+    """
+    dt_cur = now_it if now_it is not None else _now_italia()
+    target_iso = _ultima_seduta_usa_conclusa_iso(dt_cur)
+    trk_raw = _carica_json(STAFFETTA_TRACKER_FILE.name, {})
+    ultimo = str((trk_raw or {}).get("ultimo_check_data") or "").strip()[:10] if isinstance(trk_raw, dict) else ""
+    if ultimo >= target_iso:
+        return False
+    print(f"[PALESTRA PARACADUTE] Seduta {target_iso} mancante (ultimo check: '{ultimo or 'nessuno'}') -> recupero automatico EOD...")
+    return esegui_palestra_staffetta_eod(bot_token, profili_attivi, forza=False, data_rif_iso=target_iso)
+
+
+def esegui_palestra_staffetta_eod(bot_token, profili_attivi, forza=False, data_rif_iso=None):
     """
     Aggiorna automaticamente staffetta_tracker.json una volta al giorno a chiusura Wall Street
-    (End-of-Day) e invia notifica Telegram SOLO a Fabio in caso di eventi significativi.
+    (End-of-Day, a partire dalle 21:35 italiane) e invia notifica Telegram SOLO a Fabio in caso di eventi significativi.
     """
     try:
         sys.path.insert(0, str(BASE_DIR))
@@ -976,12 +1016,12 @@ def esegui_palestra_staffetta_eod(bot_token, profili_attivi, forza=False):
         print(f"[PALESTRA] Impossibile importare staffetta_tom_nash: {ex}")
         return False
 
-    oggi_iso = _now_italia().strftime("%Y-%m-%d")
+    oggi_iso = str(data_rif_iso or _ultima_seduta_usa_conclusa_iso() or _now_italia().strftime("%Y-%m-%d"))[:10]
     trk_raw = _carica_json(STAFFETTA_TRACKER_FILE.name, stn.stato_iniziale_palestra(1000.0))
     trk = stn._normalizza_tracker_palestra(trk_raw)
 
-    if (not forza) and trk.get("ultimo_check_data") == oggi_iso:
-        print(f"[PALESTRA] Check EOD già eseguito oggi ({oggi_iso}): nessuna azione.")
+    if (not forza) and str(trk.get("ultimo_check_data") or "")[:10] >= oggi_iso:
+        print(f"[PALESTRA] Check EOD già eseguito per {oggi_iso} (ultimo: {trk.get('ultimo_check_data')}): nessuna azione.")
         return False
 
     imp = _carica_json("impostazioni.json", {})
@@ -1146,28 +1186,33 @@ def main():
     mode_eff = args.mode
     orario_ridotto_oggi = False
     if mode_eff == "auto":
-        # Sabato 09:00–12:00 italiane -> Report Settimanale
+        # Sabato 09:00–12:00 italiane -> Report Settimanale (+ eventuale recupero Palestra del venerdì)
         if oggi_d.weekday() == 5:
             if 9 * 60 <= hm <= 12 * 60:
                 mode_eff = "sabato"
             else:
+                _recupera_palestra_se_mancante(bot_token, profili_attivi, now_it)
                 print(f"[AUTO] Sabato {now_it.strftime('%H:%M')} fuori finestra Report (09:00-12:00): uscita.")
                 return 0
-        # Domenica -> nessuna azione
+        # Domenica -> solo eventuale recupero Palestra se mancasse il venerdì
         elif oggi_d.weekday() == 6:
+            _recupera_palestra_se_mancante(bot_token, profili_attivi, now_it)
             print("[AUTO] Domenica (mercati chiusi): uscita.")
             return 0
-        # Lun–Ven -> verifica festività USA e finestra Wall Street (15:30–22:15 o 19:15 ridotto)
+        # Lun–Ven -> verifica festività USA e finestra Wall Street (15:30–22:35 o 19:35 ridotto)
         else:
             chiusure, orari_ridotti = _get_calendario_nyse_anno(oggi_d.year)
             if oggi_d in chiusure:
+                _recupera_palestra_se_mancante(bot_token, profili_attivi, now_it)
                 print(f"[AUTO] Borsa USA chiusa oggi ({chiusure[oggi_d]}): uscita.")
                 return 0
             orario_ridotto_oggi = oggi_d in orari_ridotti
-            fine_hm = 19 * 60 + 15 if orario_ridotto_oggi else 22 * 60 + 15
+            fine_hm = 19 * 60 + 35 if orario_ridotto_oggi else 22 * 60 + 35
             if 15 * 60 + 30 <= hm <= fine_hm:
                 mode_eff = "intraday"
             else:
+                # Paracadute anti-ritardo GitHub Actions (es. cron notturno alle 04:26 o dopo le 22:35)
+                _recupera_palestra_se_mancante(bot_token, profili_attivi, now_it)
                 print(f"[AUTO] {now_it.strftime('%H:%M')} italiane fuori fascia Wall Street: uscita.")
                 return 0
     elif mode_eff == "intraday":
@@ -1180,13 +1225,14 @@ def main():
 
     if mode_eff == "intraday":
         mod = esegui_intraday(bot_token, state, profili_attivi)
-        # Aggiornamento automatico Palestra Virtuale € 1.000 una sola volta a chiusura Wall Street (EOD)
-        inizio_eod = 18 * 60 + 45 if orario_ridotto_oggi else 21 * 60 + 45
-        fine_eod = 19 * 60 + 15 if orario_ridotto_oggi else 22 * 60 + 15
-        if inizio_eod <= hm <= fine_eod:
-            esegui_palestra_staffetta_eod(bot_token, profili_attivi, forza=False)
+        # Aggiornamento automatico Palestra Virtuale € 1.000 una sola volta al giorno dalle 21:35 IT (18:35 ridotto)
+        # così l'eventuale segnale arriva a Wall Street ancora aperta con spread stretti
+        inizio_eod = 18 * 60 + 35 if orario_ridotto_oggi else 21 * 60 + 35
+        if hm >= inizio_eod:
+            esegui_palestra_staffetta_eod(bot_token, profili_attivi, forza=False, data_rif_iso=oggi_d.isoformat())
     elif mode_eff == "sabato":
         mod = esegui_report_sabato(bot_token, state, profili_attivi, forza=(args.mode == "sabato"))
+        _recupera_palestra_se_mancante(bot_token, profili_attivi, now_it)
     else:
         mod = False
 
