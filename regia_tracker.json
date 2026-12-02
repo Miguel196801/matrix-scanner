@@ -20,7 +20,7 @@
         "Quantita_PAC": 0.0,
         "Origine": "Portafoglio Reale",
         "Data_Uscita": "",
-        "Data_Check_SL": "2026-12-02",
+        "Data_Check_SL": "2026-12-03",
         "SL_Confermato_TR": 187.6,
         "SL_Notificato_Telegram": 187.6,
         "SL_Personalizzato_TR": 187.6,
@@ -41,15 +41,17 @@
         "Avviso_SL": "",
         "Data_Ingresso": "2026-11-16",
         "Fonti": "Portafoglio Reale",
-        "Stato": "Attivo",
-        "Esito_Reale": "In Portafoglio",
-        "Data_Uscita": "",
+        "Stato": "Chiuso (SL)",
+        "Esito_Reale": "Da Gestire",
+        "Data_Uscita": "2026-12-02",
         "Data_Check_SL": "2026-12-02",
         "Tipo_Posizione": "Spot",
         "Quantita_Spot": 156.21147,
         "Quantita_PAC": 0.0,
         "Origine": "Portafoglio Reale",
-        "Protezione_Anti_Panico": "Mercato SPY GIALLO (no vendite su correzione)"
+        "Protezione_Anti_Panico": "Mercato SPY GIALLO (no vendite su correzione)",
+        "Prezzo_Uscita": 3.9,
+        "Bivio_ID": "ONDS_2026-12-02_SL_AUTO"
     },
     {
         "Ticker": "APP",
@@ -105,7 +107,7 @@
         "Quantita_PAC": 0.29,
         "Origine": "Portafoglio Reale",
         "Protezione_Anti_Panico": "Termometro Macro (SCONTO)",
-        "Data_Check_SL": "2026-12-02"
+        "Data_Check_SL": "2026-12-03"
     },
     {
         "Ticker": "SMCI",
@@ -123,7 +125,7 @@
         "Stato": "Attivo",
         "Esito_Reale": "In Portafoglio",
         "Data_Uscita": "",
-        "Data_Check_SL": "2026-12-02",
+        "Data_Check_SL": "2026-12-03",
         "Tipo_Posizione": "Spot",
         "Quantita_Spot": 18.0,
         "Quantita_PAC": 0.0,
@@ -145,7 +147,7 @@
         "Stato": "Attivo",
         "Esito_Reale": "In Portafoglio",
         "Data_Uscita": "",
-        "Data_Check_SL": "2026-12-02",
+        "Data_Check_SL": "2026-12-03",
         "Tipo_Posizione": "Spot",
         "Quantita_Spot": 4.0,
         "Quantita_PAC": 0.0,
@@ -203,5 +205,29 @@
         "Esito_Reale": "Venduto Reale",
         "Avviso_SL_Motivo_Grafico": "-10,3% dal massimo, calibrato sulla volatilità del titolo",
         "Avviso_SL_Dist_Max_Pct": 10.3
+    },
+    {
+        "Ticker": "ONDS",
+        "Segnale": "🤖 Chiuso (SL)",
+        "Tipo_Segnale": "CHIUSURA_SL_AUTO",
+        "Origine": "Metodo Sistema",
+        "Bivio_ID": "ONDS_2026-12-02_SL_AUTO",
+        "Bivio_Motivo": "Chiuso (SL)",
+        "Pct_Vendita_Bivio": 100,
+        "Currency": "USD",
+        "Taglia_EUR": 748.25,
+        "Entry": 4.79,
+        "Stop_Loss": 3.9,
+        "T1": 6.09,
+        "Target": 6.64,
+        "Max_Price": 5.26,
+        "Step_Trailing": 0,
+        "Avviso_SL": "",
+        "Data_Ingresso": "2026-11-16",
+        "Data_Uscita": "2026-12-02",
+        "Prezzo_Uscita": 3.9,
+        "Fonti": "Chiusura Automatica Sistema (Chiuso (SL))",
+        "Stato": "Chiuso (SL)",
+        "Esito_Reale": "Chiusura Automatica"
     }
 ]
