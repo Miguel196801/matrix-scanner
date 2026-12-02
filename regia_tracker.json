@@ -7,9 +7,9 @@
         "Stop_Loss": 209.77,
         "T1": 209.77,
         "Target": 224.59,
-        "Max_Price": 225.23,
+        "Max_Price": 225.56,
         "Step_Trailing": 2,
-        "Avviso_SL": "🏆 TTWO: Proteggi il profitto accumulato — sposta lo Stop Loss su Trade Republic a € 209.77 (-6,9% dal massimo, calibrato sulla volatilità del titolo / supporto media 20 giorni).",
+        "Avviso_SL": "🏆 TTWO: Proteggi il profitto accumulato — sposta lo Stop Loss su Trade Republic a € 209.77 (-7,0% dal massimo, calibrato sulla volatilità del titolo / supporto media 20 giorni).",
         "Data_Ingresso": "2026-11-17",
         "Fonti": "Portafoglio Reale",
         "Stato": "Attivo",
@@ -25,8 +25,8 @@
         "SL_Notificato_Telegram": 187.6,
         "SL_Personalizzato_TR": 187.6,
         "Data_Conferma_SL": "2026-12-01",
-        "Avviso_SL_Motivo_Grafico": "-6,9% dal massimo, calibrato sulla volatilità del titolo / supporto media 20 giorni",
-        "Avviso_SL_Dist_Max_Pct": 6.9
+        "Avviso_SL_Motivo_Grafico": "-7,0% dal massimo, calibrato sulla volatilità del titolo / supporto media 20 giorni",
+        "Avviso_SL_Dist_Max_Pct": 7.0
     },
     {
         "Ticker": "ONDS",
