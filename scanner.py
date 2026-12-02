@@ -1027,6 +1027,7 @@ def _is_file_sincronizzabile_github(fname):
         "impostazioni",
         "segnali_attivi",
         "regia_tracker",
+        "shadow_regia",
         "registro_vendite",
         "registro_acquisti",
         "minusvalenze",
@@ -1951,8 +1952,12 @@ def _valuta_cluster_insider_bacheca(ticker, df, info, sec_ins, s_score, fase, cu
             if not ult_12g or d_tx > ult_12g:
                 ult_12g = d_tx
 
-        # Criteri rigorosi Fonte B: ultimi 12gg, >= 2 dirigenti distinti, >= $1.000.000
-        if len(dir_12g) < 2 or val_12g < 1000000.0:
+        # Criteri rigorosi Fonte B (2 corsie ufficiali, ultimi 12gg):
+        # 1) Cluster Classico: >= 2 dirigenti distinti e >= $1.000.000
+        # 2) Mega-Acquisto Singolo: >= 1 dirigente con >= $5.000.000 su azienda solida (S-Score >= 65)
+        is_cluster_cls = (len(dir_12g) >= 2 and val_12g >= 1000000.0)
+        is_mega_single = (len(dir_12g) >= 1 and val_12g >= 5000000.0 and int(s_score or 0) >= 65)
+        if not (is_cluster_cls or is_mega_single):
             return None
 
         prezzo = float(df["Close"].iloc[-1])
@@ -1986,13 +1991,15 @@ def _valuta_cluster_insider_bacheca(ticker, df, info, sec_ins, s_score, fase, cu
             ult_it = _ult_raw
         _ult_tag_b = f" — ultimo: {ult_it}" if ult_it else ""
         nomi_preview = ", ".join(sorted(list(dir_12g))[:3])
+        _etichetta_src_b = "🏛️ CLUSTER INSIDER SEC" if is_cluster_cls else "🏛️ MEGA INSIDER SEC"
+        _plur_dir = "dirigenti" if len(dir_12g) > 1 else "dirigente"
         motivo = (
-            f"🏛️ Insider SEC ({n_acq_12g} acq / ${val_12g:,.0f}{_ult_tag_b}) da {len(dir_12g)} dirigenti "
+            f"🏛️ Insider SEC ({n_acq_12g} acq / ${val_12g:,.0f}{_ult_tag_b}) da {len(dir_12g)} {_plur_dir} "
             f"({nomi_preview}). Target su {target_lbl} ({target_pct:+.1f}%), S-Score: {int(s_score or 0)}/100."
         )
         return {
             "ticker": str(ticker).strip().upper(),
-            "fonte": f"🏛️ CLUSTER INSIDER SEC{_ult_tag_b}",
+            "fonte": f"{_etichetta_src_b}{_ult_tag_b}",
             "fonte_code": "INSIDER_SEC",
             "sec_ultimo_acquisto": ult_it,
             "prezzo_segnale": round(prezzo, 2),
@@ -2121,15 +2128,15 @@ def _aggiorna_bacheca_segnali_attivi(pattern_alerts, cluster_candidati, scan_pri
                 })
                 chiavi_aperte.add((tk_a, "BREAKOUT"))
 
-    # 3) FONTE B — Max 1 titolo top fresco "🏛️ CLUSTER INSIDER SEC" per scansione
+    # 3) FONTE B — Fino a 2 titoli top freschi "🏛️ CLUSTER / MEGA INSIDER SEC" per scansione
     if cluster_candidati:
         cand_ordinati = sorted(
             [c for c in cluster_candidati if isinstance(c, dict) and (c.get("ticker"), "INSIDER_SEC") not in chiavi_aperte],
             key=lambda x: (float(x.get("_val_12g", 0.0)), int(x.get("_dir_12g", 0)), int(x.get("_s_score", 0))),
             reverse=True,
         )
-        if cand_ordinati:
-            top_b = dict(cand_ordinati[0])
+        for _cand_b in cand_ordinati[:2]:
+            top_b = dict(_cand_b)
             tk_b = top_b["ticker"]
             nuovi_aperti.insert(0, {
                 "id": f"{tk_b}_INSIDER_{datetime.now().strftime('%Y%m%d_%H%M%S')}",
@@ -2152,6 +2159,7 @@ def _aggiorna_bacheca_segnali_attivi(pattern_alerts, cluster_candidati, scan_pri
                 "data_chiusura": "",
                 "rendimento_pct": 0.0,
             })
+            chiavi_aperte.add((tk_b, "INSIDER_SEC"))
 
     dati["aperti"] = nuovi_aperti
     dati["chiusi"] = chiusi[:10]
@@ -2213,39 +2221,35 @@ def render_bacheca_segnali_attivi(eurusd_rate=1.12):
 
             c_card, c_act = st.columns([6.2, 1.0])
             with c_card:
-                st.markdown(
-                    f"""
-                    <div style="background:#131722; border:1px solid #2A2E39; border-left:4px solid {b_col};
-                                border-radius:8px; padding:0.80rem 1.0rem; margin-bottom:0.55rem;">
-                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:0.40rem;">
-                            <div>
-                                <span style="background:{badge_bg}; color:{badge_txt}; border:1px solid {b_col};
-                                             font-size:0.72rem; font-weight:800; padding:2px 8px; border-radius:4px;">{fonte}</span>
-                                <span style="font-size:1.12rem; font-weight:800; color:#FFFFFF; margin-left:8px;">{tk}</span>
-                                <span style="color:#94A3B8; font-size:0.80rem; margin-left:8px;">📅 Segnale: <b>{sig.get('data_segnale', '-')}</b></span>
-                            </div>
-                            <div>{sem_html}</div>
-                        </div>
-                        <div style="display:flex; flex-wrap:wrap; gap:14px; font-family:'JetBrains Mono', monospace;
-                                    font-size:0.83rem; color:#E2E8F0; margin-bottom:0.35rem;">
-                            <span>📌 <b>Prezzo Segnale:</b> {simb}{p_sig:.2f}</span>
-                            <span>💹 <b>Attuale:</b> {simb}{p_att:.2f} <b style="color:{var_col};">({var_pct:+.1f}%)</b></span>
-                            {trig_html}
-                            <span style="color:#F87171;">🛑 <b>Stop:</b> {simb}{stop_v:.2f} ({stop_pct_d:+.1f}%)</span>
-                            <span style="color:#4ADE80;">🎯 <b>Target:</b> {simb}{target_v:.2f} ({tgt_pct_d:+.1f}%)</span>
-                        </div>
-                        <div style="display:flex; flex-wrap:wrap; gap:14px; font-size:0.80rem; color:#CBD5E1; margin-bottom:0.30rem;">
-                            <span>⏳ <b>Orizzonte:</b> {sig.get('orizzonte', '-')}</span>
-                            <span>⚖️ <b>Rischio:</b> {sig.get('rischio', '🌶️🌶️ Medio')}</span>
-                            <span>🏛️ <b>Fase:</b> {sig.get('fase_attuale', 'N/D')}</span>
-                        </div>
-                        <div style="font-size:0.81rem; color:#94A3B8; border-top:1px solid #1E222D; padding-top:0.35rem;">
-                            📝 <b style="color:#E2E8F0;">Motivazione:</b> {sig.get('motivazione', '')}
-                        </div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
+                # HTML compatto senza indentazioni >= 4 spazi (evita che CommonMark trasformi <span> in blocco di codice su mobile)
+                _card_sig_html = (
+                    f'<div style="background:#131722; border:1px solid #2A2E39; border-left:4px solid {b_col}; '
+                    f'border-radius:8px; padding:0.80rem 1.0rem; margin-bottom:0.55rem;">'
+                    f'<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:0.40rem;">'
+                    f'<div>'
+                    f'<span style="background:{badge_bg}; color:{badge_txt}; border:1px solid {b_col}; '
+                    f'font-size:0.72rem; font-weight:800; padding:2px 8px; border-radius:4px;">{fonte}</span>'
+                    f'<span style="font-size:1.12rem; font-weight:800; color:#FFFFFF; margin-left:8px;">{tk}</span>'
+                    f'<span style="color:#94A3B8; font-size:0.80rem; margin-left:8px;">📅 Segnale: <b>{sig.get("data_segnale", "-")}</b></span>'
+                    f'</div><div>{sem_html}</div></div>'
+                    f'<div style="display:flex; flex-wrap:wrap; gap:14px; font-family:\'JetBrains Mono\', monospace; '
+                    f'font-size:0.83rem; color:#E2E8F0; margin-bottom:0.35rem;">'
+                    f'<span>📌 <b>Prezzo Segnale:</b> {simb}{p_sig:.2f}</span>'
+                    f'<span>💹 <b>Attuale:</b> {simb}{p_att:.2f} <b style="color:{var_col};">({var_pct:+.1f}%)</b></span>'
+                    f'{trig_html}'
+                    f'<span style="color:#F87171;">🛑 <b>Stop:</b> {simb}{stop_v:.2f} ({stop_pct_d:+.1f}%)</span>'
+                    f'<span style="color:#4ADE80;">🎯 <b>Target:</b> {simb}{target_v:.2f} ({tgt_pct_d:+.1f}%)</span>'
+                    f'</div>'
+                    f'<div style="display:flex; flex-wrap:wrap; gap:14px; font-size:0.80rem; color:#CBD5E1; margin-bottom:0.30rem;">'
+                    f'<span>⏳ <b>Orizzonte:</b> {sig.get("orizzonte", "-")}</span>'
+                    f'<span>⚖️ <b>Rischio:</b> {sig.get("rischio", "🌶️🌶️ Medio")}</span>'
+                    f'<span>🏛️ <b>Fase:</b> {sig.get("fase_attuale", "N/D")}</span>'
+                    f'</div>'
+                    f'<div style="font-size:0.81rem; color:#94A3B8; border-top:1px solid #1E222D; padding-top:0.35rem;">'
+                    f'📝 <b style="color:#E2E8F0;">Motivazione:</b> {sig.get("motivazione", "")}'
+                    f'</div></div>'
                 )
+                st.markdown(_card_sig_html, unsafe_allow_html=True)
             with c_act:
                 st.markdown("<div style='height:18px;'></div>", unsafe_allow_html=True)
                 if st.button("❌ Archivia", key=f"btn_arch_sig_{sig_id}_{idx_s}", use_container_width=True):
@@ -4487,6 +4491,94 @@ def render_scheda_titolo_pro(r, eurusd_rate=1.12):
             f"</div>",
             unsafe_allow_html=True
         )
+    # Striscia performance percentuale multi-periodo stile TradingView (0 chiamate API extra)
+    if df_1y is not None and not df_1y.empty:
+        _render_barra_performance_ticker(df_1y)
+
+
+def _calcola_performance_multi_periodo(df_ohlc):
+    """
+    Calcola a costo zero le variazioni % multi-periodo stile TradingView (1G, 5G, 1M, 3M, 6M, YTD, 1A)
+    direttamente dal DataFrame OHLC giornaliero già in memoria.
+    """
+    if df_ohlc is None or not isinstance(df_ohlc, pd.DataFrame) or df_ohlc.empty or "Close" not in df_ohlc.columns:
+        return []
+    c = pd.to_numeric(df_ohlc["Close"], errors="coerce").dropna()
+    if len(c) < 2:
+        return []
+    last_val = float(c.iloc[-1])
+    if last_val <= 0:
+        return []
+
+    def _pct_n(n_sedute):
+        if len(c) <= n_sedute:
+            return None
+        base = float(c.iloc[-(n_sedute + 1)])
+        return ((last_val / base) - 1.0) * 100.0 if base > 0 else None
+
+    # Calcolo YTD (rispetto all'ultima chiusura dell'anno precedente o prima chiusura anno corrente)
+    ytd_pct = None
+    try:
+        idx_dt = pd.to_datetime(c.index).tz_localize(None)
+        anno_corrente = int(idx_dt[-1].year)
+        prev_year_s = c[idx_dt.year < anno_corrente]
+        if not prev_year_s.empty:
+            base_ytd = float(prev_year_s.iloc[-1])
+        else:
+            cur_year_s = c[idx_dt.year == anno_corrente]
+            base_ytd = float(cur_year_s.iloc[0]) if not cur_year_s.empty else 0.0
+        if base_ytd > 0:
+            ytd_pct = ((last_val / base_ytd) - 1.0) * 100.0
+    except Exception:
+        ytd_pct = None
+
+    # 1A: se abbiamo almeno 200 sedute usa il punto più vicino a 252 sedute (o inizio serie 1y)
+    pct_1a = None
+    if len(c) >= 200:
+        base_1a = float(c.iloc[-253]) if len(c) >= 253 else float(c.iloc[0])
+        if base_1a > 0:
+            pct_1a = ((last_val / base_1a) - 1.0) * 100.0
+
+    voci = [
+        ("1G", _pct_n(1)),
+        ("5G", _pct_n(5)),
+        ("1M", _pct_n(21)),
+        ("3M", _pct_n(63)),
+        ("6M", _pct_n(126)),
+        ("YTD", ytd_pct),
+        ("1A", pct_1a),
+    ]
+    return [(lbl, round(val, 2)) for lbl, val in voci if val is not None]
+
+
+def _render_barra_performance_ticker(df_ohlc, ticker_fallback=None):
+    """Renderizza la striscia performance multi-periodo compatta (stile TradingView scuro, mobile-friendly)."""
+    df_use = df_ohlc
+    if (df_use is None or not isinstance(df_use, pd.DataFrame) or df_use.empty) and ticker_fallback:
+        try:
+            df_use = _get_single_ohlc_cached(str(ticker_fallback).strip().upper(), period="1y")
+        except Exception:
+            df_use = None
+    voci = _calcola_performance_multi_periodo(df_use)
+    if not voci:
+        return
+    celle = []
+    for lbl, val in voci:
+        col_v = "#22C55E" if val >= 0 else "#F87171"
+        celle.append(
+            f'<div style="flex:1 1 72px; min-width:68px; text-align:center; padding:6px 6px; '
+            f'border-right:1px solid #1E293B;">'
+            f'<div style="font-size:0.72rem; font-weight:700; color:#94A3B8; letter-spacing:0.4px;">{lbl}</div>'
+            f'<div style="font-size:0.86rem; font-weight:800; color:{col_v}; font-family:\'JetBrains Mono\',monospace;">{val:+.2f}%</div>'
+            f'</div>'
+        )
+    html_bar = (
+        '<div style="display:flex; flex-wrap:wrap; background:#0F172A; border:1px solid #334155; '
+        'border-radius:10px; overflow:hidden; margin:6px 0 10px 0;">'
+        + "".join(celle)
+        + '</div>'
+    )
+    st.markdown(html_bar, unsafe_allow_html=True)
 
 def get_badge_insider_attivo(ticker, giorni_validita=60):
     try:
@@ -6245,11 +6337,15 @@ def _get_single_ohlc_cached(ticker, period="1y"):
 
 @st.cache_resource
 def _get_info_cache_store():
-    """Archivio in RAM per i fondamentali .info (evita di cachare risposte vuote in caso di rate-limit Yahoo)."""
+    """Archivio in RAM per i fondamentali .info (cache 30 min su dati validi + negative-TTL breve 180s anti-rate-limit)."""
     return {}
 
 def _get_info_cached(ticker):
-    """Scarica e mette in cache per 30 min i fondamentali .info del ticker senza mai cachare risposte vuote."""
+    """
+    Scarica e mette in cache per 30 min i fondamentali .info del ticker senza mai cachare {} nella cache valida.
+    Se Yahoo fallisce / applica rate-limit, registra un negative-TTL breve (180s) solo per evitare di riprovare
+    3-4 volte lo stesso titolo dentro la medesima scansione (mantenendo comunque eventuale snapshot valido precedente).
+    """
     import time
     tk_u = str(ticker or "").strip().upper()
     if not tk_u:
@@ -6259,6 +6355,9 @@ def _get_info_cached(ticker):
     entry = store.get(tk_u)
     if isinstance(entry, dict) and entry.get("data") and (now_ts - float(entry.get("ts") or 0.0)) < 1800.0:
         return entry["data"]
+    # Se ha appena fallito negli ultimi 3 minuti (negative-TTL), riusa snapshot precedente o {} senza bloccare la scansione
+    if isinstance(entry, dict) and entry.get("err_ts") and (now_ts - float(entry.get("err_ts") or 0.0)) < 180.0:
+        return entry.get("data") or {}
     try:
         inf = yf.Ticker(tk_u).info
         if isinstance(inf, dict) and (
@@ -6273,10 +6372,37 @@ def _get_info_cached(ticker):
             return inf
     except Exception:
         pass
-    # Se Yahoo ha fatto rate-limit al momento ma abbiamo uno snapshot valido precedente, riusalo invece di {}
-    if isinstance(entry, dict) and entry.get("data"):
-        return entry["data"]
-    return {}
+    # Registra breve negative-TTL (180s) preservando eventuale dato valido precedente
+    prev_data = entry.get("data") if isinstance(entry, dict) else None
+    store[tk_u] = {"ts": float(entry.get("ts") or 0.0) if isinstance(entry, dict) else 0.0, "data": prev_data, "err_ts": now_ts}
+    return prev_data or {}
+
+def _precarica_info_parallelo(tickers_list, max_workers=6):
+    """
+    Pre-carica in parallelo i fondamentali .info solo per i ticker non ancora in cache fresca,
+    abbattendo drasticamente i tempi della scansione a freddo su 65+ titoli.
+    """
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    if not tickers_list:
+        return
+    store = _get_info_cache_store()
+    now_ts = time.time()
+    mancanti = []
+    for tk in dict.fromkeys([str(t or "").strip().upper() for t in tickers_list if str(t or "").strip()]):
+        ent = store.get(tk)
+        if isinstance(ent, dict) and ent.get("data") and (now_ts - float(ent.get("ts") or 0.0)) < 1800.0:
+            continue
+        if isinstance(ent, dict) and ent.get("err_ts") and (now_ts - float(ent.get("err_ts") or 0.0)) < 180.0:
+            continue
+        mancanti.append(tk)
+    if len(mancanti) <= 1:
+        return
+    try:
+        with ThreadPoolExecutor(max_workers=max(2, min(int(max_workers or 6), len(mancanti)))) as pool:
+            list(pool.map(_get_info_cached, mancanti))
+    except Exception:
+        pass
 
 def _get_ohlc_from_hub(ticker, ohlc_map=None, period="1y"):
     """Recupera lo storico OHLCV prima dal batch in RAM, poi dalla cache singola."""
@@ -6975,6 +7101,10 @@ def esegui_scansione_completa_motore(
     periodo_analisi = '1y' if period in ['3mo', '6mo'] else period
     if ohlc_map is None and tickers_scan:
         ohlc_map = _scarica_ohlc_batch_cached(tuple(tickers_scan), period=periodo_analisi)
+
+    # Pre-carica in parallelo i fondamentali .info (6 thread) per velocizzare drasticamente la scansione a freddo
+    if tickers_scan:
+        _precarica_info_parallelo(tickers_scan, max_workers=6)
 
     if mostra_info_avvio:
         st.info(f"🔄 Scansione avviata per {len(tickers_scan)} titoli.")
@@ -9572,6 +9702,7 @@ def render_vista_tabella_salute_fullscreen(impostazioni):
             )
 
         pmc_g = next((p.get("Prezzo_Medio") for p in port_f if str(p.get("Ticker", "")).upper() == tk_chart), None)
+        _render_barra_performance_ticker(None, ticker_fallback=tk_chart)
         _pat_g = (st.session_state.get("pattern_alerts") or {}).get("per_ticker", {}).get(tk_chart)
         with st.spinner(f"Carico grafico {tk_chart} ({tf_choice_full})..."):
             fig_g = genera_grafico_baleine(
@@ -11395,6 +11526,7 @@ with tab_portafoglio:
                             f"🛑 Stop: `{_sym_live}{_pat_live.get('stop_price'):.2f}` | R/R `1:{_pat_live.get('rr'):.2f}`"
                         )
                     fig_side = applica_controlli_grafico(fig_side, 2)
+                    _render_barra_performance_ticker(None, ticker_fallback=sel_t)
                     st.plotly_chart(fig_side, use_container_width=True, config={"scrollZoom": True, "displaylogo": False, "responsive": True, "displayModeBar": False}, key=f"port_side_live_chart_{sel_t}_{tf_port_cfg['tf']}")
             with col_port_left:
                 _hdr_c1, _hdr_c2, _hdr_c3 = st.columns((1.25, 0.95, 1.15))
@@ -11415,6 +11547,23 @@ with tab_portafoglio:
                             st.rerun()
                         else:
                             st.error(_msg_r)
+                # Mappa veloce degli Stop Loss confermati su Trade Republic (da regia_tracker*.json / shadow_regia.json)
+                _sl_tr_card_map = {}
+                try:
+                    _sh_fname_c = getattr(regia_tracker, "SHADOW_FILE", "shadow_regia.json") if "regia_tracker" in globals() else "shadow_regia.json"
+                    _sh_rows_c = carica_json(_sh_fname_c, default=[])
+                    if isinstance(_sh_rows_c, list):
+                        for _sr in _sh_rows_c:
+                            if not isinstance(_sr, dict):
+                                continue
+                            if str(_sr.get("Stato") or "").strip() != "Attivo":
+                                continue
+                            _tk_sr = str(_sr.get("Ticker") or "").strip().upper()
+                            _sl_conf = float(_sr.get("SL_Confermato_TR") or 0.0)
+                            if _tk_sr and _sl_conf > 0:
+                                _sl_tr_card_map[_tk_sr] = max(_sl_conf, _sl_tr_card_map.get(_tk_sr, 0.0))
+                except Exception:
+                    _sl_tr_card_map = {}
                 for idx_pos, pos in enumerate(portafoglio):
                     if idx_pos % 2 == 0:
                         grid_cols = st.columns(2)
@@ -11487,7 +11636,14 @@ with tab_portafoglio:
                             f"<br><span style='color:#38BDF8;font-weight:700;'>🔀 PAC + Spot: {_q_pac_c:.2f} PAC + {_q_spot_c:.2f} Spot</span>"
                             if (_q_pac_c > 1e-6 and _q_spot_c > 1e-6) else ""
                         )
-                        st.markdown(f"""<div style="background-color:#131722;border:1px solid #2A2E39;border-radius:8px;padding:0.85rem 1rem;margin-bottom:0.45rem;border-left:4px solid {border_color};"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.2rem;"><div><span style="font-size:1.35rem;color:#FFFFFF;font-weight:700;">{ticker}</span>{by_fabio_indicator}</div><span style="background-color:{pill_bg};color:#FFFFFF;font-family:'JetBrains Mono',monospace;font-size:0.82rem;font-weight:700;padding:3px 9px;border-radius:5px;">{pill_txt}</span></div><div style="font-size:0.78rem;color:#787B86;margin-bottom:0.55rem;border-bottom:1px solid #1E222D;padding-bottom:0.4rem;">{stato_pac} ({_badge_tipo_c}) &nbsp;•&nbsp; PMC €{prezzo_medio:.2f}<br><span style='color:#D1D4DC;font-weight:600;'>In carico: {quantita:.4f} az. &nbsp;•&nbsp; Valore €{(pos.get('Valore_Attuale') or (prezzo_medio * quantita)):.2f}</span>{_ripart_html_c}</div><div style="display:flex;justify-content:space-between;font-size:0.84rem;margin-bottom:0.22rem;"><span style="color:#787B86;">Prezzo Attuale</span><span style="font-family:'JetBrains Mono',monospace;color:#FFFFFF;font-weight:700;font-size:0.96rem;">€ {prezzo_display}</span></div><div style="display:flex;justify-content:space-between;font-size:0.84rem;margin-bottom:0.22rem;"><span style="color:#787B86;">P&L Totale</span><span style="font-family:'JetBrains Mono',monospace;color:{acqu_color};font-weight:600;">{acqu_symbol} {var_acquisto:+.1f}% | {netto_label}</span></div><div style="display:flex;justify-content:space-between;font-size:0.8rem;margin-bottom:0.22rem;"><span style="color:#787B86;">Ultimo Segnale</span><span style="color:#D1D4DC;">{ultimo_segnale}</span></div><div style="display:flex;justify-content:space-between;font-size:0.8rem;margin-bottom:0.4rem;"><span style="color:#787B86;">Trend</span><span style="color:#D1D4DC;">{trend}</span></div><div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid #1E222D;padding-top:0.4rem;font-size:0.78rem;"><span style="color:#787B86;">Target</span><div>{dots_display}</div></div></div>""", unsafe_allow_html=True)
+                        _sl_tr_val_c = _sl_tr_card_map.get(str(ticker).strip().upper(), 0.0)
+                        _sl_tr_row_html = (
+                            f'<div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid #1E222D;padding-top:0.38rem;margin-top:0.35rem;font-size:0.78rem;">'
+                            f'<span style="color:#38BDF8;font-weight:700;">🛡️ Stop TR attivo</span>'
+                            f'<span style="font-family:\'JetBrains Mono\',monospace;color:#4ADE80;font-weight:800;">€ {_sl_tr_val_c:.2f}</span></div>'
+                            if _sl_tr_val_c > 0 else ""
+                        )
+                        st.markdown(f"""<div style="background-color:#131722;border:1px solid #2A2E39;border-radius:8px;padding:0.85rem 1rem;margin-bottom:0.45rem;border-left:4px solid {border_color};"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.2rem;"><div><span style="font-size:1.35rem;color:#FFFFFF;font-weight:700;">{ticker}</span>{by_fabio_indicator}</div><span style="background-color:{pill_bg};color:#FFFFFF;font-family:'JetBrains Mono',monospace;font-size:0.82rem;font-weight:700;padding:3px 9px;border-radius:5px;">{pill_txt}</span></div><div style="font-size:0.78rem;color:#787B86;margin-bottom:0.55rem;border-bottom:1px solid #1E222D;padding-bottom:0.4rem;">{stato_pac} ({_badge_tipo_c}) &nbsp;•&nbsp; PMC €{prezzo_medio:.2f}<br><span style='color:#D1D4DC;font-weight:600;'>In carico: {quantita:.4f} az. &nbsp;•&nbsp; Valore €{(pos.get('Valore_Attuale') or (prezzo_medio * quantita)):.2f}</span>{_ripart_html_c}</div><div style="display:flex;justify-content:space-between;font-size:0.84rem;margin-bottom:0.22rem;"><span style="color:#787B86;">Prezzo Attuale</span><span style="font-family:'JetBrains Mono',monospace;color:#FFFFFF;font-weight:700;font-size:0.96rem;">€ {prezzo_display}</span></div><div style="display:flex;justify-content:space-between;font-size:0.84rem;margin-bottom:0.22rem;"><span style="color:#787B86;">P&L Totale</span><span style="font-family:'JetBrains Mono',monospace;color:{acqu_color};font-weight:600;">{acqu_symbol} {var_acquisto:+.1f}% | {netto_label}</span></div><div style="display:flex;justify-content:space-between;font-size:0.8rem;margin-bottom:0.22rem;"><span style="color:#787B86;">Ultimo Segnale</span><span style="color:#D1D4DC;">{ultimo_segnale}</span></div><div style="display:flex;justify-content:space-between;font-size:0.8rem;margin-bottom:0.4rem;"><span style="color:#787B86;">Trend</span><span style="color:#D1D4DC;">{trend}</span></div><div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid #1E222D;padding-top:0.4rem;font-size:0.78rem;"><span style="color:#787B86;">Target</span><div>{dots_display}</div></div>{_sl_tr_row_html}</div>""", unsafe_allow_html=True)
                         # Controllo 100% manuale dello stato PAC (Attivo / Sospeso — Long) per posizioni con quote PAC
                         if _q_pac_c > 1e-6:
                             _pac_is_sosp = bool(pos.get("PAC_Sospeso", False))
@@ -12426,6 +12582,7 @@ with tab_analisi:
                         f"🛑 Stop: `{_sym_an}{_pat_an.get('stop_price'):.2f}` | R/R `1:{_pat_an.get('rr'):.2f}`"
                     )
                 fig = applica_controlli_grafico(fig, 3)
+                _render_barra_performance_ticker(None, ticker_fallback=_tk_g_up)
                 st.plotly_chart(fig, use_container_width=True, config={"scrollZoom": True, "displaylogo": False, "responsive": True, "displayModeBar": False})
             else:
                 st.error("Impossibile generare il grafico")
@@ -12437,19 +12594,35 @@ with tab_registro:
     st.markdown("### 📅 Bilancio Mensile Flussi di Capitale")
     _bil_mesi = _calcola_bilancio_mensile_flussi()
     if _bil_mesi:
+        # Calcola il Gain Netto mensile (somma PnL_Netto) per ogni mese YYYY-MM da registro_vendite*.json
+        _reg_v_bm = carica_json(REGISTRO_VENDITE_FILE, default=[])
+        _gain_netto_per_ym = {}
+        _n_vend_per_ym = {}
+        if isinstance(_reg_v_bm, list):
+            for _rv_b in _reg_v_bm:
+                if not isinstance(_rv_b, dict):
+                    continue
+                _ym_b = str(_rv_b.get("Data") or "")[:7]
+                if len(_ym_b) == 7:
+                    _gain_netto_per_ym[_ym_b] = round(_gain_netto_per_ym.get(_ym_b, 0.0) + float(_rv_b.get("PnL_Netto") or 0.0), 2)
+                    _n_vend_per_ym[_ym_b] = _n_vend_per_ym.get(_ym_b, 0) + 1
         _opz_mesi = [m["label"] for m in _bil_mesi]
         _mese_sel_lbl = st.selectbox("📆 Seleziona mese di dettaglio:", _opz_mesi, index=0, key="sel_mese_bilancio_flussi")
         _m_sel = next((m for m in _bil_mesi if m["label"] == _mese_sel_lbl), _bil_mesi[0])
-        bm1, bm2, bm3, bm4 = st.columns(4)
-        bm1.metric("💵 Vendite Nette Mese", f"€ {_m_sel['vendite_nette_eur']:,.2f}", ", ".join(_m_sel["titoli_venduti"]) if _m_sel["titoli_venduti"] else "Nessuna")
-        bm2.metric("🏦 Nuova Liquidità Versata", f"€ {_m_sel['nuova_liq_tot_eur']:,.2f}", f"PAC € {_m_sel['nuova_liq_pac_eur']:,.2f} • Spot € {_m_sel['nuova_liq_spot_eur']:,.2f}")
-        bm3.metric("♻️ Reinvestito da Cassa", f"€ {_m_sel['reinvestito_cassa_eur']:,.2f}", f"Tot. investito € {_m_sel['totale_investito_eur']:,.2f}")
-        bm4.metric("📊 Flusso Netto Tasca", f"€ {_m_sel['flusso_netto_tasca_eur']:,.2f}", f"Comm. TR € {_m_sel['comm_totali_eur']:,.2f}")
+        _gn_mese_sel = float(_gain_netto_per_ym.get(_m_sel.get("ym", ""), 0.0))
+        _nv_mese_sel = int(_n_vend_per_ym.get(_m_sel.get("ym", ""), 0))
+        bm1, bm2, bm3, bm4, bm5 = st.columns(5)
+        bm1.metric("💵 Incasso Netto Vendite", f"€ {_m_sel['vendite_nette_eur']:,.2f}", ", ".join(_m_sel["titoli_venduti"]) if _m_sel["titoli_venduti"] else "Nessuna")
+        bm2.metric("📈 Gain Netto Mese", f"€ {_gn_mese_sel:+,.2f}", f"{_nv_mese_sel} vendite (post 26% + TR)" if _nv_mese_sel > 0 else "Nessuna vendita")
+        bm3.metric("🏦 Nuova Liquidità Versata", f"€ {_m_sel['nuova_liq_tot_eur']:,.2f}", f"PAC € {_m_sel['nuova_liq_pac_eur']:,.2f} • Spot € {_m_sel['nuova_liq_spot_eur']:,.2f}")
+        bm4.metric("♻️ Reinvestito da Cassa", f"€ {_m_sel['reinvestito_cassa_eur']:,.2f}", f"Tot. investito € {_m_sel['totale_investito_eur']:,.2f}")
+        bm5.metric("📊 Flusso Netto Tasca", f"€ {_m_sel['flusso_netto_tasca_eur']:,.2f}", f"Comm. TR € {_m_sel['comm_totali_eur']:,.2f}")
 
         _righe_bm = []
         for _m in _bil_mesi:
             _righe_bm.append({
                 "Mese": _m["label"],
+                "Gain Netto €": round(float(_gain_netto_per_ym.get(_m.get("ym", ""), 0.0)), 2),
                 "Vendite Nette €": _m["vendite_nette_eur"],
                 "Titoli Venduti": ", ".join(_m["titoli_venduti"]) or "—",
                 "Nuova Liq. Versata €": _m["nuova_liq_tot_eur"],
@@ -12595,6 +12768,48 @@ with tab_registro:
                 st.rerun()
     st.markdown("---")
     if registro:
+        # Classifica immediata Gain Realizzato aggregato per Ticker (somma di tutte le vendite nel filtro)
+        _agg_tk = {}
+        for _rv in registro:
+            if not isinstance(_rv, dict):
+                continue
+            _tk_v = str(_rv.get("Ticker") or "").strip().upper()
+            if not _tk_v:
+                continue
+            _rec_a = _agg_tk.setdefault(_tk_v, {"vendite": 0, "vinte": 0, "lordo": 0.0, "tasse": 0.0, "netto": 0.0, "ultima": ""})
+            _rec_a["vendite"] += 1
+            _net_v = float(_rv.get("PnL_Netto") or 0.0)
+            if _net_v > 0:
+                _rec_a["vinte"] += 1
+            _rec_a["lordo"] += float(_rv.get("PnL_Lordo") or 0.0)
+            _rec_a["tasse"] += float(_rv.get("Tasse") or 0.0)
+            _rec_a["netto"] += _net_v
+            _dt_v = str(_rv.get("Data") or "")[:10]
+            if _dt_v > _rec_a["ultima"]:
+                _rec_a["ultima"] = _dt_v
+        if _agg_tk:
+            st.markdown("#### 🏆 Classifica Gain Realizzato per Titolo")
+            _righe_cls = []
+            for _tk_k, _av in sorted(_agg_tk.items(), key=lambda x: x[1]["netto"], reverse=True):
+                _wr_k = round((_av["vinte"] / _av["vendite"]) * 100.0, 0) if _av["vendite"] > 0 else 0.0
+                _righe_cls.append({
+                    "Ticker": _tk_k,
+                    "Vendite": _av["vendite"],
+                    "Win Rate %": f"{_wr_k:.0f}%",
+                    "Gain Lordo €": round(_av["lordo"], 2),
+                    "Tasse 26% €": round(_av["tasse"], 2),
+                    "Gain Netto €": round(_av["netto"], 2),
+                    "Ultima Vendita": _av["ultima"] or "—",
+                })
+            df_cls_tk = pd.DataFrame(_righe_cls)
+            def _color_pnl_cls(val):
+                try:
+                    v = float(val)
+                    return 'color: #089981; font-weight: bold' if v > 0 else ('color: #F23645; font-weight: bold' if v < 0 else '')
+                except Exception:
+                    return ''
+            st.dataframe(df_cls_tk.style.map(_color_pnl_cls, subset=['Gain Lordo €', 'Gain Netto €']), use_container_width=True, hide_index=True)
+
         df_registro = pd.DataFrame(registro)
         if 'Motivo_Segnale' not in df_registro.columns:
             df_registro['Motivo_Segnale'] = 'Manuale / Storico'

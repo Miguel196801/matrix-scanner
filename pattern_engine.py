@@ -1493,6 +1493,15 @@ def analizza_pattern_titolo(
     return risultati
 
 
+def _now_italia_pe():
+    """Restituisce data/ora italiana (Europe/Rome) per timestamp coerenti anche su Streamlit Cloud UTC."""
+    try:
+        from zoneinfo import ZoneInfo
+        return datetime.now(ZoneInfo("Europe/Rome"))
+    except Exception:
+        return datetime.now()
+
+
 def crea_contenitore_pattern_alerts(spy_regime="verde"):
     """Crea la struttura dati vuota da popolare durante AVVIA SCANSIONE e salvare in st.session_state."""
     soglia = SOGLIA_SCORE_RIBASSISTA if str(spy_regime).lower() == "rosso" else SOGLIA_SCORE_NORMALE
@@ -1507,7 +1516,7 @@ def crea_contenitore_pattern_alerts(spy_regime="verde"):
         "per_ticker": {},
         "soglia_score": soglia,
         "spy_regime": str(spy_regime).lower(),
-        "timestamp": datetime.now().strftime("%d/%m/%Y %H:%M"),
+        "timestamp": _now_italia_pe().strftime("%d/%m/%Y %H:%M"),
     }
 
 
