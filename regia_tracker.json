@@ -94,12 +94,12 @@
         "Segnale": "💼 PORTAFOGLIO REALE",
         "Taglia_EUR": 193.79,
         "Entry": 193.79,
-        "Stop_Loss": 193.79,
+        "Stop_Loss": 215.0,
         "T1": 246.96,
         "Target": 269.37,
         "Max_Price": 257.34,
         "Step_Trailing": 1,
-        "Avviso_SL": "🛡️ CRWD: Metti al sicuro il capitale — imposta lo Stop Loss su Trade Republic a € 193.79 (pareggio).",
+        "Avviso_SL": "",
         "Data_Ingresso": "2026-11-15",
         "Fonti": "Portafoglio Reale",
         "Stato": "Attivo",
@@ -110,7 +110,12 @@
         "Origine": "Portafoglio Reale",
         "Protezione_Anti_Panico": "Termometro Macro (SCONTO)",
         "Data_Check_SL": "2026-12-04",
-        "Avviso_SL_Tipo": "PAREGGIO"
+        "Avviso_SL_Tipo": "",
+        "SL_Confermato_TR": 215.0,
+        "SL_Personalizzato_TR": 215.0,
+        "SL_Notificato_Telegram": 215.0,
+        "Qty_Stop_TR": 1.0,
+        "Data_Conferma_SL": "2026-12-03"
     },
     {
         "Ticker": "SMCI",
