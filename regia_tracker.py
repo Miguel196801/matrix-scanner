@@ -1537,11 +1537,12 @@ def ottieni_avvisi_protezione_pendenti(portafoglio=None):
     return avvisi
 
 
-def conferma_avviso_sl(ticker, nuovo_sl=None):
+def conferma_avviso_sl(ticker, nuovo_sl=None, qty_stop=None):
     """
     Archivia l'avviso Protezione Profitto sia nella Home Page sia nel Tracker salvando
-    SL_Confermato_TR su regia_tracker*.json (con sincronizzazione GitHub automatica) e
-    sincronizzando la conferma anche sull'eventuale record gemello con lo stesso Bivio_ID.
+    SL_Confermato_TR (e l'eventuale quantità parziale Qty_Stop_TR) su regia_tracker*.json
+    (con sincronizzazione GitHub automatica) e sincronizzando la conferma anche sull'eventuale
+    record gemello con lo stesso Bivio_ID.
     """
     tk = str(ticker or '').strip().upper()
     if not tk:
@@ -1553,6 +1554,7 @@ def conferma_avviso_sl(ticker, nuovo_sl=None):
     mod = False
     bivi_confermati = set()
     sl_conf_ref = round(float(nuovo_sl), 2) if (nuovo_sl is not None and float(nuovo_sl or 0) > 0) else 0.0
+    qty_conf_ref = round(float(qty_stop), 6) if (qty_stop is not None and float(qty_stop or 0) > 0) else None
 
     # 1) Conferma sui record attivi del ticker (priorità Portafoglio Reale) e raccoglie gli eventuali Bivio_ID
     for rec in sh_list:
@@ -1580,6 +1582,8 @@ def conferma_avviso_sl(ticker, nuovo_sl=None):
                     rec['SL_Personalizzato_TR'] = sl_conf_ref
                 if _is_operazione_portafoglio_reale(rec) and sl_val > sl_prec_rec:
                     rec['Stop_Loss'] = sl_val
+            if qty_conf_ref is not None:
+                rec['Qty_Stop_TR'] = qty_conf_ref
             rec['Data_Conferma_SL'] = oggi
             bid_c = str(rec.get('Bivio_ID') or '').strip()
             if bid_c:
@@ -1601,6 +1605,9 @@ def conferma_avviso_sl(ticker, nuovo_sl=None):
                 if float(rec.get('SL_Confermato_TR') or 0.0) < sl_conf_ref:
                     rec['SL_Confermato_TR'] = sl_conf_ref
                     mod = True
+            if qty_conf_ref is not None:
+                rec['Qty_Stop_TR'] = qty_conf_ref
+                mod = True
             if rec.get('Data_Conferma_SL') != oggi:
                 rec['Data_Conferma_SL'] = oggi
                 mod = True
@@ -1608,6 +1615,88 @@ def conferma_avviso_sl(ticker, nuovo_sl=None):
     if mod:
         _save_j(SHADOW_FILE, sh_list)
     return mod
+
+
+def imposta_stop_manuale_tr(ticker, prezzo_sl=0.0, qty_stop=None, pmc_eur=0.0, rimuovi=False):
+    """
+    Salva o rimuove manualmente lo Stop Loss attivo su Trade Republic (prezzo € e quantità
+    anche parziale, es. 1.00 azione su 1.29) nel tracker dell'utente corrente (regia_tracker*.json),
+    sincronizzando automaticamente su GitHub tramite _save_j.
+    """
+    tk = str(ticker or '').strip().upper()
+    if not tk:
+        return False
+    sh_list = _load_j(SHADOW_FILE, [])
+    if not isinstance(sh_list, list):
+        sh_list = []
+    oggi = _oggi_italia_str()
+    sl_val = round(float(prezzo_sl or 0.0), 2)
+    qty_val = round(float(qty_stop), 6) if (qty_stop is not None and float(qty_stop or 0) > 0) else 0.0
+    if (not rimuovi) and sl_val <= 0:
+        return False
+
+    # Cerca un record attivo del Portafoglio Reale per il ticker
+    trovati = [
+        rec for rec in sh_list
+        if isinstance(rec, dict)
+        and str(rec.get('Ticker') or '').strip().upper() == tk
+        and str(rec.get('Stato') or '') == 'Attivo'
+        and _is_operazione_portafoglio_reale(rec)
+    ]
+
+    if rimuovi:
+        mod = False
+        for rec in sh_list:
+            if not isinstance(rec, dict):
+                continue
+            if str(rec.get('Ticker') or '').strip().upper() != tk:
+                continue
+            if str(rec.get('Stato') or '') != 'Attivo':
+                continue
+            if float(rec.get('SL_Confermato_TR') or 0.0) > 0 or float(rec.get('Qty_Stop_TR') or 0.0) > 0:
+                rec['SL_Confermato_TR'] = 0.0
+                rec['SL_Personalizzato_TR'] = 0.0
+                rec['Qty_Stop_TR'] = 0.0
+                rec['Data_Conferma_SL'] = ''
+                mod = True
+        if mod:
+            _save_j(SHADOW_FILE, sh_list)
+        return mod
+
+    if trovati:
+        for rec in trovati:
+            rec['SL_Confermato_TR'] = sl_val
+            rec['SL_Personalizzato_TR'] = sl_val
+            rec['Stop_Loss'] = sl_val
+            rec['SL_Notificato_Telegram'] = max(float(rec.get('SL_Notificato_Telegram') or 0.0), sl_val)
+            rec['Qty_Stop_TR'] = qty_val
+            rec['Avviso_SL'] = ''
+            rec['Avviso_SL_Tipo'] = ''
+            rec['Data_Conferma_SL'] = oggi
+    else:
+        # Crea un record Portafoglio Reale pulito se non ancora inizializzato (es. titolo di Lisi o nuovo acquisto)
+        pmc_v = round(float(pmc_eur or sl_val), 2)
+        sh_list.append({
+            'Ticker': tk,
+            'Data': oggi,
+            'Origine': 'Portafoglio Reale',
+            'Entry': pmc_v,
+            'Stop_Loss': sl_val,
+            'SL_Confermato_TR': sl_val,
+            'SL_Personalizzato_TR': sl_val,
+            'SL_Notificato_Telegram': sl_val,
+            'Qty_Stop_TR': qty_val,
+            'Data_Conferma_SL': oggi,
+            'Avviso_SL': '',
+            'Avviso_SL_Tipo': '',
+            'Step_Trailing': 1 if sl_val >= pmc_v * 0.995 else 0,
+            'Stato': 'Attivo',
+            'Currency': 'EUR',
+            'Taglia_EUR': round(pmc_v * (qty_val if qty_val > 0 else 1.0), 2),
+        })
+
+    _save_j(SHADOW_FILE, sh_list)
+    return True
 
 
 def render_tracker_regia(piano_ok, port_ok, eurusd_rate, taglia_ok):

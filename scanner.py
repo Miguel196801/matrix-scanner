@@ -6099,16 +6099,24 @@ def _aggiorna_solo_prezzi_live_portafoglio(portafoglio, eurusd_rate, salute_map=
             snap_d = dict(snap_d)
             snap_d["calcolato_alle"] = ora_it_live
             st.session_state["home_snapshot_decisionale"] = snap_d
-        # Aggiorna in-place anche lo snapshot in cache da 20 minuti così il rientro su mobile resta istantaneo e fresco
+        # Aggiorna in-place anche lo snapshot in cache da 20 minuti e rinnova il timestamp così
+        # cliccare "⚡ Prezzi Live" non fa mai ripartire a tradimento la scansione completa 5 fasi
         try:
+            import time as _time_live_upd
             cache_st = _get_home_snapshot_cache_store()
             u_low = str(chiave_u or "fabio").strip().lower()
+            now_mono_upd = _time_live_upd.monotonic()
             for ck, cval in list(cache_st.items()):
                 if isinstance(ck, tuple) and len(ck) >= 1 and ck[0] == u_low and isinstance(cval, tuple) and len(cval) >= 2 and isinstance(cval[1], dict):
                     cval[1]["portafoglio"] = port_upd
                     cval[1]["home_salute_portafoglio"] = sal_upd
                     if isinstance(cval[1].get("home_snapshot_decisionale"), dict):
                         cval[1]["home_snapshot_decisionale"]["calcolato_alle"] = ora_it_live
+                    # Rinnova il timestamp della cache in-place mantenendo la stessa struttura della tupla
+                    if len(cval) >= 3:
+                        cache_st[ck] = (now_mono_upd, cval[1], cval[2])
+                    else:
+                        cache_st[ck] = (now_mono_upd, cval[1])
         except Exception:
             pass
         # Check istantaneo Stop Loss / Protezione Profitto & Gain Telegram sui nuovi prezzi live (zero API extra)
@@ -9240,8 +9248,8 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
     '🧪 Palestra Virtuale € 1.000 — Staffetta Grafica Tom Nash (+15%)'
     Totalmente separata dalla Home Reale e condivisa in sola lettura su Fabio, Lisi e Alessia.
     """
-    # Barra superiore compatta con pulsante di rientro immediato alla Home Reale
-    c_top_l, c_top_r = st.columns([3.0, 1.1])
+    # Barra superiore compatta con pulsanti di aggiornamento rapido da GitHub (0,3s) e rientro alla Home Reale
+    c_top_l, c_top_upd, c_top_r = st.columns([2.55, 0.95, 1.00])
     with c_top_l:
         st.markdown(
             "<div style='background:#131722; border:1px solid #334155; border-left:5px solid #38BDF8; "
@@ -9253,6 +9261,31 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
             "Aggiornata ogni sera a chiusura Wall Street — zero impatto sui portafogli reali.</div></div>",
             unsafe_allow_html=True,
         )
+    with c_top_upd:
+        st.markdown("<div style='height:10px;'></div>", unsafe_allow_html=True)
+        if st.button(
+            "🔄 Aggiorna (0,3s)",
+            use_container_width=True,
+            key="btn_palestra_pull_github",
+            help="Scarica in 0,3 secondi l'ultimo stato della Palestra da GitHub senza rilanciare alcuna scansione.",
+        ):
+            _pull_ok = False
+            try:
+                _txt_pal = _sync_github_file(STAFFETTA_TRACKER_FILE, "", mode="pull") if "_sync_github_file" in globals() else None
+                if _txt_pal:
+                    _abs_pal = os.path.join(os.path.dirname(os.path.abspath(__file__)), STAFFETTA_TRACKER_FILE)
+                    with open(_abs_pal, "w", encoding="utf-8") as _fp_w:
+                        _fp_w.write(_txt_pal)
+                    _pull_ok = True
+            except Exception:
+                _pull_ok = False
+            # Svuota anche eventuale radar live di sessione vuoto così mostra subito lo snapshot EOD fresco di GitHub
+            st.session_state.pop(f"_gh_pulled_{STAFFETTA_TRACKER_FILE}", None)
+            if _pull_ok:
+                st.toast("⚡ Palestra aggiornata da GitHub!", icon="🧪")
+            else:
+                st.toast("ℹ️ Stato Palestra ricaricato dal file locale.", icon="🧪")
+            st.rerun()
     with c_top_r:
         st.markdown("<div style='height:10px;'></div>", unsafe_allow_html=True)
         if st.button("← Torna alla Home Reale", type="primary", use_container_width=True, key="btn_palestra_torna_home"):
@@ -9968,7 +10001,7 @@ def render_home_pilota_automatico(impostazioni, semaforo_header):
     # 2b) Termometro Macro SPY Drawdown 52 settimane (Zona Sconto Tom Nash -8%..-18% / Bear Market > -18%)
     render_banner_termometro_tom_nash(semaforo_header)
 
-    # 3) Intestazione pulita della Home Page + pulsanti '🧪 Palestra € 1.000', '👁️ Nascondi importi' e '🔄 Aggiorna Analisi'
+    # 3) Intestazione pulita della Home Page + pulsanti rapidi ('🧪 Palestra', '👁️ Privacy', '⚡ Prezzi Live' e '🔄 Aggiorna Analisi')
     # Usa sempre l'ora italiana reale (ZoneInfo Europe/Rome) salvata nello snapshot o in impostazioni
     _snap_ora_it = (st.session_state.get("home_snapshot_decisionale") or {}).get("calcolato_alle")
     _agg_ora_h = _snap_ora_it or leggi_ultimo_agg_prezzi() or _now_italia().strftime("%d/%m/%Y %H:%M")
@@ -9979,7 +10012,7 @@ def render_home_pilota_automatico(impostazioni, semaforo_header):
         or (isinstance(_trk_pal_h, dict) and _trk_pal_h.get("trade_attivo"))
     )
     lbl_pal_btn = "🟢 🧪 Palestra € 1.000" if _pal_attiva else "🧪 Palestra € 1.000"
-    c_hdr_l, c_hdr_pal, c_hdr_priv, c_hdr_r = st.columns([2.30, 1.05, 0.85, 0.95])
+    c_hdr_l, c_hdr_pal, c_hdr_priv, c_hdr_live, c_hdr_r = st.columns([2.10, 0.95, 0.80, 0.85, 0.95])
     with c_hdr_l:
         st.markdown(
             f"""
@@ -10015,6 +10048,25 @@ def render_home_pilota_automatico(impostazioni, semaforo_header):
                     json.dump({"nascondi": st.session_state.nascondi_saldi}, _fh_w)
             except Exception:
                 pass
+            st.rerun()
+    with c_hdr_live:
+        st.markdown("<div style='height:10px;'></div>", unsafe_allow_html=True)
+        if st.button(
+            "⚡ Prezzi Live",
+            use_container_width=True,
+            key="btn_home_top_prezzi_live",
+            help="Aggiorna in ~1 secondo solo i prezzi del tuo portafoglio e il P&L senza rilanciare la scansione completa.",
+        ):
+            _port_top_l = st.session_state.get("portafoglio") or []
+            _sal_top_l = st.session_state.get("home_salute_portafoglio") or {}
+            with st.spinner("Aggiorno prezzi live..."):
+                _, _, _n_top_live = _aggiorna_solo_prezzi_live_portafoglio(
+                    _port_top_l, eurusd_live, salute_map=_sal_top_l, chiave_u=chiave_u
+                )
+            if _n_top_live > 0:
+                st.toast(f"⚡ Prezzi live aggiornati su {_n_top_live} titoli!", icon="⚡")
+            else:
+                st.toast("⚠️ Impossibile scaricare quotazioni live al momento.", icon="⚠️")
             st.rerun()
     with c_hdr_r:
         st.markdown("<div style='height:10px;'></div>", unsafe_allow_html=True)
@@ -11547,11 +11599,14 @@ with tab_portafoglio:
                             st.rerun()
                         else:
                             st.error(_msg_r)
-                # Mappa veloce degli Stop Loss confermati su Trade Republic (da regia_tracker*.json / shadow_regia.json)
+                # Mappa veloce degli Stop Loss confermati su Trade Republic (prezzo € + eventuale quantità parziale Qty_Stop_TR)
+                # Legge sempre il file dell'utente autenticato tramite regia_tracker._load_j (risolve _regia_tracker_file)
                 _sl_tr_card_map = {}
                 try:
-                    _sh_fname_c = getattr(regia_tracker, "SHADOW_FILE", "shadow_regia.json") if "regia_tracker" in globals() else "shadow_regia.json"
-                    _sh_rows_c = carica_json(_sh_fname_c, default=[])
+                    if "regia_tracker" in globals() and hasattr(regia_tracker, "_load_j"):
+                        _sh_rows_c = regia_tracker._load_j(getattr(regia_tracker, "SHADOW_FILE", "shadow_regia.json"), [])
+                    else:
+                        _sh_rows_c = carica_json(st.session_state.get("_regia_tracker_file") or "regia_tracker.json", default=[])
                     if isinstance(_sh_rows_c, list):
                         for _sr in _sh_rows_c:
                             if not isinstance(_sr, dict):
@@ -11560,8 +11615,14 @@ with tab_portafoglio:
                                 continue
                             _tk_sr = str(_sr.get("Ticker") or "").strip().upper()
                             _sl_conf = float(_sr.get("SL_Confermato_TR") or 0.0)
+                            _qty_sl_c = float(_sr.get("Qty_Stop_TR") or 0.0)
                             if _tk_sr and _sl_conf > 0:
-                                _sl_tr_card_map[_tk_sr] = max(_sl_conf, _sl_tr_card_map.get(_tk_sr, 0.0))
+                                _prev_sl = _sl_tr_card_map.get(_tk_sr)
+                                if (not _prev_sl) or (_sl_conf >= _prev_sl["prezzo"]):
+                                    _sl_tr_card_map[_tk_sr] = {
+                                        "prezzo": _sl_conf,
+                                        "qty": _qty_sl_c if _qty_sl_c > 0 else (_prev_sl["qty"] if _prev_sl else 0.0),
+                                    }
                 except Exception:
                     _sl_tr_card_map = {}
                 for idx_pos, pos in enumerate(portafoglio):
@@ -11636,11 +11697,20 @@ with tab_portafoglio:
                             f"<br><span style='color:#38BDF8;font-weight:700;'>🔀 PAC + Spot: {_q_pac_c:.2f} PAC + {_q_spot_c:.2f} Spot</span>"
                             if (_q_pac_c > 1e-6 and _q_spot_c > 1e-6) else ""
                         )
-                        _sl_tr_val_c = _sl_tr_card_map.get(str(ticker).strip().upper(), 0.0)
+                        _sl_tr_info_c = _sl_tr_card_map.get(str(ticker).strip().upper()) or {}
+                        _sl_tr_val_c = float(_sl_tr_info_c.get("prezzo") or 0.0)
+                        _sl_tr_qty_c = float(_sl_tr_info_c.get("qty") or 0.0)
+                        _sl_tr_qty_txt = ""
+                        if _sl_tr_val_c > 0 and _sl_tr_qty_c > 1e-6:
+                            _lib_az_c = max(0.0, float(quantita or 0.0) - _sl_tr_qty_c)
+                            if _lib_az_c > 0.005:
+                                _sl_tr_qty_txt = f" <span style='color:#94A3B8;font-weight:600;'>su {_sl_tr_qty_c:.2f} az. ({_lib_az_c:.2f} libere)</span>"
+                            else:
+                                _sl_tr_qty_txt = f" <span style='color:#94A3B8;font-weight:600;'>(100% posizione)</span>"
                         _sl_tr_row_html = (
                             f'<div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid #1E222D;padding-top:0.38rem;margin-top:0.35rem;font-size:0.78rem;">'
                             f'<span style="color:#38BDF8;font-weight:700;">🛡️ Stop TR attivo</span>'
-                            f'<span style="font-family:\'JetBrains Mono\',monospace;color:#4ADE80;font-weight:800;">€ {_sl_tr_val_c:.2f}</span></div>'
+                            f'<span style="font-family:\'JetBrains Mono\',monospace;color:#4ADE80;font-weight:800;">€ {_sl_tr_val_c:.2f}{_sl_tr_qty_txt}</span></div>'
                             if _sl_tr_val_c > 0 else ""
                         )
                         st.markdown(f"""<div style="background-color:#131722;border:1px solid #2A2E39;border-radius:8px;padding:0.85rem 1rem;margin-bottom:0.45rem;border-left:4px solid {border_color};"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.2rem;"><div><span style="font-size:1.35rem;color:#FFFFFF;font-weight:700;">{ticker}</span>{by_fabio_indicator}</div><span style="background-color:{pill_bg};color:#FFFFFF;font-family:'JetBrains Mono',monospace;font-size:0.82rem;font-weight:700;padding:3px 9px;border-radius:5px;">{pill_txt}</span></div><div style="font-size:0.78rem;color:#787B86;margin-bottom:0.55rem;border-bottom:1px solid #1E222D;padding-bottom:0.4rem;">{stato_pac} ({_badge_tipo_c}) &nbsp;•&nbsp; PMC €{prezzo_medio:.2f}<br><span style='color:#D1D4DC;font-weight:600;'>In carico: {quantita:.4f} az. &nbsp;•&nbsp; Valore €{(pos.get('Valore_Attuale') or (prezzo_medio * quantita)):.2f}</span>{_ripart_html_c}</div><div style="display:flex;justify-content:space-between;font-size:0.84rem;margin-bottom:0.22rem;"><span style="color:#787B86;">Prezzo Attuale</span><span style="font-family:'JetBrains Mono',monospace;color:#FFFFFF;font-weight:700;font-size:0.96rem;">€ {prezzo_display}</span></div><div style="display:flex;justify-content:space-between;font-size:0.84rem;margin-bottom:0.22rem;"><span style="color:#787B86;">P&L Totale</span><span style="font-family:'JetBrains Mono',monospace;color:{acqu_color};font-weight:600;">{acqu_symbol} {var_acquisto:+.1f}% | {netto_label}</span></div><div style="display:flex;justify-content:space-between;font-size:0.8rem;margin-bottom:0.22rem;"><span style="color:#787B86;">Ultimo Segnale</span><span style="color:#D1D4DC;">{ultimo_segnale}</span></div><div style="display:flex;justify-content:space-between;font-size:0.8rem;margin-bottom:0.4rem;"><span style="color:#787B86;">Trend</span><span style="color:#D1D4DC;">{trend}</span></div><div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid #1E222D;padding-top:0.4rem;font-size:0.78rem;"><span style="color:#787B86;">Target</span><div>{dots_display}</div></div>{_sl_tr_row_html}</div>""", unsafe_allow_html=True)
@@ -11673,6 +11743,57 @@ with tab_portafoglio:
                                 """, unsafe_allow_html=True)
                             else:
                                 st.info("Dati insufficienti per calcolare i target.")
+                            # Mini-pannello manuale Stop Loss su Trade Republic (supporta anche quantità parziali, es. 1,00 su 1,29 az.)
+                            st.markdown("---")
+                            st.markdown("**🛡️ Stop Loss attivo su Trade Republic (anche parziale)**")
+                            _sl_def_in = _sl_tr_val_c if _sl_tr_val_c > 0 else round(float(prezzo_medio or 0.0), 2)
+                            _qty_max_in = max(0.0001, round(float(quantita or 0.0), 6))
+                            if _sl_tr_qty_c > 1e-6:
+                                _qty_def_in = min(_qty_max_in, round(_sl_tr_qty_c, 6))
+                            elif _q_spot_c > 1e-6:
+                                _qty_def_in = min(_qty_max_in, round(float(_q_spot_c), 6))
+                            else:
+                                _qty_def_in = _qty_max_in
+                            _c_sl1, _c_sl2 = st.columns(2)
+                            with _c_sl1:
+                                _in_sl_tr = st.number_input(
+                                    "Prezzo Stop €",
+                                    min_value=0.01,
+                                    value=max(0.01, float(_sl_def_in)),
+                                    step=0.10,
+                                    format="%.2f",
+                                    key=f"in_sl_tr_p_{ticker}_{idx_pos}",
+                                )
+                            with _c_sl2:
+                                _in_qty_tr = st.number_input(
+                                    f"Azioni coperte (max {quantita:.4f})",
+                                    min_value=0.0001,
+                                    max_value=float(_qty_max_in),
+                                    value=float(max(0.0001, min(_qty_max_in, _qty_def_in))),
+                                    step=0.10,
+                                    format="%.4f",
+                                    key=f"in_sl_tr_q_{ticker}_{idx_pos}",
+                                )
+                            _c_slb1, _c_slb2 = st.columns(2)
+                            with _c_slb1:
+                                if st.button("💾 Salva Stop TR", key=f"btn_save_sl_tr_{ticker}_{idx_pos}", use_container_width=True):
+                                    if "regia_tracker" in globals() and hasattr(regia_tracker, "imposta_stop_manuale_tr"):
+                                        if regia_tracker.imposta_stop_manuale_tr(
+                                            ticker,
+                                            prezzo_sl=_in_sl_tr,
+                                            qty_stop=_in_qty_tr,
+                                            pmc_eur=prezzo_medio,
+                                            rimuovi=False,
+                                        ):
+                                            st.toast(f"🛡️ Stop TR salvato su {ticker}: € {_in_sl_tr:.2f} su {_in_qty_tr:.2f} az.!", icon="✅")
+                                            st.rerun()
+                            with _c_slb2:
+                                if _sl_tr_val_c > 0:
+                                    if st.button("🗑️ Rimuovi Stop", key=f"btn_del_sl_tr_{ticker}_{idx_pos}", use_container_width=True):
+                                        if "regia_tracker" in globals() and hasattr(regia_tracker, "imposta_stop_manuale_tr"):
+                                            regia_tracker.imposta_stop_manuale_tr(ticker, rimuovi=True)
+                                            st.toast(f"🗑️ Stop TR rimosso da {ticker}.", icon="🗑️")
+                                            st.rerun()
 
                         with st.expander(f"📋 Dettagli e Operazioni - {ticker}"):
                             st.markdown(f"<div style='background:#0B0E11;border:1px solid #2A2E39;border-radius:6px;padding:8px 10px;font-size:0.82rem;margin-bottom:6px;'><div style='display:flex;justify-content:space-between;'><span>Quantità: <b>{quantita:.4f}</b> ({_badge_tipo_c})</span><span>Prezzo: <b>€ {prezzo_display}</b></span></div><div style='display:flex;justify-content:space-between;margin-top:4px;'><span>P&L: <b style='color:{acqu_color};'>{netto_label}</b></span><span>Var: <b style='color:{acqu_color};'>{var_acquisto:+.1f}%</b></span></div></div>", unsafe_allow_html=True)
@@ -12808,7 +12929,15 @@ with tab_registro:
                     return 'color: #089981; font-weight: bold' if v > 0 else ('color: #F23645; font-weight: bold' if v < 0 else '')
                 except Exception:
                     return ''
-            st.dataframe(df_cls_tk.style.map(_color_pnl_cls, subset=['Gain Lordo €', 'Gain Netto €']), use_container_width=True, hide_index=True)
+            st.dataframe(
+                df_cls_tk.style.map(_color_pnl_cls, subset=['Gain Lordo €', 'Gain Netto €']).format({
+                    'Gain Lordo €': '{:+.2f}',
+                    'Tasse 26% €': '{:.2f}',
+                    'Gain Netto €': '{:+.2f}',
+                }),
+                use_container_width=True,
+                hide_index=True,
+            )
 
         df_registro = pd.DataFrame(registro)
         if 'Motivo_Segnale' not in df_registro.columns:
