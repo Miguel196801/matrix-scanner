@@ -2,12 +2,14 @@
     "fabio": {
         "gain_notificato": {},
         "max_price": {
-            "CRWD": 254.03
+            "CRWD": 254.03,
+            "TTWO": 226.11
         },
         "sl_notificato": {
-            "CRWD": 193.79
+            "CRWD": 193.79,
+            "TTWO": 201.69
         },
-        "ultimo_aggiornamento": "2026-12-03 17:54",
+        "ultimo_aggiornamento": "2026-12-03 21:32",
         "ultimo_report_sabato_tg": "2026-W48"
     }
 }
