@@ -261,5 +261,23 @@
         "Fonti": "Chiusura Automatica Sistema (Chiuso (Trailing))",
         "Stato": "Chiuso (Trailing)",
         "Esito_Reale": "Chiusura Automatica"
+    },
+    {
+        "Ticker": "TTWO",
+        "Data": "2026-12-03",
+        "Origine": "Portafoglio Reale",
+        "Entry": 187.55,
+        "Stop_Loss": 187.6,
+        "SL_Confermato_TR": 187.6,
+        "SL_Personalizzato_TR": 187.6,
+        "SL_Notificato_Telegram": 187.6,
+        "Qty_Stop_TR": 3.0,
+        "Data_Conferma_SL": "2026-12-03",
+        "Avviso_SL": "",
+        "Avviso_SL_Tipo": "",
+        "Step_Trailing": 1,
+        "Stato": "Attivo",
+        "Currency": "EUR",
+        "Taglia_EUR": 562.65
     }
 ]
