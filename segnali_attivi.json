@@ -9,7 +9,7 @@
             "stato": "APERTO",
             "data_segnale": "2026-12-02",
             "prezzo_segnale": 260.64,
-            "prezzo_attuale": 271.32,
+            "prezzo_attuale": 269.96,
             "trigger_y": 260.64,
             "stop_loss": 229.36,
             "target": 367.12,
@@ -19,7 +19,7 @@
             "motivazione": "🏛️ Insider SEC (34 acq / $52,072,868 — ultimo: 25/11/2026) da 1 dirigente (PAGLIUCA STEPHEN G). Target su Fair Value analisti (+40.9%), S-Score: 90/100.",
             "simbolo": "$",
             "data_chiusura": "",
-            "rendimento_pct": 4.1
+            "rendimento_pct": 3.58
         },
         {
             "id": "PLTR_INSIDER_20261202_215318",
@@ -30,17 +30,17 @@
             "stato": "APERTO",
             "data_segnale": "2026-12-02",
             "prezzo_segnale": 183.84,
-            "prezzo_attuale": 182.86,
+            "prezzo_attuale": 181.89,
             "trigger_y": 183.84,
             "stop_loss": 161.78,
             "target": 223.06,
             "orizzonte": "3-9 Mesi (Accumulo Insider)",
             "rischio": "🌶️🌶️ Medio",
-            "fase_attuale": "FASE 2 (Avanzamento)",
+            "fase_attuale": "CORREZIONE in Trend (Pullback Fase 2)",
             "motivazione": "🏛️ Insider SEC (3 acq / $122,253,519 — ultimo: 20/11/2026) da 1 dirigente (THIEL PETER). Target su Fair Value analisti (+21.3%), S-Score: 100/100.",
             "simbolo": "$",
             "data_chiusura": "",
-            "rendimento_pct": -0.53
+            "rendimento_pct": -1.06
         },
         {
             "id": "APLD_INSIDER_20261201_222846",
@@ -51,7 +51,7 @@
             "stato": "APERTO",
             "data_segnale": "2026-12-01",
             "prezzo_segnale": 15.29,
-            "prezzo_attuale": 15.94,
+            "prezzo_attuale": 16.17,
             "trigger_y": 15.29,
             "stop_loss": 13.46,
             "target": 54.31,
@@ -61,7 +61,7 @@
             "motivazione": "🏛️ Insider SEC (2 acq / $1,244,050 — ultimo: 30/11/2026) da 2 dirigenti (MILLER DOUGLAS S, Zhang Jason Gechen). Target su Fair Value analisti (+255.2%), S-Score: 45/100.",
             "simbolo": "$",
             "data_chiusura": "",
-            "rendimento_pct": 4.25
+            "rendimento_pct": 5.76
         },
         {
             "id": "COST_BREAKOUT_20261201_222846",
@@ -71,7 +71,7 @@
             "stato": "APERTO",
             "data_segnale": "2026-12-01",
             "prezzo_segnale": 1092.97,
-            "prezzo_attuale": 1098.32,
+            "prezzo_attuale": 1095.36,
             "trigger_y": 1092.97,
             "stop_loss": 1047.51,
             "target": 1328.23,
@@ -81,7 +81,7 @@
             "motivazione": "⏳ PRE-BREAKOUT (In Preparazione) — Cup & Handle (Confidenza 84%, R/R 1:5.18). Tazza (-21.5%) + manico 9gg (-3.6%)",
             "simbolo": "$",
             "data_chiusura": "",
-            "rendimento_pct": 0.49
+            "rendimento_pct": 0.22
         }
     ],
     "chiusi": []
