@@ -9,7 +9,7 @@
             "stato": "APERTO",
             "data_segnale": "2026-12-02",
             "prezzo_segnale": 260.64,
-            "prezzo_attuale": 270.12,
+            "prezzo_attuale": 270.04,
             "trigger_y": 260.64,
             "stop_loss": 229.36,
             "target": 367.12,
@@ -19,7 +19,7 @@
             "motivazione": "🏛️ Insider SEC (34 acq / $52,072,868 — ultimo: 25/11/2026) da 1 dirigente (PAGLIUCA STEPHEN G). Target su Fair Value analisti (+40.9%), S-Score: 90/100.",
             "simbolo": "$",
             "data_chiusura": "",
-            "rendimento_pct": 3.64
+            "rendimento_pct": 3.61
         },
         {
             "id": "PLTR_INSIDER_20261202_215318",
