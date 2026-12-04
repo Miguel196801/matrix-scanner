@@ -4,7 +4,7 @@
         "Segnale": "💼 PORTAFOGLIO REALE",
         "Taglia_EUR": 665.42,
         "Entry": 187.55,
-        "Stop_Loss": 209.77,
+        "Stop_Loss": 188.79,
         "T1": 209.77,
         "Target": 224.59,
         "Max_Price": 225.56,
@@ -12,23 +12,23 @@
         "Avviso_SL": "",
         "Data_Ingresso": "2026-11-17",
         "Fonti": "Portafoglio Reale",
-        "Stato": "Chiuso (Trailing)",
-        "Esito_Reale": "Da Gestire",
+        "Stato": "Attivo",
+        "Esito_Reale": "Tengo (vs Sistema)",
         "Avviso_SL_Tipo": "",
         "Tipo_Posizione": "Spot",
         "Quantita_Spot": 3.547945,
         "Quantita_PAC": 0.0,
         "Origine": "Portafoglio Reale",
         "Data_Uscita": "2026-12-03",
-        "Data_Check_SL": "2026-12-03",
+        "Data_Check_SL": "2026-12-04",
         "SL_Confermato_TR": 209.77,
         "SL_Notificato_Telegram": 209.77,
         "SL_Personalizzato_TR": 187.6,
         "Data_Conferma_SL": "2026-12-02",
         "Avviso_SL_Motivo_Grafico": "-7,0% dal massimo, calibrato sulla volatilità del titolo / supporto media 20 giorni",
         "Avviso_SL_Dist_Max_Pct": 7.0,
-        "Prezzo_Uscita": 209.77,
-        "Bivio_ID": "TTWO_2026-12-03_SL_AUTO"
+        "Bivio_ID": "TTWO_2026-12-03_SL_AUTO",
+        "Bivio_Taglia_Ref": 665.42
     },
     {
         "Ticker": "ONDS",
@@ -262,7 +262,7 @@
         "Prezzo_Uscita": 209.77,
         "Fonti": "Chiusura Automatica Sistema (Chiuso (Trailing))",
         "Stato": "Chiuso (Trailing)",
-        "Esito_Reale": "Chiusura Automatica"
+        "Esito_Reale": "Ignorata (Tengo)"
     },
     {
         "Ticker": "TTWO",
