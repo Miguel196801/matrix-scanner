@@ -144,7 +144,7 @@
         "Segnale": "💼 PORTAFOGLIO REALE",
         "Taglia_EUR": 534.16,
         "Entry": 133.54,
-        "Stop_Loss": 134.76,
+        "Stop_Loss": 121.28,
         "T1": 173.86,
         "Target": 189.5,
         "Max_Price": 150.4,
@@ -152,8 +152,8 @@
         "Avviso_SL": "",
         "Data_Ingresso": "2026-11-15",
         "Fonti": "Portafoglio Reale",
-        "Stato": "Chiuso (SL)",
-        "Esito_Reale": "Da Gestire",
+        "Stato": "Attivo",
+        "Esito_Reale": "Tengo (vs Sistema)",
         "Data_Uscita": "2026-12-04",
         "Data_Check_SL": "2026-12-04",
         "Tipo_Posizione": "Spot",
@@ -161,8 +161,8 @@
         "Quantita_PAC": 0.0,
         "Avviso_SL_Tipo": "PAREGGIO",
         "Origine": "Portafoglio Reale",
-        "Prezzo_Uscita": 134.76,
-        "Bivio_ID": "NVDA_2026-12-04_SL_AUTO"
+        "Bivio_ID": "NVDA_2026-12-04_SL_AUTO",
+        "Bivio_Taglia_Ref": 534.16
     },
     {
         "Ticker": "APP",
@@ -286,6 +286,6 @@
         "Prezzo_Uscita": 134.76,
         "Fonti": "Chiusura Automatica Sistema (Chiuso (SL))",
         "Stato": "Chiuso (SL)",
-        "Esito_Reale": "Chiusura Automatica"
+        "Esito_Reale": "Ignorata (Tengo)"
     }
 ]
