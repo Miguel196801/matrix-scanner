@@ -149,7 +149,7 @@
         "Target": 189.5,
         "Max_Price": 150.4,
         "Step_Trailing": 0,
-        "Avviso_SL": "🛡️ NVDA: Metti al sicuro il capitale — imposta lo Stop Loss su Trade Republic a € 134.76 (pareggio).",
+        "Avviso_SL": "",
         "Data_Ingresso": "2026-11-15",
         "Fonti": "Portafoglio Reale",
         "Stato": "Attivo",
@@ -267,13 +267,13 @@
         "Data": "2026-12-03",
         "Origine": "Portafoglio Reale",
         "Entry": 187.55,
-        "Stop_Loss": 195.05,
+        "Stop_Loss": 196.44,
         "SL_Confermato_TR": 187.6,
         "SL_Personalizzato_TR": 187.6,
         "SL_Notificato_Telegram": 187.6,
         "Qty_Stop_TR": 3.0,
         "Data_Conferma_SL": "2026-12-03",
-        "Avviso_SL": "🏆 TTWO: Proteggi il profitto accumulato — sposta lo Stop Loss su Trade Republic a € 195.05 (-19,3% dal massimo, calibrato sulla volatilità del titolo / supporto media 20 giorni).",
+        "Avviso_SL": "🏆 TTWO: Proteggi il profitto accumulato — sposta lo Stop Loss su Trade Republic a € 196.44 (-16,8% dal massimo, calibrato sulla volatilità del titolo).",
         "Avviso_SL_Tipo": "TRAILING",
         "Step_Trailing": 2,
         "Stato": "Attivo",
@@ -284,7 +284,7 @@
         "Tipo_Posizione": "Spot",
         "Quantita_Spot": 3.547945,
         "Quantita_PAC": 0.0,
-        "Avviso_SL_Motivo_Grafico": "-19,3% dal massimo, calibrato sulla volatilità del titolo / supporto media 20 giorni",
-        "Avviso_SL_Dist_Max_Pct": 19.3
+        "Avviso_SL_Motivo_Grafico": "-16,8% dal massimo, calibrato sulla volatilità del titolo",
+        "Avviso_SL_Dist_Max_Pct": 16.8
     }
 ]
