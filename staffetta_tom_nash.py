@@ -842,11 +842,16 @@ def valuta_staffetta_tom_nash(
                     + (6.0 if ud_vol_ratio >= MIN_UP_DOWN_VOL_RATIO else 0.0)
                 )
                 conv_r = float(eurusd_rate) if (currency == "USD" and float(eurusd_rate or 0) > 0) else 1.0
+                # Variazione percentuale della seduta odierna rispetto alla chiusura precedente
+                p_prev_r = float(d["Close"].iloc[-2]) if len(d) >= 2 else p_now
+                var_oggi_r = round(((p_now / p_prev_r) - 1.0) * 100.0, 2) if p_prev_r > 0 else 0.0
                 rampa.append({
                     "ticker": tk,
                     "rampa_score": round(score_r, 1),
                     "prezzo_nat": round(p_now, 2),
                     "prezzo_eur": round(p_now / conv_r, 2),
+                    "var_oggi_pct": var_oggi_r,
+                    "rsi": round(float(rsi_now), 1),
                     "currency": currency,
                     "s_score": s_sc,
                     "elite_tn": elite_tn,

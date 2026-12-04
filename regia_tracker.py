@@ -1411,7 +1411,8 @@ def sincronizza_avvisi_protezione_spot(portafoglio, eurusd_rate=1.12, ohlc_map=N
                 rec['Avviso_SL_Tipo'] = 'TRAILING'
                 rec['Avviso_SL'] = f"🏆 {tk}: Proteggi il profitto accumulato — sposta lo Stop Loss su Trade Republic a € {sl_r:.2f} ({mot_graf})."
                 upd = True
-        elif t1_r > 0 and mx_r >= t1_r and p_live > pmc * 1.005:
+        elif t1_r > 0 and mx_r >= t1_r and p_live >= pmc * 1.05:
+            # Cuscinetto minimo >= +5% sopra il PMC prima di proporre lo Step 1 Pareggio (evita falsi stop sul rumore intraday)
             if sl_r < pmc:
                 rec['Stop_Loss'] = pmc
                 sl_r = pmc

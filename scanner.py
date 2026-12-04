@@ -4023,6 +4023,16 @@ def calcola_s_score(info, ticker=None):
     if rg > 0.10: score += 10
     elif rg > 0: score += 5
 
+    # Regole Tom Nash (anti-falsi 100/100 e anti-bolla a 0 ms extra):
+    # 1) Margine operativo molto sottile (< 8%, es. AMSC al 4.4% con P/E drogato da crediti fiscali): tetto massimo 80
+    if om is not None and 0.0 <= om < 0.08:
+        score = min(score, 80)
+
+    # 2) Veto Anti-Bolla Tom Nash: P/S > 35x su azienda ancora in perdita operativa -> fuori dalla Fortezza (tetto 55)
+    ps_ratio = _num_s(info.get('priceToSalesTrailing12Months'), None)
+    if ps_ratio is not None and ps_ratio > 35.0 and (om is not None and om < 0.0):
+        score = min(score, 55)
+
     # Tetto massimo 60 se coesistono perdita operativa severa (< -20%) e doppio cash-burn (OCF < 0 e FCF < 0)
     if (om is not None and om < -0.20) and (ocf is not None and ocf < 0) and (fcf is not None and fcf < 0):
         score = min(score, 60)
@@ -4684,7 +4694,8 @@ def get_sec_ticker_cik_map():
         pass
     return mappa
 
-@st.cache_data(ttl=1800, show_spinner=False)
+# Cache 6 ore (21600s) sui Form 4 SEC EDGAR: riduce drasticamente i tempi di scansione senza perdere nessun deposito giornaliero
+@st.cache_data(ttl=21600, show_spinner=False)
 def get_sec_insider_buys_90gg(ticker, max_docs=14):
     """
     Interroga direttamente la SEC EDGAR API (Form 4 XML) per rilevare gli acquisti reali
@@ -5935,8 +5946,60 @@ def genera_grafico_baleine(ticker, period, sma_short, sma_long, prezzo_medio_eur
                 vis_high = max(vis_high, prezzo_medio_chart)
 
         span_y = max(vis_high - vis_low, vis_high * 0.02, 1e-6)
-        y_min = max(0.0, vis_low - span_y * 0.06)
-        y_max = vis_high + span_y * 0.06
+        # Margine verticale leggermente ampliato (11%) per ospitare in modo pulito i 2 fumetti fissi Max / Min
+        y_min = max(0.0, vis_low - span_y * 0.11)
+        y_max = vis_high + span_y * 0.11
+
+        # 2 Fumetti fissi stile TradingView sullo stoppino più alto e più basso della finestra visibile (0 ms extra)
+        try:
+            _idx_hi = sub_df['High'].idxmax()
+            _val_hi = float(sub_df.loc[_idx_hi, 'High'])
+            _idx_lo = sub_df['Low'].idxmin()
+            _val_lo = float(sub_df.loc[_idx_lo, 'Low'])
+            _dt_hi_s = _idx_hi.strftime('%d/%m') if hasattr(_idx_hi, 'strftime') else ''
+            _dt_lo_s = _idx_lo.strftime('%d/%m') if hasattr(_idx_lo, 'strftime') else ''
+            if _val_hi > 0:
+                fig.add_annotation(
+                    x=_idx_hi,
+                    y=_val_hi,
+                    text=f"<b>🔺 Max {simb_g}{_val_hi:.2f}</b>" + (f" <span style='color:#A7F3D0;'>• {_dt_hi_s}</span>" if _dt_hi_s else ""),
+                    showarrow=True,
+                    arrowhead=2,
+                    arrowsize=0.8,
+                    arrowwidth=1.2,
+                    arrowcolor="#10B981",
+                    ax=0,
+                    ay=-24,
+                    bgcolor="rgba(5, 46, 22, 0.90)",
+                    bordercolor="#10B981",
+                    borderwidth=1,
+                    borderpad=3,
+                    font=dict(color="#4ADE80", size=10, family="JetBrains Mono, monospace"),
+                    row=1,
+                    col=1,
+                )
+            if _val_lo > 0 and (_idx_lo != _idx_hi or abs(_val_hi - _val_lo) > 1e-6):
+                fig.add_annotation(
+                    x=_idx_lo,
+                    y=_val_lo,
+                    text=f"<b>🔻 Min {simb_g}{_val_lo:.2f}</b>" + (f" <span style='color:#FECACA;'>• {_dt_lo_s}</span>" if _dt_lo_s else ""),
+                    showarrow=True,
+                    arrowhead=2,
+                    arrowsize=0.8,
+                    arrowwidth=1.2,
+                    arrowcolor="#EF4444",
+                    ax=0,
+                    ay=24,
+                    bgcolor="rgba(69, 10, 10, 0.90)",
+                    bordercolor="#EF4444",
+                    borderwidth=1,
+                    borderpad=3,
+                    font=dict(color="#FCA5A5", size=10, family="JetBrains Mono, monospace"),
+                    row=1,
+                    col=1,
+                )
+        except Exception:
+            pass
 
         fig.update_xaxes(range=[x_start, x_end], row=1, col=1)
         fig.update_xaxes(range=[x_start, x_end], row=2, col=1)
@@ -6535,12 +6598,44 @@ def _valuta_fondamentali_tom_nash(info_dict, s_score=50):
     mcap = _safe_float(info.get("marketCap"))
     trail_pe = _safe_float(info.get("trailingPE"))
     fwd_pe = _safe_float(info.get("forwardPE"))
+    tot_cash = _safe_float(info.get("totalCash"))
+    tot_debt = _safe_float(info.get("totalDebt"))
+    net_inc = _safe_float(info.get("netIncomeToCommon"))
+    ps_ratio = _safe_float(info.get("priceToSalesTrailing12Months"))
 
     rev_g_pct = round(rev_g * 100.0, 1) if rev_g is not None else None
     earn_g_pct = round(earn_g * 100.0, 1) if earn_g is not None else None
     op_m_pct = round(op_m * 100.0, 1) if op_m is not None else None
     s_sc_int = int(s_score or 50)
     crescita_reale = bool((rev_g is not None and rev_g >= 0.05) or (earn_g is not None and earn_g >= 0.05))
+
+    # 5 Regole d'Oro Tom Nash (a 0 ms su info_dict già in cache):
+    # 1) Anti-Fake-P/E: se Trailing P/E è anomalo (< 65% del Forward P/E, tipico di crediti fiscali una tantum stile AMSC)
+    fake_pe_warning = bool(
+        trail_pe is not None and fwd_pe is not None
+        and 0.0 < trail_pe < fwd_pe * 0.65
+    )
+    # 2) Veto Anti-Bolla: P/S > 35x su azienda non profittevole (OpM < 0) -> mai Scudo né Bonus Multipli
+    veto_bolla_ps = bool(ps_ratio is not None and ps_ratio > 35.0 and (op_m is not None and op_m < 0.0))
+    # 3) Cash vs Debt ("Cash is freedom, debt is prison")
+    cash_vs_debt_ok = None
+    cash_debt_ratio = None
+    if tot_cash is not None and tot_debt is not None:
+        if tot_debt <= 1.0:
+            cash_vs_debt_ok = bool(tot_cash > 0.0)
+            cash_debt_ratio = 99.0 if tot_cash > 0.0 else 0.0
+        else:
+            cash_debt_ratio = round(tot_cash / tot_debt, 2)
+            cash_vs_debt_ok = bool(tot_cash >= tot_debt)
+    # 4) Qualità utili (conversione FCF / Net Income reale)
+    fcf_conversion_pct = None
+    if fcf is not None and net_inc is not None and net_inc > 0.0:
+        fcf_conversion_pct = round((fcf / net_inc) * 100.0, 1)
+    # 5) Test di Scalabilità (utili crescono almeno quanto i ricavi oppure margine operativo >= 20%)
+    scalabilita_ok = bool(
+        (op_m is not None and op_m >= 0.20)
+        or (rev_g is not None and earn_g is not None and rev_g >= 0.05 and earn_g >= rev_g * 0.90)
+    )
 
     # Filtro Qualità Operativa Standard + Clausola Leader Tech/SaaS ad Alta Cassa
     qualita_operativa_std = bool(
@@ -6555,14 +6650,15 @@ def _valuta_fondamentali_tom_nash(info_dict, s_score=50):
         and (rev_g is not None and rev_g >= 0.20)
         and (mcap is not None and mcap >= 20_000_000_000.0)
     )
-    qualita_operativa_ok = bool(qualita_operativa_std or leader_saas_fcf)
+    qualita_operativa_ok = bool((qualita_operativa_std or leader_saas_fcf) and (not veto_bolla_ps))
 
-    # Bonus Sconto Multipli (anti-Value Trap: qualità operativa OK + entrambi i P/E positivi e realistici)
+    # Bonus Sconto Multipli (anti-Value Trap + blocco su Fake-P/E e bolle P/S > 35x)
     bonus_multipli = 0
     badge_multipli = ""
     if (
         crescita_reale
         and qualita_operativa_ok
+        and (not fake_pe_warning)
         and fwd_pe is not None and 0.0 < fwd_pe < 65.0
         and trail_pe is not None and 0.0 < trail_pe < 250.0
     ):
@@ -6575,13 +6671,17 @@ def _valuta_fondamentali_tom_nash(info_dict, s_score=50):
 
     # Scudo Fondamentale Tom Nash (qualità operativa verificata oppure Leader Tech/SaaS ad alta generazione FCF)
     multiplo_sano_compressione = bool(
-        fwd_pe is not None and 0.0 < fwd_pe < 65.0
+        (not fake_pe_warning)
+        and fwd_pe is not None and 0.0 < fwd_pe < 65.0
         and (trail_pe is None or trail_pe <= 0.0 or fwd_pe < trail_pe * 0.95)
     )
     crescita_forte_sana = bool((rev_g is not None and rev_g >= 0.15) and s_sc_int >= 65)
     scudo_attivo = bool(
-        (crescita_reale and qualita_operativa_std and (multiplo_sano_compressione or crescita_forte_sana))
-        or leader_saas_fcf
+        (not veto_bolla_ps)
+        and (
+            (crescita_reale and qualita_operativa_std and (multiplo_sano_compressione or crescita_forte_sana))
+            or leader_saas_fcf
+        )
     )
 
     parti_nota = []
@@ -6593,11 +6693,17 @@ def _valuta_fondamentali_tom_nash(info_dict, s_score=50):
         parti_nota.append(f"Margine Op. {op_m_pct:.0f}%")
     elif leader_saas_fcf and fcf is not None:
         parti_nota.append(f"FCF +${fcf / 1e9:.1f}B")
+    if cash_vs_debt_ok is True and cash_debt_ratio is not None and cash_debt_ratio >= 1.5:
+        parti_nota.append("Cassa > Debito")
+    if scalabilita_ok:
+        parti_nota.append("Scalabile")
     if fwd_pe is not None and 0.0 < fwd_pe < 65.0:
-        if trail_pe is not None and 0.0 < trail_pe < 250.0 and fwd_pe < trail_pe * 0.95:
+        if (not fake_pe_warning) and trail_pe is not None and 0.0 < trail_pe < 250.0 and fwd_pe < trail_pe * 0.95:
             parti_nota.append(f"Forward P/E {fwd_pe:.1f}x in calo da {trail_pe:.1f}x")
         else:
             parti_nota.append(f"Forward P/E {fwd_pe:.1f}x")
+    if fake_pe_warning:
+        parti_nota.append("⚠️ P/E storico anomalo")
     nota_scudo = ", ".join(parti_nota) if parti_nota else f"S-Score {s_sc_int}/100"
 
     # Micro-badge automatico di sola UI per i campioni élite Tom Nash (zero impatto sul motore Core)
@@ -6608,6 +6714,12 @@ def _valuta_fondamentali_tom_nash(info_dict, s_score=50):
         "rev_growth_pct": rev_g_pct,
         "earn_growth_pct": earn_g_pct,
         "op_margin_pct": op_m_pct,
+        "fake_pe_warning": fake_pe_warning,
+        "veto_bolla_ps": veto_bolla_ps,
+        "cash_vs_debt_ok": cash_vs_debt_ok,
+        "cash_debt_ratio": cash_debt_ratio,
+        "fcf_conversion_pct": fcf_conversion_pct,
+        "scalabilita_ok": scalabilita_ok,
         "fcf_usd": round(fcf, 2) if fcf is not None else None,
         "qualita_operativa_ok": qualita_operativa_ok,
         "leader_saas_fcf": leader_saas_fcf,
@@ -9223,6 +9335,53 @@ def _applica_snapshot_home_a_session_state(snapshot):
 STAFFETTA_TRACKER_FILE = "staffetta_tracker.json"
 
 
+@st.cache_data(ttl=120, show_spinner=False)
+def _scarica_live_rampa_palestra(tickers_tuple):
+    """
+    Scarica in ~0.4s il prezzo live, la variazione % rispetto alla chiusura di ieri
+    e l'RSI 14 per i soli 3 titoli In Rampa di Lancio della Palestra (cache 2 min).
+    """
+    out = {}
+    tks = [str(t).strip().upper() for t in (tickers_tuple or ()) if str(t).strip()]
+    if not tks:
+        return out
+    try:
+        raw = yf.download(
+            tks if len(tks) > 1 else tks[0],
+            period="2mo",
+            interval="1d",
+            group_by="ticker" if len(tks) > 1 else "column",
+            threads=True,
+            progress=False,
+            auto_adjust=False,
+        )
+        if raw is None or raw.empty:
+            return out
+        for tk in tks:
+            try:
+                sub = raw if len(tks) == 1 else (raw[tk] if isinstance(raw.columns, pd.MultiIndex) and tk in raw.columns.get_level_values(0) else None)
+                if sub is None or sub.empty:
+                    continue
+                cl = sub["Close"].dropna()
+                if len(cl) < 2:
+                    continue
+                p_now = float(cl.iloc[-1])
+                p_prev = float(cl.iloc[-2])
+                var_pct = round(((p_now / p_prev) - 1.0) * 100.0, 2) if p_prev > 0 else 0.0
+                delta = cl.diff()
+                gain = delta.clip(lower=0.0).rolling(14).mean()
+                loss = (-delta.clip(upper=0.0)).rolling(14).mean()
+                rs = gain / loss.replace(0.0, float("nan"))
+                rsi_s = 100.0 - (100.0 / (1.0 + rs))
+                rsi_val = round(float(rsi_s.iloc[-1]), 1) if (not rsi_s.empty and pd.notna(rsi_s.iloc[-1])) else None
+                out[tk] = {"prezzo_nat": round(p_now, 2), "var_oggi_pct": var_pct, "rsi": rsi_val}
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return out
+
+
 def _carica_staffetta_tracker_ro():
     """
     Carica in sola lettura staffetta_tracker.json (file condiviso della Palestra Virtuale € 1.000,
@@ -9505,17 +9664,50 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
 
         if rampa:
             st.markdown("**⏳ In Rampa di Lancio (max 3 — a 2–3 giorni dal trigger):**")
+            # Mini-refresh live (cache 2 min) sui soli 3 titoli della Rampa per prezzo attuale, % vs ieri e RSI live
+            _tks_rampa = tuple(str(r.get("ticker", "")).strip().upper() for r in rampa if r.get("ticker"))
+            _live_rampa_map = _scarica_live_rampa_palestra(_tks_rampa) if _tks_rampa else {}
             righe_r = []
             for r in rampa:
+                _tk_r = str(r.get("ticker", "")).strip().upper()
+                _lv_r = _live_rampa_map.get(_tk_r) or {}
                 simb_r = "$" if str(r.get("currency", "USD")).upper() == "USD" else "€"
                 el_r = " 💎 ELITE TN" if r.get("elite_tn") else ""
+                p_r_live = float(_lv_r.get("prezzo_nat") if _lv_r.get("prezzo_nat") is not None else r.get("prezzo_nat", 0.0))
+                var_r = _lv_r.get("var_oggi_pct") if _lv_r.get("var_oggi_pct") is not None else r.get("var_oggi_pct")
+                rsi_r = _lv_r.get("rsi") if _lv_r.get("rsi") is not None else r.get("rsi")
+                if var_r is not None:
+                    _vf_r = float(var_r)
+                    _col_vr = "#4ADE80" if _vf_r > 0 else ("#F87171" if _vf_r < 0 else "#94A3B8")
+                    _sym_vr = "▲" if _vf_r > 0 else ("▼" if _vf_r < 0 else "●")
+                    _var_html_r = f" <span style='color:{_col_vr}; font-weight:700;'>{_sym_vr} {_vf_r:+.2f}%</span>"
+                else:
+                    _var_html_r = ""
+                if rsi_r is not None:
+                    _rf_r = float(rsi_r)
+                    _col_rr = "#F59E0B" if _rf_r >= 68.0 else ("#4ADE80" if 40.0 <= _rf_r < 68.0 else "#CBD5E1")
+                    _rsi_html_r = f" • RSI: <b style='color:{_col_rr};'>{_rf_r:.0f}</b>"
+                else:
+                    _rsi_html_r = ""
+                # Ricalcola al volo la distanza live dal trigger_watch se presente, più tag sintetico volumi OK / mancanti
+                _trig_w = float(r.get("trigger_watch") or 0.0)
+                _mot_r = str(r.get("motivo") or "")
+                if _trig_w > 0 and p_r_live > 0 and "breakout 20gg" in _mot_r.lower():
+                    _dist_live_t = ((p_r_live / _trig_w) - 1.0) * 100.0
+                    _mot_r = f"A {_dist_live_t:+.1f}% dal breakout 20gg ({simb_r}{_trig_w:.2f})"
+                _ud_v = float(r.get("up_down_vol") or 0.0)
+                _tag_manca_r = (
+                    " &nbsp;•&nbsp; <span style='color:#4ADE80; font-weight:700;'>✅ Solo prezzo</span>"
+                    if _ud_v >= 1.20
+                    else " &nbsp;•&nbsp; <span style='color:#FBBF24; font-weight:700;'>⚠️ Serve anche U/D Vol ≥ 1.20x</span>"
+                )
                 righe_r.append(
                     f"<div style='background:#0B0E11; border:1px solid #2A2E39; border-radius:7px; "
                     f"padding:0.55rem 0.85rem; margin-bottom:0.40rem; font-size:0.86rem; color:#E2E8F0;'>"
-                    f"<b>{r['ticker']}</b>{el_r} ({simb_r}{r['prezzo_nat']:.2f}) • "
+                    f"<b>{_tk_r}</b>{el_r} (<b>{simb_r}{p_r_live:.2f}</b>{_var_html_r}){_rsi_html_r} • "
                     f"S-Score <b>{r['s_score']}</b> • RS 20gg: <b>{r['rs_20g_pct']:+.1f}%</b> • "
-                    f"U/D Vol: <b>{r['up_down_vol']:.2f}x</b> • SMA200: <b>{r['dist_sma200_pct']:+.1f}%</b><br>"
-                    f"<span style='color:#94A3B8;'>↳ {r['motivo']}</span></div>"
+                    f"U/D Vol: <b>{_ud_v:.2f}x</b> • SMA200: <b>{r['dist_sma200_pct']:+.1f}%</b><br>"
+                    f"<span style='color:#94A3B8;'>↳ {_mot_r}</span>{_tag_manca_r}</div>"
                 )
             st.markdown("".join(righe_r), unsafe_allow_html=True)
 
@@ -9556,7 +9748,7 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
 
     st.caption(
         "🤖 Palestra Virtuale condivisa in sola lettura (Fabio, Lisi, Alessia). "
-        "Aggiornamento automatico End-of-Day su GitHub Actions (21:45–22:15 italiane, Lun–Ven)."
+        "Aggiornamento automatico End-of-Day su GitHub Actions (21:37 italiane via cron-job.org, Lun–Ven)."
     )
 
 def _costruisci_righe_tabella_salute(port_h, salute_map):
@@ -10163,6 +10355,7 @@ def render_home_pilota_automatico(impostazioni, semaforo_header):
     prese_profitto = []
     scudi_tom_nash = []
     monitora_recupero = []
+    insider_recenti_14gg = []
     avvisi_speculativi = []
     tickers_port_nomi = []
     # Raccoglie le proposte di vendita / take profit / switch per i pulsanti rapidi "⏭️ Tengo/Ignora"
@@ -10204,6 +10397,26 @@ def render_home_pilota_automatico(impostazioni, semaforo_header):
         att_p = float(pos.get("Prezzo_Attuale_EUR") or 0)
         pnl_p = ((att_p / pmc_p) - 1.0) * 100.0 if (att_p > 0 and pmc_p > 0) else float(info_s.get("pnl_pct", 0) or 0)
         pnl_e = (att_p - pmc_p) * q_p if (att_p > 0 and pmc_p > 0) else float(info_s.get("pnl_eur", 0) or 0)
+
+        # Segnalazione trasversale Insider SEC recenti (ultimi 14 giorni) su QUALSIASI titolo in portafoglio (anche in guadagno)
+        _sec_b_14 = int(info_s.get("sec_buys") or 0)
+        _sec_dt_14 = str(info_s.get("sec_ultimo_acquisto") or "").strip()[:10]
+        if _sec_b_14 > 0 and len(_sec_dt_14) == 10:
+            try:
+                _gg_sec = (_now_italia().date() - datetime.strptime(_sec_dt_14, "%Y-%m-%d").date()).days
+                if 0 <= _gg_sec <= 14:
+                    _sec_val_14 = float(info_s.get("sec_valore_usd") or 0.0)
+                    _val_fmt_14 = (
+                        f"${_sec_val_14 / 1e6:.2f}M" if _sec_val_14 >= 1_000_000
+                        else (f"${_sec_val_14 / 1e3:.0f}k" if _sec_val_14 >= 1_000 else "")
+                    )
+                    _dt_it_14 = f"{_sec_dt_14[8:10]}/{_sec_dt_14[5:7]}/{_sec_dt_14[0:4]}"
+                    _extra_v14 = f" ({_val_fmt_14})" if _val_fmt_14 else ""
+                    insider_recenti_14gg.append(
+                        f"<b>{tk}</b>: {_sec_b_14} acq.{_extra_v14} • ultimo {_dt_it_14} <span style='color:#94A3B8;'>(P&amp;L {pnl_p:+.1f}%)</span>"
+                    )
+            except Exception:
+                pass
 
         # Presa profitto parziale 50% su guadagni molto elevati (>= +35%) solo se rispetta soglia anti-briciole (>= € 100 netti)
         if pnl_p >= 35.0:
@@ -10314,6 +10527,13 @@ def render_home_pilota_automatico(impostazioni, semaforo_header):
         if monitora_recupero:
             for r in monitora_recupero:
                 parti_port.append(f"<div style='color:#F8FAFC; font-size:0.93rem; line-height:1.55; margin-bottom:6px;'>{r}</div>")
+        if insider_recenti_14gg:
+            _ins14_str = " &nbsp;|&nbsp; ".join(insider_recenti_14gg)
+            parti_port.append(
+                f"<div style='color:#E0E7FF; font-size:0.90rem; line-height:1.5; margin-bottom:6px; "
+                f"background:#1E1B4B; border-left:3px solid #818CF8; padding:6px 10px; border-radius:6px;'>"
+                f"🏛️ <b>INSIDER SEC RECENTI (14gg) sul tuo portafoglio:</b> {_ins14_str}</div>"
+            )
         if not vendite_azioni:
             lista_tk_str = ", ".join(tickers_port_nomi)
             parti_port.insert(
