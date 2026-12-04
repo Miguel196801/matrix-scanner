@@ -267,13 +267,13 @@
         "Data": "2026-12-03",
         "Origine": "Portafoglio Reale",
         "Entry": 187.55,
-        "Stop_Loss": 194.88,
+        "Stop_Loss": 195.05,
         "SL_Confermato_TR": 187.6,
         "SL_Personalizzato_TR": 187.6,
         "SL_Notificato_Telegram": 187.6,
         "Qty_Stop_TR": 3.0,
         "Data_Conferma_SL": "2026-12-03",
-        "Avviso_SL": "🏆 TTWO: Proteggi il profitto accumulato — sposta lo Stop Loss su Trade Republic a € 194.88 (-19,5% dal massimo, calibrato sulla volatilità del titolo / supporto media 20 giorni).",
+        "Avviso_SL": "🏆 TTWO: Proteggi il profitto accumulato — sposta lo Stop Loss su Trade Republic a € 195.05 (-17,4% dal massimo, calibrato sulla volatilità del titolo).",
         "Avviso_SL_Tipo": "TRAILING",
         "Step_Trailing": 2,
         "Stato": "Attivo",
@@ -284,7 +284,7 @@
         "Tipo_Posizione": "Spot",
         "Quantita_Spot": 3.547945,
         "Quantita_PAC": 0.0,
-        "Avviso_SL_Motivo_Grafico": "-19,5% dal massimo, calibrato sulla volatilità del titolo / supporto media 20 giorni",
-        "Avviso_SL_Dist_Max_Pct": 19.5
+        "Avviso_SL_Motivo_Grafico": "-17,4% dal massimo, calibrato sulla volatilità del titolo",
+        "Avviso_SL_Dist_Max_Pct": 17.4
     }
 ]
