@@ -1,6 +1,26 @@
 {
     "aperti": [
         {
+            "id": "TOST_BREAKOUT_20261204_211205",
+            "ticker": "TOST",
+            "fonte": "🎯 BREAKOUT MATRIX",
+            "fonte_code": "BREAKOUT",
+            "stato": "APERTO",
+            "data_segnale": "2026-12-04",
+            "prezzo_segnale": 36.01,
+            "prezzo_attuale": 36.01,
+            "trigger_y": 36.01,
+            "stop_loss": 30.35,
+            "target": 47.34,
+            "orizzonte": "2-4 Mesi",
+            "rischio": "🌶️🌶️🌶️ Medio-Alto",
+            "fase_attuale": "FASE 2 (Avanzamento)",
+            "motivazione": "⏳ PRE-BREAKOUT (In Preparazione) — Flat Base (Confidenza 77%, R/R 1:2.00). Base piatta ordinata (escursione 14.4%) sopra supporti chiave",
+            "simbolo": "$",
+            "data_chiusura": "",
+            "rendimento_pct": 0.0
+        },
+        {
             "id": "RMD_BREAKOUT_20261204_150842",
             "ticker": "RMD",
             "fonte": "🎯 BREAKOUT MATRIX",
@@ -8,7 +28,7 @@
             "stato": "APERTO",
             "data_segnale": "2026-12-04",
             "prezzo_segnale": 246.14,
-            "prezzo_attuale": 243.49,
+            "prezzo_attuale": 239.7,
             "trigger_y": 246.14,
             "stop_loss": 226.9,
             "target": 283.66,
@@ -18,7 +38,7 @@
             "motivazione": "⏳ PRE-BREAKOUT (In Preparazione) — Doppio Minimo (W) (Confidenza 88%, R/R 1:1.95). Doppio minimo confermato ($229.36 / $233.85), neckline $246.14 + divergenza RSI",
             "simbolo": "$",
             "data_chiusura": "",
-            "rendimento_pct": -1.08
+            "rendimento_pct": -2.62
         },
         {
             "id": "COHR_INSIDER_20261202_215318",
@@ -29,7 +49,7 @@
             "stato": "APERTO",
             "data_segnale": "2026-12-02",
             "prezzo_segnale": 260.64,
-            "prezzo_attuale": 242.62,
+            "prezzo_attuale": 244.26,
             "trigger_y": 260.64,
             "stop_loss": 229.36,
             "target": 367.12,
@@ -39,7 +59,7 @@
             "motivazione": "🏛️ Insider SEC (34 acq / $52,072,868 — ultimo: 25/11/2026) da 1 dirigente (PAGLIUCA STEPHEN G). Target su Fair Value analisti (+40.9%), S-Score: 90/100.",
             "simbolo": "$",
             "data_chiusura": "",
-            "rendimento_pct": -6.91
+            "rendimento_pct": -6.28
         },
         {
             "id": "PLTR_INSIDER_20261202_215318",
@@ -50,7 +70,7 @@
             "stato": "APERTO",
             "data_segnale": "2026-12-02",
             "prezzo_segnale": 183.84,
-            "prezzo_attuale": 178.19,
+            "prezzo_attuale": 177.92,
             "trigger_y": 183.84,
             "stop_loss": 161.78,
             "target": 223.06,
@@ -60,7 +80,7 @@
             "motivazione": "🏛️ Insider SEC (3 acq / $122,253,519 — ultimo: 20/11/2026) da 1 dirigente (THIEL PETER). Target su Fair Value analisti (+21.3%), S-Score: 100/100.",
             "simbolo": "$",
             "data_chiusura": "",
-            "rendimento_pct": -3.07
+            "rendimento_pct": -3.22
         },
         {
             "id": "APLD_INSIDER_20261201_222846",
@@ -91,7 +111,7 @@
             "stato": "APERTO",
             "data_segnale": "2026-12-01",
             "prezzo_segnale": 1092.97,
-            "prezzo_attuale": 1115.12,
+            "prezzo_attuale": 1105.04,
             "trigger_y": 1092.97,
             "stop_loss": 1047.51,
             "target": 1328.23,
@@ -101,7 +121,7 @@
             "motivazione": "⏳ PRE-BREAKOUT (In Preparazione) — Cup & Handle (Confidenza 84%, R/R 1:5.18). Tazza (-21.5%) + manico 9gg (-3.6%)",
             "simbolo": "$",
             "data_chiusura": "",
-            "rendimento_pct": 2.03
+            "rendimento_pct": 1.1
         }
     ],
     "chiusi": []
