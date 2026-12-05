@@ -10783,7 +10783,7 @@ def render_home_pilota_automatico(impostazioni, semaforo_header):
             _cp_ap_cnt = len(_cp_raw_h["posizioni_aperte"])
     except Exception:
         _cp_ap_cnt = 0
-    lbl_cp_btn = f"🟢 🐎 Cavalli € 1.500 ({_cp_ap_cnt})" if _cp_ap_cnt > 0 else "🐎 Cavalli € 1.500"
+    lbl_cp_btn = f"🟢 🐎 Cavalli $ 3.000 ({_cp_ap_cnt})" if _cp_ap_cnt > 0 else "🐎 Cavalli $ 3.000"
     c_hdr_l, c_hdr_pal, c_hdr_cp, c_hdr_priv, c_hdr_live, c_hdr_r = st.columns([1.85, 0.90, 0.90, 0.78, 0.78, 0.88])
     with c_hdr_l:
         st.markdown(
@@ -10816,7 +10816,7 @@ def render_home_pilota_automatico(impostazioni, semaforo_header):
             lbl_cp_btn,
             use_container_width=True,
             key="btn_home_apri_cavalli",
-            help="Apri la Stalla Virtuale Cavalli Pazzi € 1.500 (regola V5 Super-Spark + Check Semaforo 12 Mesi).",
+            help="Apri la Stalla Virtuale Cavalli Pazzi $ 3.000 (3 × $ 1.000 Fineco USD • V5 Super-Spark + 🧬 DNA).",
         ):
             st.session_state["vista_attiva"] = "cavalli_pazzi"
             st.rerun()
@@ -11766,7 +11766,7 @@ if st.session_state.get("vista_attiva", "home") == "home":
     if st.sidebar.button("🧪 Palestra Virtuale € 1.000", use_container_width=True, key="btn_vai_palestra_sidebar"):
         st.session_state["vista_attiva"] = "palestra_staffetta"
         st.rerun()
-    if st.sidebar.button("🐎 Cavalli Pazzi € 1.500", use_container_width=True, key="btn_vai_cavalli_sidebar"):
+    if st.sidebar.button("🐎 Cavalli Pazzi $ 3.000", use_container_width=True, key="btn_vai_cavalli_sidebar"):
         st.session_state["vista_attiva"] = "cavalli_pazzi"
         st.rerun()
     st.sidebar.markdown("---")
@@ -12021,7 +12021,7 @@ if 'nascondi_saldi' not in st.session_state:
     except Exception:
         st.session_state.nascondi_saldi = False
 
-# Mini-barra rapida Stile Palestra: Home • Palestra € 1.000 • Cavalli € 1.500 • Prezzi Live (1s) • Occhiolino Privacy
+# Mini-barra rapida Stile Palestra: Home • Palestra € 1.000 • Cavalli $ 3.000 • Prezzi Live (1s) • Occhiolino Privacy
 _bar1, _bar2, _bar_cp, _bar3, _bar4 = st.columns([0.95, 1.05, 1.05, 1.00, 0.85])
 with _bar1:
     if st.button("🏠 Home Pilota", use_container_width=True, key="btn_v3_torna_home"):
@@ -12032,7 +12032,7 @@ with _bar2:
         st.session_state["vista_attiva"] = "palestra_staffetta"
         st.rerun()
 with _bar_cp:
-    if st.button("🐎 Cavalli € 1.500", use_container_width=True, key="btn_v3_apri_cavalli"):
+    if st.button("🐎 Cavalli $ 3.000", use_container_width=True, key="btn_v3_apri_cavalli"):
         st.session_state["vista_attiva"] = "cavalli_pazzi"
         st.rerun()
 with _bar3:

@@ -1295,7 +1295,7 @@ def esegui_palestra_staffetta_eod(bot_token, profili_attivi, forza=False, data_r
 
 
 # ==============================================================================
-# 6C. STALLA VIRTUALE "🐎 CAVALLI PAZZI € 1.500" (EOD AUTOMATICO 21:37 IT)
+# 6C. STALLA VIRTUALE "🐎 CAVALLI PAZZI $ 3.000" (EOD AUTOMATICO 21:37 IT)
 # ==============================================================================
 
 def _salva_cavalli_tracker(data_dict):
@@ -1311,36 +1311,37 @@ def _salva_cavalli_tracker(data_dict):
 
 
 def _formatta_msg_cavalli_telegram(ev, val_tot_stalla):
-    """Formatta la notifica Telegram compatta per gli eventi della Stalla Cavalli Pazzi € 1.500."""
+    """Formatta la notifica Telegram compatta per gli eventi della Stalla Cavalli Pazzi $ 3.000."""
     tp = str(ev.get("tipo") or "").upper()
     tk = str(ev.get("ticker") or "").upper()
     tema = str(ev.get("tema") or "")
     if tp == "BUY":
         sh = f" • Short {ev['short_pct']:.1f}%" if ev.get("short_pct") is not None else ""
+        dna_lbl = f"-{ev['dna_s_pct']:.1f}% DNA" if ev.get("dna_s_pct") else "DNA"
         return (
-            f"🐎 <b>CAVALLI PAZZI € 1.500 — NUOVO INGRESSO {tk}</b> ({tema})\n"
-            f"• Entrata: <b>${ev['prezzo']:.2f}</b> (€ {ev['taglia']:.0f}) • Stop iniziale: <b>${ev['stop']:.2f}</b> (-12%)\n"
+            f"🐎 <b>CAVALLI PAZZI $ 3.000 — NUOVO INGRESSO {tk}</b> ({tema})\n"
+            f"• Entrata: <b>${ev['prezzo']:.2f}</b> ($ {ev['taglia']:.0f}) • Stop iniziale: <b>${ev['stop']:.2f}</b> ({dna_lbl})\n"
             f"• Oggi: <b>+{ev['chg_pct']:.1f}%</b> • Vol: <b>{ev['vol_ratio']:.2f}×</b> • RSI: <b>{ev['rsi']:.0f}</b>{sh}\n"
-            f"• Score Cavallo: <b>{ev['score']}/100</b> | Valore Stalla: <b>€ {val_tot_stalla:,.2f}</b>"
+            f"• Score Cavallo: <b>{ev['score']}/100</b> | Valore Stalla: <b>$ {val_tot_stalla:,.2f}</b>"
         )
     if tp == "BE":
         return (
             f"🛡️ <b>CAVALLI PAZZI — PAREGGIO ATTIVATO su {tk}</b>\n"
-            f"• Raggiunto +20% → Stop alzato a <b>${ev['stop']:.2f}</b> (+1%, mai più in perdita)\n"
-            f"• Valore Stalla: <b>€ {val_tot_stalla:,.2f}</b>"
+            f"• {ev.get('motivo', 'Stop alzato a Pareggio (+1%)')} → Stop: <b>${ev['stop']:.2f}</b>\n"
+            f"• Valore Stalla: <b>$ {val_tot_stalla:,.2f}</b>"
         )
     if tp == "TP50":
         return (
-            f"💰 <b>CAVALLI PAZZI — INCASSATA METÀ {tk} (+35%)</b>\n"
-            f"• Venduto 50% a <b>${ev['prezzo']:.2f}</b> → Netto: <b>€ {ev['netto_eur']:+.2f}</b>\n"
-            f"• 2ª metà libera in Trailing Chiusura (&lt; SMA 10 / -20%) | Stalla: <b>€ {val_tot_stalla:,.2f}</b>"
+            f"💰 <b>CAVALLI PAZZI — INCASSATA METÀ {tk} (TP DNA)</b>\n"
+            f"• Venduto 50% a <b>${ev['prezzo']:.2f}</b> → Netto: <b>$ {ev['netto_eur']:+.2f}</b>\n"
+            f"• 2ª metà libera in Trailing Chiusura DNA | Stalla: <b>$ {val_tot_stalla:,.2f}</b>"
         )
     if tp == "SELL":
         ico = "✅" if float(ev.get("netto_eur") or 0) >= 0 else "🛑"
         return (
             f"{ico} <b>CAVALLI PAZZI — USCITA {tk}</b> ({ev.get('motivo', '')})\n"
-            f"• Chiusa a <b>${ev['prezzo']:.2f}</b> • Netto trade: <b>€ {ev['netto_eur']:+.2f}</b>\n"
-            f"• Valore Stalla: <b>€ {val_tot_stalla:,.2f}</b>"
+            f"• Chiusa a <b>${ev['prezzo']:.2f}</b> • Netto trade: <b>$ {ev['netto_eur']:+.2f}</b>\n"
+            f"• Valore Stalla: <b>$ {val_tot_stalla:,.2f}</b>"
         )
     return ""
 
@@ -1365,7 +1366,7 @@ def esegui_stalla_cavalli_eod(bot_token, profili_attivi, forza=False, data_rif_i
         print(
             f"[CAVALLI] cavalli_pazzi_tracker.json aggiornato "
             f"(slot={len(nuovo_s['posizioni_aperte'])}/3, eventi={len(eventi)}, "
-            f"val=€{val_tot:.2f} [{gain_p:+.1f}%])."
+            f"val=${val_tot:.2f} [{gain_p:+.1f}%])."
         )
     else:
         print("[CAVALLI] Nessuna variazione da salvare.")
