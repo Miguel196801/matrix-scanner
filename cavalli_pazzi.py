@@ -255,12 +255,14 @@ def valuta_semaforo_cavallo_12m(ticker, info_fn=None, opt_fn=None):
 
     pos = None
     trades = []
+    eventi_grafico = []  # Lista eventi virtuali (BUY / TP50 / SELL) per il grafico isolato 12m
     pool_mv = 0.0
     colpi_35 = 0
 
     for dt, row in sub.iterrows():
         c, hi, lo = float(row["Close"]), float(row["High"]), float(row["Low"])
         sma10 = float(row["SMA10"]) if pd.notna(row["SMA10"]) else c
+        dt_iso = dt.strftime("%Y-%m-%d")
         if pos is None:
             if _verifica_trigger_riga(row):
                 pos = {
@@ -268,6 +270,12 @@ def valuta_semaforo_cavallo_12m(ticker, info_fn=None, opt_fn=None):
                     "stop_p": c * 0.88, "be_done": False, "half_done": False,
                     "half_netto": 0.0, "qty": TAGLIA_SLOT_EUR / c, "inv": TAGLIA_SLOT_EUR,
                 }
+                eventi_grafico.append({
+                    "data": dt_iso,
+                    "prezzo": round(c, 3),
+                    "tipo": "BUY",
+                    "testo": f"BUY ${c:.2f} ({dt.strftime('%d/%m')}) • Vol {float(row['VOL_RATIO']):.1f}x • +{float(row['CHG_PCT']):.1f}%",
+                })
         else:
             if c > pos["max_close"]:
                 pos["max_close"] = c
@@ -298,6 +306,12 @@ def valuta_semaforo_cavallo_12m(ticker, info_fn=None, opt_fn=None):
                         pos["half_done"] = True
                         pos["be_done"] = True
                         colpi_35 += 1
+                        eventi_grafico.append({
+                            "data": dt_iso,
+                            "prezzo": round(tp_p, 3),
+                            "tipo": "TP50",
+                            "testo": f"TP 50% (+35%) ${tp_p:.2f} • Incassati € {pos['half_netto']:+.2f}",
+                        })
             else:
                 trail_c = max(pos["entry_p"] * 1.01, pos["max_close"] * 0.80)
                 if c < sma10 or c <= trail_c:
@@ -318,10 +332,16 @@ def valuta_semaforo_cavallo_12m(ticker, info_fn=None, opt_fn=None):
                 trades.append({
                     "Entrata": pos["entry_dt"].strftime("%Y-%m-%d"),
                     "Prezzo In $": round(pos["entry_p"], 2),
-                    "Uscita": dt.strftime("%Y-%m-%d"),
+                    "Uscita": dt_iso,
                     "Prezzo Out $": round(exit_p, 2),
                     "Esito": motivo,
                     "Netto €": pnl_tot,
+                })
+                eventi_grafico.append({
+                    "data": dt_iso,
+                    "prezzo": round(exit_p, 3),
+                    "tipo": "BE" if "Pareggio" in motivo else ("SELL_WIN" if pnl_tot > 0 else "SELL_LOSS"),
+                    "testo": f"{motivo} ${exit_p:.2f} • Netto € {pnl_tot:+.2f}",
                 })
                 pos = None
 
@@ -376,6 +396,15 @@ def valuta_semaforo_cavallo_12m(ticker, info_fn=None, opt_fn=None):
             f"tende a fare finte partenze e colpire lo stop. Meglio scartarlo!"
         )
 
+    # Serie leggera per il grafico simulazione 12 mesi isolato (zero chiamate API extra)
+    serie_grafico = {
+        "date": [d.strftime("%Y-%m-%d") for d in sub.index],
+        "close": [round(float(x), 3) for x in sub["Close"]],
+        "sma10": [round(float(x), 3) if pd.notna(x) else None for x in sub["SMA10"]],
+    }
+    capitale_finale_500 = round(TAGLIA_SLOT_EUR + pnl_12m, 2)
+    rendimento_500_pct = round((pnl_12m / TAGLIA_SLOT_EUR) * 100.0, 1) if TAGLIA_SLOT_EUR > 0 else 0.0
+
     return {
         "ok": True,
         "ticker": tk_u,
@@ -386,10 +415,15 @@ def valuta_semaforo_cavallo_12m(ticker, info_fn=None, opt_fn=None):
         "n_win": n_win,
         "win_rate": win_rate,
         "pnl_12m_eur": pnl_12m,
+        "capitale_iniziale_sim": TAGLIA_SLOT_EUR,
+        "capitale_finale_sim": capitale_finale_500,
+        "rendimento_sim_pct": rendimento_500_pct,
         "best_trade_eur": round(best_tr, 2),
         "colpi_35": colpi_35,
         "dollar_vol_20g": round(dv_20, 0),
         "trades": trades,
+        "eventi_grafico": eventi_grafico,
+        "serie_grafico": serie_grafico,
         "short_pct": short_pct,
         "opt_ratio": opt_ratio,
         "opt_stato": opt_stato,
@@ -760,6 +794,88 @@ def calcola_valore_totale_stalla(stato):
 # INTERFACCIA STREAMLIT STILE PALESTRA BLU-NOTTE ("🐎 CAVALLI PAZZI € 1.500")
 # ==============================================================================
 
+def _genera_grafico_simulazione_12m(res_chk):
+    """
+    Crea un grafico Plotly interattivo isolato (solo per la simulazione 12 mesi sulla carta,
+    senza toccare i grafici reali del portafoglio): Prezzo Close + SMA 10 + marker BUY / TP50 / Uscite.
+    """
+    try:
+        import plotly.graph_objects as go
+    except Exception:
+        return None
+    sg = res_chk.get("serie_grafico") or {}
+    dates = sg.get("date") or []
+    closes = sg.get("close") or []
+    sma10 = sg.get("sma10") or []
+    if not dates or not closes:
+        return None
+
+    fig = go.Figure()
+    fig.add_trace(
+        go.Scatter(
+            x=dates,
+            y=closes,
+            mode="lines",
+            name=f"{res_chk['ticker']} Close ($)",
+            line=dict(color="#38BDF8", width=2.2),
+            hovertemplate="<b>%{x}</b><br>Close: $%{y:.2f}<extra></extra>",
+        )
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=dates,
+            y=sma10,
+            mode="lines",
+            name="SMA 10",
+            line=dict(color="#F59E0B", width=1.4, dash="dot"),
+            hovertemplate="SMA 10: $%{y:.2f}<extra></extra>",
+        )
+    )
+
+    evs = res_chk.get("eventi_grafico") or []
+    gruppi = [
+        ("BUY", "🟢 Entrata Virtuale (BUY)", "triangle-up", "#22C55E", "#052E16", 13),
+        ("TP50", "💎 Incasso 50% (+35%)", "diamond", "#FACC15", "#422006", 11),
+        ("BE", "🛡️ Uscita Pareggio (+1%)", "triangle-down", "#38BDF8", "#082F49", 12),
+        ("SELL_WIN", "✅ Uscita Gain (Trailing)", "triangle-down", "#4ADE80", "#052E16", 13),
+        ("SELL_LOSS", "🛑 Stop Loss (-12%)", "triangle-down", "#EF4444", "#450A0A", 13),
+    ]
+    for tp_code, nome_tr, sym, col_fill, col_line, sz in gruppi:
+        sub_e = [e for e in evs if e.get("tipo") == tp_code]
+        if not sub_e:
+            continue
+        fig.add_trace(
+            go.Scatter(
+                x=[e["data"] for e in sub_e],
+                y=[e["prezzo"] for e in sub_e],
+                mode="markers",
+                name=nome_tr,
+                text=[e["testo"] for e in sub_e],
+                marker=dict(symbol=sym, size=sz, color=col_fill, line=dict(color=col_line, width=1.5)),
+                hovertemplate="<b>%{text}</b><br>Data: %{x}<extra></extra>",
+            )
+        )
+
+    cap_f = float(res_chk.get("capitale_finale_sim") or (TAGLIA_SLOT_EUR + float(res_chk.get("pnl_12m_eur") or 0.0)))
+    pnl_f = float(res_chk.get("pnl_12m_eur") or 0.0)
+    pct_f = float(res_chk.get("rendimento_sim_pct") or 0.0)
+    fig.update_layout(
+        title=dict(
+            text=f"🧪 Simulazione Sulla Carta 12 Mesi — {res_chk['ticker']} (€ 500 → € {cap_f:,.2f} | {pnl_f:+.2f}€ / {pct_f:+.1f}%)",
+            font=dict(size=13, color="#F8FAFC"),
+        ),
+        height=390,
+        template="plotly_dark",
+        paper_bgcolor="#131722",
+        plot_bgcolor="#0B0E11",
+        hovermode="x unified",
+        margin=dict(l=14, r=14, t=46, b=14),
+        yaxis_title="Prezzo ($)",
+        legend=dict(orientation="h", yanchor="bottom", y=-0.24, xanchor="center", x=0.5, font=dict(size=11)),
+    )
+    return fig
+
+
 def render_pagina_cavalli_pazzi(
     st,
     carica_fn,
@@ -926,11 +1042,21 @@ def render_pagina_cavalli_pazzi(
                 og = res_chk["oggi"]
                 sh_txt = f"{res_chk['short_pct']:.1f}%" if res_chk.get("short_pct") is not None else "N/D"
                 opt_txt = f"{res_chk['opt_stato']} ({res_chk['opt_ratio']:.2f}×)" if res_chk.get("opt_ratio") else "N/D"
+                cap_in_s = float(res_chk.get("capitale_iniziale_sim") or TAGLIA_SLOT_EUR)
+                pnl_s = float(res_chk.get("pnl_12m_eur") or 0.0)
+                cap_fin_s = float(res_chk.get("capitale_finale_sim") or (cap_in_s + pnl_s))
+                pct_s = float(res_chk.get("rendimento_sim_pct") or ((pnl_s / cap_in_s) * 100.0))
+                col_cap_s = "#4ADE80" if pnl_s > 0 else ("#F87171" if pnl_s < 0 else "#E2E8F0")
+                esito_tasca_lbl = "in tasca" if pnl_s >= 0 else "rimasti"
                 st.markdown(
                     f"<div style='background:{bg_s}; border:1px solid {bd_s}; border-left:5px solid {bd_s}; "
                     f"border-radius:10px; padding:0.85rem 1.0rem; margin:0.5rem 0;'>"
                     f"<div style='font-size:1.05rem; font-weight:800; color:{tx_s};'>{res_chk['ticker']} — {res_chk['badge']}</div>"
-                    f"<div style='font-size:0.86rem; color:#F8FAFC; margin-top:4px;'>{res_chk['motivo']}</div>"
+                    f"<div style='font-family:JetBrains Mono,monospace; font-size:0.98rem; font-weight:800; color:{col_cap_s}; "
+                    f"margin-top:6px; background:rgba(15,23,42,0.55); display:inline-block; padding:4px 10px; border-radius:8px; border:1px solid {bd_s};'>"
+                    f"💶 Simulazione € {cap_in_s:,.2f} (12m): € {cap_in_s:,.2f} → € {cap_fin_s:,.2f} {esito_tasca_lbl} "
+                    f"(Netto € {pnl_s:+,.2f} | {pct_s:+.1f}%)</div>"
+                    f"<div style='font-size:0.86rem; color:#F8FAFC; margin-top:6px;'>{res_chk['motivo']}</div>"
                     f"<div style='font-size:0.82rem; color:#CBD5E1; margin-top:5px;'>"
                     f"Oggi ({og['data']}): <b>${og['close']:.2f}</b> ({og['chg_pct']:+.1f}%) • SMA10: <b>${og['sma10'] or 0:.2f}</b> • "
                     f"Vol 10gg: <b>{og['vol_ratio']:.2f}×</b> • RSI: <b>{og['rsi']:.1f}</b> • "
@@ -947,6 +1073,14 @@ def render_pagina_cavalli_pazzi(
                         use_container_width=True,
                         hide_index=True,
                     )
+                # Grafico interattivo isolato della simulazione sulla carta (zero impatto sui grafici reali!)
+                with st.expander(f"📈 Grafico Simulazione 12 Mesi — {res_chk['ticker']} (Acquisti & Vendite sulla carta)", expanded=False):
+                    fig_sim = _genera_grafico_simulazione_12m(res_chk)
+                    if fig_sim is not None:
+                        st.plotly_chart(fig_sim, use_container_width=True, config={"displayModeBar": False, "scrollZoom": True})
+                        st.caption("🧪 Grafico isolato della sola simulazione 12 mesi (non modifica i tuoi grafici né il portafoglio reale). Passa col mouse sui triangoli per leggere data, motivo e netto €.")
+                    else:
+                        st.info("Grafico simulazione non disponibile per questo titolo.")
                 tk_r = res_chk["ticker"]
                 gia_in_sc = tk_r in stato["scuderia"]
                 ac1, ac2 = st.columns([1.4, 1.6])
