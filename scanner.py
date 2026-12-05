@@ -4830,7 +4830,7 @@ def render_scheda_titolo_pro(r, eurusd_rate=1.12):
             f"padding:2px 9px; font-size:0.74rem; font-weight:600;'>{_lbl_p_h}</span>"
         )
 
-    # Pillola Semaforo Opzioni Balene (Call verde / Put rosso / Neutro) accanto allo Scudo Tom Nash
+    # Pillole di stato (Scudo Tom Nash + Semaforo Opzioni + PAC) raggruppate su 1 riga compatta subito sotto il titolo
     _opt_hdr = _analizza_sonar_opzioni_cached(tk) if "_analizza_sonar_opzioni_cached" in globals() else None
     _badge_opt_hdr, _msg_allarme_put_hdr = _formatta_badge_semaforo_opzioni(
         _opt_hdr,
@@ -4839,9 +4839,16 @@ def render_scheda_titolo_pro(r, eurusd_rate=1.12):
     )
 
     st.markdown(
-        f"<h2 style='margin-bottom:6px; line-height:1.3;'>{nome_az} ({tk}) {whale_b} — {_seg_coerente}{_badge_tn_hdr}{_badge_opt_hdr}{_badge_pac_hdr}</h2>",
+        f"<h2 style='margin-bottom:4px; line-height:1.25;'>{nome_az} ({tk}) {whale_b} — {_seg_coerente}</h2>",
         unsafe_allow_html=True,
     )
+    _pillole_hdr = "".join(p for p in (_badge_tn_hdr, _badge_opt_hdr, _badge_pac_hdr) if p)
+    if _pillole_hdr:
+        st.markdown(
+            f"<div style='display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-bottom:8px;'>"
+            f"{_pillole_hdr.replace('margin-left:8px;', '').replace('margin-left:6px;', '')}</div>",
+            unsafe_allow_html=True,
+        )
     if _msg_allarme_put_hdr:
         st.error(_msg_allarme_put_hdr)
     if _in_attesa_scudo and _motivo_scudo:
@@ -5909,6 +5916,8 @@ def render_vista_grafico_fullscreen():
             unsafe_allow_html=True,
         )
 
+    # Barra performance percentuale multi-periodo (1G / 5G / 1M / 3M / 6M / YTD / 1A) anche a schermo intero
+    _render_barra_performance_ticker(None, ticker_fallback=tk_d)
     tf_cfg = TIMEFRAME_GRAFICO_OPZIONI[tf_sel]
     pat_info = cfg.get("pattern_info")
     fig_d = genera_grafico_baleine(
@@ -10791,23 +10800,22 @@ def render_home_pilota_automatico(impostazioni, semaforo_header):
         unsafe_allow_html=True,
     )
 
-    # 2 Metriche grandi ad alto contrasto (testi bianchi su card scure)
-    m_c1, m_c2 = st.columns(2)
+    # 3 Metriche grandi ad alto contrasto: Valore Totale • Liquidità Cassa dedicata • Guadagno / Perdita Netta
+    m_c1, m_c2, m_c3 = st.columns(3)
     with m_c1:
         st.markdown(
             f"""
             <div style="background:#131722; border:1px solid #334155; border-top:4px solid #38BDF8;
-                        border-radius:12px; padding:1.25rem 1.4rem; margin-bottom:0.65rem;">
-                <div style="font-size:0.92rem; font-weight:700; color:#E2E8F0; letter-spacing:0.02em;">
+                        border-radius:12px; padding:1.15rem 1.3rem; margin-bottom:0.65rem;">
+                <div style="font-size:0.88rem; font-weight:700; color:#E2E8F0; letter-spacing:0.02em;">
                     💼 Valore Totale Portafoglio
                 </div>
-                <div style="font-family:'JetBrains Mono', monospace; font-size:2.05rem; font-weight:800;
+                <div style="font-family:'JetBrains Mono', monospace; font-size:1.85rem; font-weight:800;
                             color:#F8FAFC; margin-top:6px;">
                     {str_val_tot}
                 </div>
-                <div style="font-size:0.86rem; color:#CBD5E1; margin-top:6px;">
-                    Azioni: <b>{str_val_az}</b> &nbsp;|&nbsp;
-                    <span style="color:#38BDF8; font-weight:800;">💵 Liquidità libera: {str_liq_lib}</span>
+                <div style="font-size:0.82rem; color:#CBD5E1; margin-top:6px;">
+                    Azioni investite: <b>{str_val_az}</b>
                 </div>
             </div>
             """,
@@ -10816,17 +10824,36 @@ def render_home_pilota_automatico(impostazioni, semaforo_header):
     with m_c2:
         st.markdown(
             f"""
+            <div style="background:#131722; border:1px solid #334155; border-top:4px solid #22C55E;
+                        border-radius:12px; padding:1.15rem 1.3rem; margin-bottom:0.65rem;">
+                <div style="font-size:0.88rem; font-weight:700; color:#E2E8F0; letter-spacing:0.02em;">
+                    💵 Liquidità Cassa
+                </div>
+                <div style="font-family:'JetBrains Mono', monospace; font-size:1.85rem; font-weight:800;
+                            color:#38BDF8; margin-top:6px;">
+                    {str_liq_lib}
+                </div>
+                <div style="font-size:0.82rem; color:#CBD5E1; margin-top:6px;">
+                    Disponibile su conto Trade Republic
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with m_c3:
+        st.markdown(
+            f"""
             <div style="background:#131722; border:1px solid #334155; border-top:4px solid {col_pnl_h};
-                        border-radius:12px; padding:1.25rem 1.4rem; margin-bottom:0.65rem;">
-                <div style="font-size:0.92rem; font-weight:700; color:#E2E8F0; letter-spacing:0.02em;">
+                        border-radius:12px; padding:1.15rem 1.3rem; margin-bottom:0.65rem;">
+                <div style="font-size:0.88rem; font-weight:700; color:#E2E8F0; letter-spacing:0.02em;">
                     📈 Guadagno / Perdita Netta
                 </div>
-                <div style="font-family:'JetBrains Mono', monospace; font-size:2.05rem; font-weight:800;
+                <div style="font-family:'JetBrains Mono', monospace; font-size:1.85rem; font-weight:800;
                             color:{col_pnl_h}; margin-top:6px;">
-                    {str_pnl_eur} <span style="font-size:1.30rem;">({pnl_pct_h:+.2f}%)</span>
+                    {str_pnl_eur} <span style="font-size:1.15rem;">({pnl_pct_h:+.2f}%)</span>
                 </div>
-                <div style="font-size:0.86rem; color:#CBD5E1; margin-top:6px;">
-                    Posizioni attive: <b>{len(port_h)} titoli</b> monitorati automaticamente
+                <div style="font-size:0.82rem; color:#CBD5E1; margin-top:6px;">
+                    Posizioni attive: <b>{len(port_h)} titoli</b> monitorati
                 </div>
             </div>
             """,
@@ -12209,25 +12236,19 @@ if _sez_att == "portafoglio":
                                 st.rerun()
                         with st.expander("🎯 Target & Stop TR"):
                             if targets:
-                                st.markdown(f"""
-                                <div style="background-color: #131722; padding: 1rem; border-radius: 6px; border: 1px solid #2A2E39;">
-                                    <h4 style="margin-top:0; color: #F59E0B;">🎯 TARGET DI PREZZO (Basati su resistenze grafiche):</h4>
-                                    <p style="margin: 0.2rem 0;">• <strong>Target 1:</strong> € {targets['t1']} (Upside: +{targets['upside1']}% | Progresso: {targets['prog1']}%)</p>
-                                    <p style="margin: 0.2rem 0;">• <strong>Target 2:</strong> € {targets['t2']} (Upside: +{targets['upside2']}% | Progresso: {targets['prog2']}%)</p>
-                                    <p style="margin: 0.2rem 0;">• <strong>Target 3:</strong> € {targets['t3']} (Upside: +{targets['upside3']}% | Progresso: {targets['prog3']}%)</p>
-                                    <hr style="border-color: #2A2E39; margin: 0.5rem 0;">
-                                    <h4 style="margin-top:0; color: #F23645;">🛡️ STOP LOSS DINAMICO: € {targets['sl']} ({targets['sl_down']}% dal prezzo attuale)</h4>
-                                    <ul style="font-size: 0.9rem; color: #D1D4DC; margin-bottom: 0;">
-                                        <li>⚠️ Quando raggiungi Target 1 → sposta stop a € {prezzo_medio:.2f} (break-even / pareggio)</li>
-                                        <li>⚠️ Quando raggiungi Target 2 → attiva Trailing Stop Adattivo (2×ATR14 / SMA 20, mai sotto il PMC)</li>
-                                        <li>⚠️ Quando raggiungi Target 3 → sposta stop a € {targets['t2']}</li>
-                                    </ul>
-                                </div>
-                                """, unsafe_allow_html=True)
+                                st.markdown(
+                                    f"<div style='background:#0F172A; padding:0.65rem 0.8rem; border-radius:8px; border:1px solid #334155; font-size:0.82rem; line-height:1.55;'>"
+                                    f"<div style='color:#F59E0B; font-weight:700; margin-bottom:4px;'>🎯 Target Grafici ({ticker})</div>"
+                                    f"<div>• <b>T1:</b> € {targets['t1']} <span style='color:#94A3B8;'>(+{targets['upside1']}% • {targets['prog1']}%)</span></div>"
+                                    f"<div>• <b>T2:</b> € {targets['t2']} <span style='color:#94A3B8;'>(+{targets['upside2']}% • {targets['prog2']}%)</span></div>"
+                                    f"<div>• <b>T3:</b> € {targets['t3']} <span style='color:#94A3B8;'>(+{targets['upside3']}% • {targets['prog3']}%)</span></div>"
+                                    f"</div>",
+                                    unsafe_allow_html=True,
+                                )
                             else:
                                 st.info("Dati insufficienti per calcolare i target.")
                             # Mini-pannello manuale Stop Loss su Trade Republic (supporta anche quantità parziali, es. 1,00 su 1,29 az.)
-                            st.markdown("---")
+                            st.markdown("<div style='height:8px;'></div>", unsafe_allow_html=True)
                             st.markdown("**🛡️ Stop Loss attivo su Trade Republic (anche parziale)**")
                             _sl_def_in = _sl_tr_val_c if _sl_tr_val_c > 0 else round(float(prezzo_medio or 0.0), 2)
                             _qty_max_in = max(0.0001, round(float(quantita or 0.0), 6))
@@ -12656,18 +12677,19 @@ if _sez_att == "portafoglio":
 # ------------------------------------------------------------------------------
 elif _sez_att == "analisi":
     st.subheader("🔍 Analisi Singola & Grafico")
+    st.markdown("**📊 Indici USA (Solo Grafico & Trend):**")
+    ic1, ic2, ic3, ic4 = st.columns(4)
+    if ic1.button("📈 S&P 500 (SPY)", use_container_width=True, key="btn_idx_spy"):
+        st.session_state["txt_analisi_singola_tk"] = "SPY"
+    if ic2.button("💻 Nasdaq 100 (QQQ)", use_container_width=True, key="btn_idx_qqq"):
+        st.session_state["txt_analisi_singola_tk"] = "QQQ"
+    if ic3.button("🏭 Dow Jones (DIA)", use_container_width=True, key="btn_idx_dia"):
+        st.session_state["txt_analisi_singola_tk"] = "DIA"
+    if ic4.button("🚀 Russell 2000 (IWM)", use_container_width=True, key="btn_idx_iwm"):
+        st.session_state["txt_analisi_singola_tk"] = "IWM"
+
     col_in1, col_in2 = st.columns([2, 1])
     with col_in1:
-        st.markdown("**📊 Indici USA (Solo Grafico & Trend):**")
-        ic1, ic2, ic3, ic4 = st.columns(4)
-        if ic1.button("📈 S&P 500 (SPY)", use_container_width=True, key="btn_idx_spy"):
-            st.session_state["txt_analisi_singola_tk"] = "SPY"
-        if ic2.button("💻 Nasdaq 100 (QQQ)", use_container_width=True, key="btn_idx_qqq"):
-            st.session_state["txt_analisi_singola_tk"] = "QQQ"
-        if ic3.button("🏭 Dow Jones (DIA)", use_container_width=True, key="btn_idx_dia"):
-            st.session_state["txt_analisi_singola_tk"] = "DIA"
-        if ic4.button("🚀 Russell 2000 (IWM)", use_container_width=True, key="btn_idx_iwm"):
-            st.session_state["txt_analisi_singola_tk"] = "IWM"
         if "txt_analisi_singola_tk" not in st.session_state:
             _def_an_tk = st.session_state.get("sb_quick_ticker", "SOFI")
             st.session_state["txt_analisi_singola_tk"] = _def_an_tk if _def_an_tk != "Portafoglio vuoto" else "SOFI"
@@ -12687,8 +12709,7 @@ elif _sez_att == "analisi":
                     st.session_state.pop("_run_check_singola", None)
                     st.rerun()
     with col_in2:
-        st.write("")
-        st.write("")
+        st.markdown("<div style='height:28px;'></div>", unsafe_allow_html=True)
         if st.button("🔎 Analizza", type="primary", use_container_width=True):
             ticker_s = ticker_input.strip().upper()
             try:
@@ -12920,12 +12941,11 @@ elif _sez_att == "analisi":
         )
         st.markdown(
             f"<div style='background:#0F2436; border:1px solid #38BDF8; border-left:4px solid #38BDF8; "
-            f"border-radius:8px; padding:0.65rem 1rem; margin:0.5rem 0; color:#E0F2FE; font-size:0.88rem;'>"
+            f"border-radius:8px; padding:0.65rem 1rem; margin:0.4rem 0 0.35rem 0; color:#E0F2FE; font-size:0.88rem;'>"
             f"{_tn_lbl_an}{_badge_m_an}{_stato_pos_an}</div>",
             unsafe_allow_html=True,
         )
-        st.markdown("---")
-        # Card 🎯 Sonar Opzioni Balene (gratis via Yahoo Finance, cache 15 min)
+        # Card 🎯 Sonar Opzioni Balene subito attaccata al box Tom Nash (gratis via Yahoo Finance, cache 15 min)
         render_card_sonar_opzioni(_tk_an)
         st.markdown("---")
         st.subheader("💰 Simulatore di Acquisto Intelligente")
