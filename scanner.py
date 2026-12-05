@@ -3805,18 +3805,32 @@ def _calcola_kpi_gain_realizzato_portafoglio():
     }
 
 
-@st.cache_data(ttl=900, show_spinner=False)
+@st.cache_resource
+def _get_opzioni_cache_store():
+    """Archivio in RAM per Sonar Opzioni Balene (cache 15 min SOLO sui risultati validi, mai congela None da 429)."""
+    return {}
+
+
 def _analizza_sonar_opzioni_cached(ticker):
     """
-    Sonar Opzioni Balene (gratis via Yahoo Finance, cache 15 min, ~0.3s):
+    Sonar Opzioni Balene (gratis via Yahoo Finance, cache 15 min sui soli risultati validi):
     Analizza le prossime scadenze principali del titolo per misurare:
     - Rapporto Call / Put su Open Interest e Volumi di giornata;
     - Eventuale picco di Denaro Nuovo (Volumi Call > Open Interest su una scadenza);
     - Strike 'Calamita' (muro massimo di Call OI sopra il prezzo attuale).
     """
+    import time
     tk_u = str(ticker or "").strip().upper()
     if not tk_u or any(tk_u.endswith(s) for s in (".MI", ".DE", ".PA", ".AS", ".F", ".MC", ".BR", ".VI", ".HE", ".LS")):
         return None
+    store_opt = _get_opzioni_cache_store()
+    now_opt = time.time()
+    ent_opt = store_opt.get(tk_u)
+    if isinstance(ent_opt, dict) and ent_opt.get("data") and (now_opt - float(ent_opt.get("ts") or 0.0)) < 900.0:
+        return ent_opt["data"]
+    # Brevissimo negative-TTL (15s) per non congelare mai None in caso di 429 Yahoo temporaneo
+    if isinstance(ent_opt, dict) and ent_opt.get("err_ts") and (now_opt - float(ent_opt.get("err_ts") or 0.0)) < 15.0:
+        return ent_opt.get("data")
     try:
         t_obj = yf.Ticker(tk_u)
         exps = list(t_obj.options or [])
@@ -3915,7 +3929,7 @@ def _analizza_sonar_opzioni_cached(ticker):
             badge = "⚪ Flusso Equilibrato"
             colore = "#CBD5E1"
 
-        return {
+        _res_opt = {
             "ticker": tk_u,
             "scadenze": target_exps,
             "call_oi": tot_c_oi,
@@ -3934,8 +3948,12 @@ def _analizza_sonar_opzioni_cached(ticker):
             "uoa_vol_c": uoa_vol_c,
             "uoa_ratio": uoa_ratio,
         }
+        store_opt[tk_u] = {"ts": now_opt, "data": _res_opt}
+        return _res_opt
     except Exception:
-        return None
+        prev_opt = ent_opt.get("data") if isinstance(ent_opt, dict) else None
+        store_opt[tk_u] = {"ts": float(ent_opt.get("ts") or 0.0) if isinstance(ent_opt, dict) else 0.0, "data": prev_opt, "err_ts": now_opt}
+        return prev_opt
 
 
 def _formatta_badge_semaforo_opzioni(opt, prezzo_nat=None, in_portafoglio=False):
@@ -4534,28 +4552,84 @@ def rileva_figura_z(df):
             return True, f"Figura Z confermata ({i} giorni fa)"
     return False, "Nessuna Figura Z"
 
+@st.cache_resource
+def _get_earnings_cache_store():
+    """Archivio in RAM per le date utili (cache 6 ore: elimina ~200 chiamate HTTP ripetitive per scansione)."""
+    return {}
+
+
+def _formatta_esito_earnings(prossima_data):
+    """Formatta la data trimestrale in (giorni_mancanti, messaggio, bloccato)."""
+    if prossima_data is None:
+        return None, "⚪ N/D", False
+    oggi = datetime.now()
+    giorni_mancanti = (prossima_data - oggi).days
+    if giorni_mancanti < 0:
+        return None, "⚪ N/D", False
+    if giorni_mancanti <= 7:
+        return giorni_mancanti, f"🔴 UTILI tra {giorni_mancanti}gg", True
+    if giorni_mancanti <= 14:
+        return giorni_mancanti, f"🟡 Utili tra {giorni_mancanti}gg", False
+    return giorni_mancanti, f"⚪ Utili tra {giorni_mancanti}gg", False
+
+
 def controlla_earnings(ticker_obj):
+    """
+    Controlla la prossima data utili del titolo con doppia protezione turbo anti-429:
+    1) Riusa la cache in RAM per 6 ore (21600s);
+    2) A costo 0 chiamate HTTP, legge prima earningsTimestamp da _get_info_cached(ticker);
+    3) Solo se assente, interroga earnings_dates una sola volta ogni 6 ore.
+    """
+    import time
     try:
+        tk_u = str(getattr(ticker_obj, "ticker", "") or "").strip().upper()
+        store_e = _get_earnings_cache_store()
+        now_e = time.time()
+        if tk_u:
+            ent_e = store_e.get(tk_u)
+            if isinstance(ent_e, dict) and (now_e - float(ent_e.get("ts") or 0.0)) < 21600.0:
+                return ent_e["res"]
+
+            # Percorso istantaneo 0ms: riusa il timestamp trimestrale già presente nei fondamentali .info in cache
+            if "_get_info_cached" in globals():
+                _inf_e = _get_info_cached(tk_u)
+                if isinstance(_inf_e, dict) and _inf_e:
+                    oggi = datetime.now()
+                    for _k_ts in ("earningsTimestampStart", "earningsTimestamp", "earningsTimestampEnd"):
+                        _v_ts = _inf_e.get(_k_ts)
+                        if _v_ts is not None:
+                            try:
+                                _dt_e = datetime.fromtimestamp(float(_v_ts))
+                                if _dt_e > oggi:
+                                    _res_e = _formatta_esito_earnings(_dt_e)
+                                    store_e[tk_u] = {"ts": now_e, "res": _res_e}
+                                    return _res_e
+                            except Exception:
+                                pass
+                    # Se .info è stato caricato ma non contiene una data futura, evita di martellare earnings_dates su 68 titoli
+                    if _inf_e.get("marketCap") or _inf_e.get("shortName"):
+                        _res_nd = (None, "⚪ N/D", False)
+                        store_e[tk_u] = {"ts": now_e, "res": _res_nd}
+                        return _res_nd
+
         earnings_dates = ticker_obj.earnings_dates
         if earnings_dates is None or earnings_dates.empty:
-            return None, "⚪ N/D", False
+            _res_nd = (None, "⚪ N/D", False)
+            if tk_u:
+                store_e[tk_u] = {"ts": now_e, "res": _res_nd}
+            return _res_nd
         oggi = datetime.now()
         prossima_data = None
         for data in earnings_dates.index:
-            data_naive = data.tz_localize(None) if hasattr(data, 'tz_localize') else data
+            data_naive = data.tz_localize(None) if hasattr(data, "tz_localize") else data
             if data_naive > oggi:
                 prossima_data = data_naive
                 break
-        if prossima_data is None:
-            return None, "⚪ N/D", False
-        giorni_mancanti = (prossima_data - oggi).days
-        if giorni_mancanti <= 7:
-            return giorni_mancanti, f"🔴 UTILI tra {giorni_mancanti}gg", True
-        elif giorni_mancanti <= 14:
-            return giorni_mancanti, f"🟡 Utili tra {giorni_mancanti}gg", False
-        else:
-            return giorni_mancanti, f"⚪ Utili tra {giorni_mancanti}gg", False
-    except:
+        _res_ok = _formatta_esito_earnings(prossima_data)
+        if tk_u:
+            store_e[tk_u] = {"ts": now_e, "res": _res_ok}
+        return _res_ok
+    except Exception:
         return None, "⚪ N/D", False
 
 def get_prezzi_corretti(ticker_obj, eurusd_rate):
@@ -6889,11 +6963,11 @@ def _get_info_cache_store():
     """Archivio in RAM per i fondamentali .info (cache 30 min su dati validi + negative-TTL breve 180s anti-rate-limit)."""
     return {}
 
-def _get_info_cached(ticker):
+def _get_info_cached(ticker, force_retry=False):
     """
-    Scarica e mette in cache per 30 min i fondamentali .info del ticker senza mai cachare {} nella cache valida.
-    Se Yahoo fallisce / applica rate-limit, registra un negative-TTL breve (180s) solo per evitare di riprovare
-    3-4 volte lo stesso titolo dentro la medesima scansione (mantenendo comunque eventuale snapshot valido precedente).
+    Scarica e mette in cache per 6 ore i fondamentali .info del ticker senza mai cachare {} nella cache valida.
+    Se Yahoo fallisce / applica rate-limit, registra un negative-TTL breve (30s) per non bloccare la scansione;
+    con force_retry=True (es. clic manuale 'Analizza' su Analisi Singola) riprova subito se mancavano i dati.
     """
     import time
     tk_u = str(ticker or "").strip().upper()
@@ -6902,10 +6976,10 @@ def _get_info_cached(ticker):
     store = _get_info_cache_store()
     now_ts = time.time()
     entry = store.get(tk_u)
-    if isinstance(entry, dict) and entry.get("data") and (now_ts - float(entry.get("ts") or 0.0)) < 1800.0:
+    if isinstance(entry, dict) and entry.get("data") and (now_ts - float(entry.get("ts") or 0.0)) < 21600.0:
         return entry["data"]
-    # Se ha appena fallito negli ultimi 3 minuti (negative-TTL), riusa snapshot precedente o {} senza bloccare la scansione
-    if isinstance(entry, dict) and entry.get("err_ts") and (now_ts - float(entry.get("err_ts") or 0.0)) < 180.0:
+    # Negative-TTL breve (30s) per non congelare mai un titolo per minuti se Yahoo ha avuto un micro-429
+    if (not force_retry) and isinstance(entry, dict) and entry.get("err_ts") and (now_ts - float(entry.get("err_ts") or 0.0)) < 30.0:
         return entry.get("data") or {}
     try:
         inf = yf.Ticker(tk_u).info
@@ -6921,15 +6995,15 @@ def _get_info_cached(ticker):
             return inf
     except Exception:
         pass
-    # Registra breve negative-TTL (180s) preservando eventuale dato valido precedente
+    # Registra breve negative-TTL (30s) preservando eventuale dato valido precedente
     prev_data = entry.get("data") if isinstance(entry, dict) else None
     store[tk_u] = {"ts": float(entry.get("ts") or 0.0) if isinstance(entry, dict) else 0.0, "data": prev_data, "err_ts": now_ts}
     return prev_data or {}
 
 def _precarica_info_parallelo(tickers_list, max_workers=6):
     """
-    Pre-carica in parallelo i fondamentali .info solo per i ticker non ancora in cache fresca,
-    abbattendo drasticamente i tempi della scansione a freddo su 65+ titoli.
+    Pre-carica in parallelo i fondamentali .info solo per i ticker non ancora in cache fresca (TTL 6h),
+    abbattendo drasticamente i tempi della scansione a freddo su 65+ titoli senza stressare Yahoo.
     """
     import time
     from concurrent.futures import ThreadPoolExecutor
@@ -6940,9 +7014,9 @@ def _precarica_info_parallelo(tickers_list, max_workers=6):
     mancanti = []
     for tk in dict.fromkeys([str(t or "").strip().upper() for t in tickers_list if str(t or "").strip()]):
         ent = store.get(tk)
-        if isinstance(ent, dict) and ent.get("data") and (now_ts - float(ent.get("ts") or 0.0)) < 1800.0:
+        if isinstance(ent, dict) and ent.get("data") and (now_ts - float(ent.get("ts") or 0.0)) < 21600.0:
             continue
-        if isinstance(ent, dict) and ent.get("err_ts") and (now_ts - float(ent.get("err_ts") or 0.0)) < 180.0:
+        if isinstance(ent, dict) and ent.get("err_ts") and (now_ts - float(ent.get("err_ts") or 0.0)) < 30.0:
             continue
         mancanti.append(tk)
     if len(mancanti) <= 1:
@@ -9608,8 +9682,8 @@ def _esegui_cascata_home_cached(
         port_loc = [dict(p) for p in st.session_state.get("portafoglio")]
     salute_h = st.session_state.get("home_salute_portafoglio") or salute_h
 
-    # Fase 4/5: Radar IGNITION 80 + Insider SEC leggero + Setup Palantir AI
-    _notify(80, "Fase 4/5 — Analizzo Radar IGNITION 80, Insider SEC e Setup Palantir AI...")
+    # Fase 4/5: Radar IGNITION 80 + Insider SEC leggero (Setup Palantir rimosso nella V7.0 Terza Casa -> molto più veloce!)
+    _notify(80, "Fase 4/5 — Analizzo Radar IGNITION 80 e Insider SEC...")
     radar_rows = []
     try:
         radar_rows, _ = esegui_radar_ignition_80(watchlist_str=wl_home, ohlc_map=hub_ohlc, progress_bar=None)
@@ -9630,17 +9704,6 @@ def _esegui_cascata_home_cached(
     except Exception:
         ins_rows = []
     pal_cands = []
-    try:
-        pal_cands, _, _ = esegui_scansione_ai_palantir(
-            watchlist_str=wl_home,
-            period="1y",
-            eurusd_rate=eurusd_live,
-            ohlc_map=hub_ohlc,
-            scrivi_paper=False,
-            progress_bar=None,
-        )
-    except Exception:
-        pal_cands = []
 
     # Fase 5/5: Calcolo Top 1 Unico, Piano B Qualitativo & DCA Doppio Binario
     _notify(95, "Fase 5/5 — Calcolo Top 1 Unico, Piano B Qualitativo e DCA Doppio Binario...")
@@ -12719,8 +12782,8 @@ elif _sez_att == "analisi":
                     df = ticker_obj.history(period="1y")
                 if df is not None and not df.empty:
                     df = df.dropna(subset=['Open', 'High', 'Low', 'Close']).copy()
-                # Usa la cache condivisa anti-rate-limit della Home (evita N/D e falsi S-Score 50)
-                info = _get_info_cached(ticker_s) if "_get_info_cached" in globals() else (ticker_obj.info if isinstance(ticker_obj.info, dict) else {})
+                # Usa la cache condivisa anti-rate-limit con force_retry=True su clic manuale 'Analizza' (mai bloccato da un vecchio 429)
+                info = _get_info_cached(ticker_s, force_retry=True) if "_get_info_cached" in globals() else (ticker_obj.info if isinstance(ticker_obj.info, dict) else {})
                 # In Analisi Singola consentiamo anche titoli neo-quotati (IPO recenti) con almeno 2 candele
                 if df is None or df.empty or len(df) < 2:
                     st.error("Dati insufficienti (meno di 2 candele disponibili)")
