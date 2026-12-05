@@ -3701,6 +3701,272 @@ def calcola_riepilogo_fiscale(anno=None):
     pool_disponibile = sum(m.get('Importo', 0) for m in minusvalenze if m.get('Scadenza', '') >= oggi)
     return {'gain_totale': round(gain_totale, 2), 'loss_totale': round(loss_totale, 2), 'tasse_totali': round(tasse_totali, 2), 'netto_reale': round(netto_reale, 2), 'pool_minusvalenze': round(pool_disponibile, 2), 'num_operazioni': len(registro)}
 
+def registra_movimento_cassa(importo_eur, tipo_mov="VERSAMENTO", nota=""):
+    """
+    Registra un versamento o prelievo di liquidità sul conto reale dell'utente attivo
+    (funziona in modo identico per Fabio, Lisi, Alessia e qualsiasi nuovo profilo),
+    aggiornando la Liquidità Libera e il Capitale Versato senza alterare il P&L % delle azioni.
+    """
+    imp_val = round(abs(float(importo_eur or 0.0)), 2)
+    if imp_val <= 0:
+        return False, "Inserisci un importo maggiore di 0 €."
+    tipo_u = str(tipo_mov or "VERSAMENTO").strip().upper()
+    delta = imp_val if tipo_u == "VERSAMENTO" else -imp_val
+    imp_u = carica_json(IMPOSTAZIONI_FILE, default={})
+    if not isinstance(imp_u, dict):
+        imp_u = {}
+    mov_list = imp_u.get("movimenti_cassa")
+    if not isinstance(mov_list, list):
+        mov_list = []
+
+    cassa_prima = float(calcola_liquidita_totale() or 0.0)
+    if delta < 0 and abs(delta) > cassa_prima + 0.01:
+        return False, f"Prelievo superiore alla liquidità libera attuale (€ {cassa_prima:,.2f})."
+
+    # Aggiorna in modo coerente la base di cassa del profilo attivo senza creare doppi conteggi
+    if imp_u.get("saldo_cassa_allineato") is not None:
+        imp_u["saldo_cassa_allineato"] = round(float(imp_u.get("saldo_cassa_allineato") or 0.0) + delta, 2)
+    else:
+        cap_v = float(imp_u.get("capitale_versato") if imp_u.get("capitale_versato") is not None else CAPITALE_VERSATO_DEFAULT)
+        imp_u["capitale_versato"] = round(max(0.0, cap_v + delta), 2)
+        if imp_u.get("liquidita_totale") is not None:
+            imp_u["liquidita_totale"] = round(max(0.0, float(imp_u.get("liquidita_totale") or 0.0) + delta), 2)
+
+    mov_list.insert(0, {
+        "Data": _now_italia().strftime("%Y-%m-%d %H:%M"),
+        "Tipo": "Versamento" if delta > 0 else "Prelievo",
+        "Importo_EUR": round(delta, 2),
+        "Nota": str(nota or "").strip() or ("Nuova liquidità versata" if delta > 0 else "Prelievo da conto"),
+    })
+    imp_u["movimenti_cassa"] = mov_list[:100]
+    salva_json(IMPOSTAZIONI_FILE, imp_u)
+    st.session_state["impostazioni"] = imp_u
+    cassa_dopo = float(calcola_liquidita_totale() or 0.0)
+    return True, f"{'Versamento' if delta > 0 else 'Prelievo'} di € {imp_val:,.2f} registrato! Nuova liquidità libera: € {cassa_dopo:,.2f}."
+
+
+def _calcola_kpi_gain_realizzato_portafoglio():
+    """
+    Calcola a 0 ms dal registro vendite dell'utente attivo il Gain Netto dell'anno corrente (es. 2026),
+    il Gain Netto del mese corrente (o dell'ultimo mese con vendite chiuse) e il Win Rate realizzato.
+    """
+    reg = carica_json(REGISTRO_VENDITE_FILE, default=[])
+    if not isinstance(reg, list):
+        reg = []
+    now_it = _now_italia()
+    anno_s = now_it.strftime("%Y")
+    mese_s = now_it.strftime("%Y-%m")
+    mesi_nomi = {
+        "01": "Gen", "02": "Feb", "03": "Mar", "04": "Apr", "05": "Mag", "06": "Giu",
+        "07": "Lug", "08": "Ago", "09": "Set", "10": "Ott", "11": "Nov", "12": "Dic",
+    }
+
+    gain_anno = 0.0
+    vend_anno = 0
+    vinte_anno = 0
+    per_mese = {}
+    for r in reg:
+        if not isinstance(r, dict):
+            continue
+        dt_r = str(r.get("Data") or "").strip()[:10]
+        net_r = float(r.get("PnL_Netto") or 0.0)
+        if dt_r.startswith(anno_s):
+            gain_anno += net_r
+            vend_anno += 1
+            if net_r > 0:
+                vinte_anno += 1
+        if len(dt_r) >= 7:
+            ym = dt_r[:7]
+            if ym not in per_mese:
+                per_mese[ym] = {"netto": 0.0, "n": 0}
+            per_mese[ym]["netto"] += net_r
+            per_mese[ym]["n"] += 1
+
+    if mese_s in per_mese:
+        ym_show = mese_s
+    elif per_mese:
+        ym_show = sorted(per_mese.keys())[-1]
+    else:
+        ym_show = mese_s
+
+    g_mese = per_mese.get(ym_show, {}).get("netto", 0.0)
+    n_mese = per_mese.get(ym_show, {}).get("n", 0)
+    lbl_mese = f"{mesi_nomi.get(ym_show[5:7], ym_show[5:7])} {ym_show[:4]}" if len(ym_show) == 7 else ym_show
+    wr_anno = round((vinte_anno / vend_anno) * 100.0, 0) if vend_anno > 0 else 0.0
+
+    return {
+        "anno": anno_s,
+        "gain_anno_netto": round(gain_anno, 2),
+        "vendite_anno": vend_anno,
+        "winrate_anno": wr_anno,
+        "mese_label": lbl_mese,
+        "gain_mese_netto": round(g_mese, 2),
+        "vendite_mese": n_mese,
+    }
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def _analizza_sonar_opzioni_cached(ticker):
+    """
+    Sonar Opzioni Balene (gratis via Yahoo Finance, cache 15 min, ~0.3s):
+    Analizza le prossime scadenze principali del titolo per misurare:
+    - Rapporto Call / Put su Open Interest e Volumi di giornata;
+    - Eventuale picco di Denaro Nuovo (Volumi Call > Open Interest su una scadenza);
+    - Strike 'Calamita' (muro massimo di Call OI sopra il prezzo attuale).
+    """
+    tk_u = str(ticker or "").strip().upper()
+    if not tk_u or any(tk_u.endswith(s) for s in (".MI", ".DE", ".PA", ".AS", ".F", ".MC", ".BR", ".VI", ".HE", ".LS")):
+        return None
+    try:
+        t_obj = yf.Ticker(tk_u)
+        exps = list(t_obj.options or [])
+        if not exps:
+            return None
+        # Seleziona fino a 3 scadenze rappresentative tra 7 e 90 giorni (priorità alle scadenze mensili standard)
+        oggi_d = _now_italia().date()
+        scelte = []
+        for e_s in exps:
+            try:
+                d_e = datetime.strptime(e_s, "%Y-%m-%d").date()
+                gg = (d_e - oggi_d).days
+                if 5 <= gg <= 95:
+                    scelte.append((gg, e_s))
+            except Exception:
+                continue
+        if not scelte:
+            scelte = [(0, e_s) for e_s in exps[:2]]
+        # Preferisce scadenze mensili (giorno 15..21) + la più vicina tra quelle disponibili
+        mensili = [x for x in scelte if 15 <= int(x[1][8:10]) <= 21]
+        target_exps = []
+        for _, es in (mensili[:2] + scelte[:2]):
+            if es not in target_exps:
+                target_exps.append(es)
+            if len(target_exps) >= 2:
+                break
+
+        tot_c_oi = tot_p_oi = tot_c_vol = tot_p_vol = 0
+        calamita_strike = None
+        calamita_oi = 0
+        calamita_exp = ""
+        uoa_exp = ""
+        uoa_vol_c = 0
+        uoa_ratio = 0.0
+
+        # Prezzo di riferimento per filtrare la calamita sopra/vicino al prezzo attuale
+        p_ref = 0.0
+        try:
+            _h_ref = t_obj.history(period="5d", interval="1d")
+            if _h_ref is not None and not _h_ref.empty:
+                p_ref = float(_h_ref["Close"].dropna().iloc[-1])
+        except Exception:
+            p_ref = 0.0
+
+        for exp in target_exps:
+            try:
+                ch = t_obj.option_chain(exp)
+                calls_df = ch.calls if ch is not None and ch.calls is not None else pd.DataFrame()
+                puts_df = ch.puts if ch is not None and ch.puts is not None else pd.DataFrame()
+                c_oi = int(calls_df["openInterest"].fillna(0).sum()) if "openInterest" in calls_df.columns else 0
+                p_oi = int(puts_df["openInterest"].fillna(0).sum()) if "openInterest" in puts_df.columns else 0
+                c_vol = int(calls_df["volume"].fillna(0).sum()) if "volume" in calls_df.columns else 0
+                p_vol = int(puts_df["volume"].fillna(0).sum()) if "volume" in puts_df.columns else 0
+                tot_c_oi += c_oi
+                tot_p_oi += p_oi
+                tot_c_vol += c_vol
+                tot_p_vol += p_vol
+
+                # Denaro Nuovo (UOA): volumi Call della scadenza superiori all'Open Interest e >= 1000 contratti
+                if c_vol >= 1000 and c_vol > max(c_oi, 1) and (c_vol / max(1, p_vol)) >= 2.0:
+                    if c_vol > uoa_vol_c:
+                        uoa_vol_c = c_vol
+                        uoa_exp = exp
+                        uoa_ratio = round(c_vol / max(1, p_vol), 1)
+
+                # Strike Calamita: muro massimo di Call OI sopra il 95% del prezzo attuale
+                if not calls_df.empty and "openInterest" in calls_df.columns and "strike" in calls_df.columns:
+                    sub_c = calls_df[calls_df["strike"] >= (p_ref * 0.95)] if p_ref > 0 else calls_df
+                    if not sub_c.empty:
+                        idx_mx = sub_c["openInterest"].fillna(0).idxmax()
+                        oi_mx = int(sub_c.loc[idx_mx, "openInterest"] or 0)
+                        st_mx = float(sub_c.loc[idx_mx, "strike"] or 0.0)
+                        if oi_mx > calamita_oi and st_mx > 0:
+                            calamita_oi = oi_mx
+                            calamita_strike = st_mx
+                            calamita_exp = exp
+            except Exception:
+                continue
+
+        if (tot_c_oi + tot_p_oi + tot_c_vol + tot_p_vol) < 100:
+            return None
+
+        ratio_oi = round(tot_c_oi / max(1, tot_p_oi), 2) if tot_c_oi > 0 else 0.0
+        ratio_vol = round(tot_c_vol / max(1, tot_p_vol), 2) if tot_c_vol > 0 else 0.0
+        # Classificazione pulita (soglie prudenti per Big Cap e Small Cap)
+        if ratio_oi >= 2.0 or (tot_c_vol >= 1500 and ratio_vol >= 2.5):
+            stato = "RIALZISTA"
+            badge = "🟢 Balene sulle Call"
+            colore = "#4ADE80"
+        elif (tot_p_oi >= 500 and ratio_oi <= 0.70) or (tot_p_vol >= 1500 and ratio_vol <= 0.60):
+            stato = "DIFESA"
+            badge = "🔴 Difesa / Put Elevate"
+            colore = "#F87171"
+        else:
+            stato = "NEUTRO"
+            badge = "⚪ Flusso Equilibrato"
+            colore = "#CBD5E1"
+
+        return {
+            "ticker": tk_u,
+            "scadenze": target_exps,
+            "call_oi": tot_c_oi,
+            "put_oi": tot_p_oi,
+            "call_vol": tot_c_vol,
+            "put_vol": tot_p_vol,
+            "ratio_oi": ratio_oi,
+            "ratio_vol": ratio_vol,
+            "stato": stato,
+            "badge": badge,
+            "colore": colore,
+            "calamita_strike": calamita_strike,
+            "calamita_oi": calamita_oi,
+            "calamita_exp": calamita_exp,
+            "uoa_exp": uoa_exp,
+            "uoa_vol_c": uoa_vol_c,
+            "uoa_ratio": uoa_ratio,
+        }
+    except Exception:
+        return None
+
+
+def render_card_sonar_opzioni(ticker):
+    """Renderizza la card compatta '🎯 Sonar Opzioni Balene' stile Palestra in Analisi Singola."""
+    opt = _analizza_sonar_opzioni_cached(ticker)
+    if not isinstance(opt, dict):
+        return
+    uoa_html = (
+        f" &nbsp;•&nbsp; <span style='color:#FACC15; font-weight:800;'>⚡ Denaro Nuovo ({opt['uoa_exp']}): "
+        f"{opt['uoa_vol_c']:,d} Call ({opt['uoa_ratio']:.1f}× Put)</span>"
+        if opt.get("uoa_exp") else ""
+    )
+    cal_html = (
+        f" &nbsp;•&nbsp; 🎯 <b>Calamita Call:</b> <span style='color:#38BDF8; font-weight:800;'>"
+        f"${opt['calamita_strike']:.2f}</span> <span style='color:#94A3B8;'>({opt['calamita_oi']:,d} OI • {opt['calamita_exp']})</span>"
+        if opt.get("calamita_strike") else ""
+    )
+    scad_txt = ", ".join(opt.get("scadenze") or [])
+    st.markdown(
+        f"<div style='background:#131722; border:1px solid #334155; border-left:4px solid {opt['colore']}; "
+        f"border-radius:8px; padding:0.70rem 1.05rem; margin:0.45rem 0; color:#F8FAFC; font-size:0.88rem; line-height:1.55;'>"
+        f"<b>🎯 Sonar Opzioni Balene:</b> <span style='color:{opt['colore']}; font-weight:800;'>{opt['badge']}</span>"
+        f" &nbsp;•&nbsp; Call/Put OI: <b>{opt['ratio_oi']:.2f}×</b> "
+        f"<span style='color:#94A3B8;'>({opt['call_oi']:,d} Call vs {opt['put_oi']:,d} Put)</span>"
+        f" &nbsp;•&nbsp; Vol oggi: <b>{opt['ratio_vol']:.2f}×</b>{cal_html}{uoa_html}"
+        f"<div style='color:#94A3B8; font-size:0.78rem; margin-top:3px;'>Scadenze analizzate: {scad_txt} (cache 15 min • conferma istituzionale, mai usare da solo senza grafico).</div>"
+        f"</div>",
+        unsafe_allow_html=True,
+    )
+
+
 def calcola_liquidita_totale():
     """
     Calcola la Liquidità Libera reale sul conto Trade Republic dell'utente attivo.
@@ -11160,7 +11426,7 @@ st.markdown(f'''
 <div class="header-box" style="padding: 0.65rem 1.2rem; margin-bottom: 0.75rem;">
     <div style="display:flex; align-items:center; gap:10px;">
         <span style="font-size:1.3rem; font-weight:800; color:#FFFFFF; letter-spacing:-0.02em;">MATRIX DVMS</span>
-        <span style="background-color:#1E222D; color:#94A3B8; border:1px solid #2A2E39; padding:2px 7px; border-radius:4px; font-size:0.75rem; font-weight:700;">V6.1.3 PRO</span><span style="margin-left:14px; color:#e2e8f0; font-size:0.95rem; font-weight:600;">{SALUTO_UTENTE_CORRENTE}</span><span style="margin-left:14px; color:#94a3b8; font-size:0.78rem; background:rgba(15,23,42,0.65); padding:3px 9px; border-radius:6px; border:1px solid rgba(148,163,184,0.2);">🕒 Agg. Prezzi: {_agg_prezzi_display}</span>
+        <span style="background-color:#1E222D; color:#94A3B8; border:1px solid #2A2E39; padding:2px 7px; border-radius:4px; font-size:0.75rem; font-weight:700;">V7.0 PRO</span><span style="margin-left:14px; color:#e2e8f0; font-size:0.95rem; font-weight:600;">{SALUTO_UTENTE_CORRENTE}</span><span style="margin-left:14px; color:#94a3b8; font-size:0.78rem; background:rgba(15,23,42,0.65); padding:3px 9px; border-radius:6px; border:1px solid rgba(148,163,184,0.2);">🕒 Agg. Prezzi: {_agg_prezzi_display}</span>
     </div>
     <div style="background-color:#0B0E11; border:1px solid #2A2E39; padding:6px 14px; border-radius:6px; font-family:'JetBrains Mono', monospace; font-size:0.85rem; font-weight:700; color: {sem_color};">
         {sem_display}
@@ -11256,8 +11522,21 @@ if avvia_scansione_btn:
     st.rerun()
 
 # ==============================================================================
-# FASCIA 5 KPI FISSI SEMPRE IN ALTO (SOPRA LE TAB)
 # ==============================================================================
+# TERMINALE COMPLETO v3 ("LA TERZA CASA") — STILE PALESTRA A 5 BOTTONI GRANDI
+# ==============================================================================
+# CSS leggero stile Palestra: caratteri più chiari, riposanti e bottoni sezione ben leggibili
+st.markdown(
+    """<style>
+    .mx-v3-kpi { background:#131722; border:1px solid #334155; border-radius:12px; padding:1.0rem 1.2rem; margin-bottom:0.75rem; }
+    .mx-v3-kpi-lbl { font-size:0.82rem; font-weight:700; color:#CBD5E1; letter-spacing:0.03em; text-transform:uppercase; }
+    .mx-v3-kpi-val { font-family:'JetBrains Mono', monospace; font-size:1.70rem; font-weight:800; color:#F8FAFC; margin-top:4px; line-height:1.2; }
+    .mx-v3-kpi-sub { font-size:0.82rem; color:#94A3B8; margin-top:4px; }
+    </style>""",
+    unsafe_allow_html=True,
+)
+
+# Calcoli KPI sempre freschi per la fascia superiore e per le card Piramide Invertita
 _port_top = st.session_state.portafoglio or list()
 _val_pos = sum(p.get('Valore_Attuale', 0) or (p.get('Prezzo_Attuale_EUR', 0) * p.get('Quantita', 0)) for p in _port_top if p.get('Prezzo_Attuale_EUR') is not None)
 _cap_inv = sum(p.get('Prezzo_Medio', 0) * p.get('Quantita', 0) for p in _port_top)
@@ -11270,445 +11549,148 @@ _pnl_tot_pct = ((_pat_tot / _cap_inv) - 1) * 100 if _cap_inv > 0 else 0.0
 _p_file = 'privacy_saldi.json'
 if 'nascondi_saldi' not in st.session_state:
     try:
-        with open(_p_file, 'r') as _f: st.session_state.nascondi_saldi = json.load(_f).get('nascondi', False)
-    except Exception: st.session_state.nascondi_saldi = False
-_ce1, _ce2 = st.columns([6.5, 1])
-with _ce2:
+        with open(_p_file, 'r') as _f:
+            st.session_state.nascondi_saldi = json.load(_f).get('nascondi', False)
+    except Exception:
+        st.session_state.nascondi_saldi = False
+
+# Mini-barra rapida Stile Palestra: Home • Palestra € 1.000 • Prezzi Live (1s) • Occhiolino Privacy
+_bar1, _bar2, _bar3, _bar4 = st.columns([1.05, 1.15, 1.05, 0.90])
+with _bar1:
+    if st.button("🏠 Home Pilota", use_container_width=True, key="btn_v3_torna_home"):
+        st.session_state["vista_attiva"] = "home"
+        st.rerun()
+with _bar2:
+    if st.button("🧪 Palestra € 1.000", use_container_width=True, key="btn_v3_apri_palestra"):
+        st.session_state["vista_attiva"] = "palestra_staffetta"
+        st.rerun()
+with _bar3:
+    if st.button("⚡ Prezzi Live (1s)", use_container_width=True, key="btn_v3_prezzi_live"):
+        with st.spinner("Aggiorno quotazioni live..."):
+            _, _, _n_lv_v3 = _aggiorna_solo_prezzi_live_portafoglio(
+                _port_top, eurusd_rate,
+                salute_map=st.session_state.get("home_salute_portafoglio") or {},
+                chiave_u=PROFILO_ATTIVO.get("chiave", "fabio"),
+            )
+        if _n_lv_v3 > 0:
+            st.toast(f"⚡ Prezzi live aggiornati su {_n_lv_v3} titoli!", icon="⚡")
+        st.rerun()
+with _bar4:
     if st.button('👁️ Mostra' if st.session_state.nascondi_saldi else '🙈 Nascondi', key='btn_eye_saldi', use_container_width=True):
         st.session_state.nascondi_saldi = not st.session_state.nascondi_saldi
         try:
-            with open(_p_file, 'w') as _f: json.dump({'nascondi': st.session_state.nascondi_saldi}, _f)
-        except Exception: pass
+            with open(_p_file, 'w') as _f:
+                json.dump({'nascondi': st.session_state.nascondi_saldi}, _f)
+        except Exception:
+            pass
         st.rerun()
-_tk1, _tk2, _tk3, _tk4, _tk5 = st.columns(5)
-if st.session_state.nascondi_saldi:
-    _tk1.metric('VALORE POSIZIONI', '€ •••••')
-    _tk2.metric('CAPITALE INVESTITO', '€ •••••')
-    _tk3.metric('P&L POSIZIONI', '€ •••••', '••••%')
-    _tk4.metric('LIQUIDITÀ NETTA', '€ •••••')
-    _tk5.metric('PATRIMONIO TOTALE', '€ •••••', '••••%')
-else:
-    _tk1.metric("VALORE POSIZIONI", f"€ {_val_pos:,.2f}" if _val_pos > 0 else "Aggiorna...")
-    _tk2.metric("CAPITALE INVESTITO", f"€ {_cap_inv:,.2f}")
-    _tk3.metric("P&L POSIZIONI", f"€ {_pnl_pos:+,.2f}", f"{_pnl_pos_pct:+.2f}%")
-    _tk4.metric("LIQUIDITA NETTA", f"€ {_liq_net:,.2f}")
-    _tk5.metric("PATRIMONIO TOTALE", f"€ {_pat_tot:,.2f}", f"{_pnl_tot_pct:+.2f}%")
-st.markdown("<div style='margin-bottom: 0.6rem;'></div>", unsafe_allow_html=True)
 
-# ==============================================================================
-# TAB PRINCIPALI (7 SCHEDE CON RIEPILOGO OPERATIVO IN PRIMA PAGINA)
-# ==============================================================================
-tab_riepilogo, tab_portafoglio, tab_console, tab_confronto, tab_scanner, tab_analisi, tab_registro, tab_paper, tab_insider, tab_check_regole = st.tabs(["Riepilogo",
-    "Portafoglio",
-    "Console Operativa",
-    "Confronto BY",
-    "Scanner Dashboard",
-    "Analisi Singola",
-    "Registro Acquisti & Vendite",
-    "Portfolio AI", "🕵️ Insider & Stagionalità", "🩺 Check 4 Regole"])
-
-# Ripristino automatico del tab esatto (es. "Analisi Singola" o "Portafoglio") al rientro da Grafico Schermo Intero
+# Gestione rientro automatico sulla sezione esatta (es. da Grafico Schermo Intero)
 _target_tab_ret = st.session_state.pop("_target_tab_terminale", None)
 if _target_tab_ret:
-    try:
-        import streamlit.components.v1 as _st_comp_tab
-        _tab_js_lbl = json.dumps(str(_target_tab_ret))
-        _st_comp_tab.html(
-            f"""<script>
-            (function() {{
-                const target = {_tab_js_lbl};
-                let tries = 0;
-                function goTab() {{
-                    try {{
-                        const tabs = window.parent.document.querySelectorAll('button[role="tab"]');
-                        for (const b of tabs) {{
-                            if ((b.innerText || '').trim() === target) {{
-                                b.click();
-                                return;
-                            }}
-                        }}
-                    }} catch(e) {{}}
-                    if (tries++ < 12) setTimeout(goTab, 60);
-                }}
-                setTimeout(goTab, 30);
-            }})();
-            </script>""",
-            height=0,
-        )
-    except Exception:
-        pass
+    _mappa_ret = {
+        "Portafoglio": "portafoglio",
+        "Analisi Singola": "analisi",
+        "Riepilogo": "radar",
+        "Scanner Dashboard": "radar",
+        "🩺 Check 4 Regole": "radar",
+        "🕵️ Insider & Stagionalità": "insider",
+        "Registro Acquisti & Vendite": "registro",
+    }
+    st.session_state["terminale_sezione"] = _mappa_ret.get(str(_target_tab_ret), "portafoglio")
 
-with tab_riepilogo:
-    st.subheader("🧭 Riepilogo Operativo Unificato (Allineato al Pilota Automatico)")
-    st.caption("Stesso verdetto della Home Page Pilota Automatico (3 Scudi, Tom Nash, Protezione PAC, Piano B Qualitativo & Cooldown 21gg) + Bacheche tecniche complete.")
+if st.session_state.get("terminale_sezione") not in ("portafoglio", "analisi", "radar", "insider", "registro"):
+    st.session_state["terminale_sezione"] = "portafoglio"
 
-    col_r_btn1, col_r_btn2 = st.columns(2)
-    with col_r_btn1:
-        if st.button("🔄 Aggiorna Quotazioni Portafoglio", type="secondary", key="riep_upd_port"):
-            with st.spinner("🔄 Aggiornamento quotazioni in corso..."):
-                st.session_state.portafoglio = aggiorna_quotazioni_portafoglio(st.session_state.portafoglio, eurusd_rate)
-                st.session_state.last_update = _now_italia().strftime("%H:%M:%S")
-                salva_ultimo_agg_prezzi()
+# 5 Bottoni Grandi Stile Palestra (esegue SOLO la vista attiva -> 5x più veloce!)
+_SEZ_V3 = [
+    ("portafoglio", "💼 Portafoglio & Stop"),
+    ("analisi",     "🔍 Analisi & Grafico"),
+    ("radar",       "📡 Radar & Fortezza"),
+    ("insider",     "🏛️ Insider SEC"),
+    ("registro",    "📋 Registro & Flussi"),
+]
+_nav_cols = st.columns(5)
+_sez_att = st.session_state["terminale_sezione"]
+for _i_s, (_k_s, _lbl_s) in enumerate(_SEZ_V3):
+    with _nav_cols[_i_s]:
+        if st.button(
+            _lbl_s,
+            type="primary" if _sez_att == _k_s else "secondary",
+            use_container_width=True,
+            key=f"btn_v3_nav_{_k_s}",
+        ):
+            st.session_state["terminale_sezione"] = _k_s
             st.rerun()
-    with col_r_btn2:
-        st.info("💡 Per aggiornare segnali e bacheche, usa **🚀 AVVIA SCANSIONE** nella barra a sinistra.")
 
-    # Verdetto sintetico sincronizzato con la Home Page Pilota Automatico (zero contraddizioni)
-    stats_riep = st.session_state.dashboard_stats
-    port_riep = st.session_state.portafoglio or list()
-    by_fabio_list = stats_riep.get('by_fabio_tickers', list()) if stats_riep else list()
-    by_std_list = [t for t in (stats_riep.get('by_tickers', list()) if stats_riep else list()) if t not in by_fabio_list]
-    tp_list = st.session_state.get('take_profit_alerts', list()) or list()
-    ign_list = (st.session_state.get('dashboard_stats') or {}).get('ignition_oggi', [])
-
-    _snap_r = st.session_state.get("home_snapshot_decisionale") or {}
-    _salute_r = st.session_state.get("home_salute_portafoglio") or {}
-    _liq_r = round(max(0.0, float(calcola_liquidita_totale() or 0.0)), 2)
-    _spy_st_r = str((semaforo_header or {}).get("stato", "giallo")).upper()
-    _top1_r = _snap_r.get("top1_cand")
-    _veto_r = _snap_r.get("veto_regime_msg")
-    _dca_r = _snap_r.get("dca_cand") or _snap_r.get("dca_piano_b")
-    _cd21_r = _get_tickers_cooldown_vendite(21)
-
-    _scudi_tn_r = []
-    for _pr in port_riep:
-        _tk_r = str(_pr.get("Ticker", "")).strip().upper()
-        _is_r = _salute_r.get(_tk_r) or {}
-        _pnl_r = float(_is_r.get("pnl_pct", _pr.get("PnL_%", 0)) or 0)
-        if _pnl_r <= -5.0 and _is_r.get("scudo_tom_nash"):
-            _scudi_tn_r.append(f"🛡️ **{_tk_r} ({_pnl_r:+.1f}%)**: {_is_r.get('scudo_tom_nash_nota', 'azienda sana')} — non vendere sullo schermo rosso")
-
-    if _veto_r:
-        _sintesi_buy_r = f"🛡️ **Nuovi Acquisti:** {_veto_r}"
-    elif _top1_r:
-        _simb_r = "$" if _top1_r.get("currency", "USD") == "USD" else "€"
-        if _liq_r >= 40.0:
-            _sintesi_buy_r = f"🚀 **Top 1 Pronto (Piano A — Cassa € {_liq_r:,.2f}):** **{_top1_r['ticker']}** (Super-Score {_top1_r['super_score']}/100, R/R 1:{_top1_r['rr']:.2f}, max {_simb_r}{_top1_r['max_entry']:.2f})."
-        else:
-            _ris_r = _trova_riserva_liquidita_intelligente(port_riep, _salute_r, target_score=int(_top1_r.get("super_score", 0)), modalita="BUY", liq_libera=_liq_r)
-            if _ris_r:
-                _sintesi_buy_r = f"🔄 **Piano B (Switch Qualitativo):** libera {_ris_r['pct_vendita']}% di **{_ris_r['ticker']}** (~€ {_ris_r['netto_eur']:,.2f} netti) → compra **{_top1_r['ticker']}** (Super-Score {_top1_r['super_score']}/100)."
-            else:
-                _sintesi_buy_r = f"🛡️ **Portafoglio Intatto (Cassa € {_liq_r:,.2f}):** nessun titolo da vendere (tutti solidi o in PAC). Opportunità **{_top1_r['ticker']}** (Super-Score {_top1_r['super_score']}/100) solo con nuova liquidità dedicata."
-    else:
-        _sintesi_buy_r = f"⏳ **Nuovi Acquisti:** nessun Top 1 confermato oggi (Cassa reale: € {_liq_r:,.2f} • Regime SPY: {_spy_st_r})."
-
-    _sintesi_dca_r = (
-        f"🧮 **DCA Consigliato:** **{_dca_r['ticker']} ({_dca_r['pnl_pct']:+.1f}%)** — {_dca_r['motivo']} (rimbalzo pareggio +{_dca_r['rimb_prima']:.1f}% → +{_dca_r['rimb_dopo']:.1f}%)."
-        if isinstance(_dca_r, dict) else "🧮 **DCA:** nessun candidato attivo oggi."
-    )
-    _nota_cd_r = f" • 🚫 Cooldown 21gg: {', '.join(_cd21_r.keys())}" if _cd21_r else ""
-
-    st.markdown(
-        f"<div style='background:#131722; border:1px solid #334155; border-left:5px solid #10B981; "
-        f"border-radius:10px; padding:1rem 1.25rem; margin-bottom:0.9rem; color:#F8FAFC; font-size:0.93rem; line-height:1.6;'>"
-        f"<div style='font-weight:800; font-size:1.05rem; margin-bottom:6px;'>🧭 Verdetto Unificato (Sincronizzato con Home Page Pilota Automatico)</div>"
-        f"<div>{_sintesi_buy_r}</div>"
-        f"<div style='margin-top:4px;'>{_sintesi_dca_r}</div>"
-        + ("".join([f"<div style='margin-top:5px; color:#E0F2FE;'>{s}</div>" for s in _scudi_tn_r]))
-        + f"<div style='margin-top:6px; color:#CBD5E1; font-size:0.82rem;'>Regime SPY: <b>{_spy_st_r}</b> • Liquidità reale: <b>€ {_liq_r:,.2f}</b>{_nota_cd_r}</div>"
-        f"</div>",
-        unsafe_allow_html=True,
-    )
-
-    st.markdown("---")
-    # Sezione 4 alert distinti del motore figure grafiche ad alta probabilità
-    pattern_engine.render_sezione_pattern_riepilogo(st, st.session_state.get("pattern_alerts"))
-
-    st.markdown("---")
-    # Bacheca Segnali Attivi persistente (Fonte A Breakout Matrix + Fonte B Cluster Insider SEC)
-    render_bacheca_segnali_attivi(eurusd_rate)
-
-    st.markdown("---")
-    if st.session_state.get('extended_hours_alerts'):
-        st.subheader('⚡ ALERT MOVIMENTI ANOMALI (Fuori Orario > ±5%)')
-        col_ex1, col_ex2 = st.columns(2)
-        for idx_ex, al_ex in enumerate(st.session_state.extended_hours_alerts):
-            bx_c = 'signal-green' if al_ex['variazione'] > 0 else 'signal-red'
-            htm_ex = f'<div class="signal-box {bx_c}"><h4 style="margin:0">{al_ex["colore"]} {al_ex["ticker"]} - ({al_ex["sessione"]})</h4><p style="margin:0.5rem 0">Variazione: <strong>{al_ex["variazione"]:+.2f}%</strong> | Prezzo: €{al_ex["prezzo_eur"]:.2f}</p></div>'
-            if idx_ex % 2 == 0:
-                col_ex1.markdown(htm_ex, unsafe_allow_html=True)
-            else:
-                col_ex2.markdown(htm_ex, unsafe_allow_html=True)
-        st.markdown('---')
-    st.subheader("🎯 Regia Acquisti Prioritizzata & Fonti di Finanziamento")
-    _taglia_ok = float(st.session_state.get("sim_importo_box", 200.0) or 200.0)
-    # Costruisce la mappa reale di Fase/S-Score/RSI/Earnings dai dati dell'ultima scansione
-    _df_m = _costruisci_mappa_metriche_scan()
-    _cassa_ok = float(_liq_net) if "_liq_net" in locals() else float(st.session_state.get("liquidita", 0.0) or 0.0)
-    _extra_ok = float(st.session_state.get("liq_aggiuntiva_sim", 0.0) or 0.0)
-    _escl_ok = {x.strip().upper() for x in re.split(r"[,;\s\n]+", str(esclusioni_input if "esclusioni_input" in locals() else "")) if x.strip()}
-    _cat_ok = {x.split(":")[0].strip().upper() for x in str(catalizzatori_input if "catalizzatori_input" in locals() else "").splitlines() if ":" in x}
-    _port_ok = portafoglio_attuale if "portafoglio_attuale" in locals() else st.session_state.get("portafoglio", [])
-    _piano_ok, _scart_ok = calcola_regia_acquisti(ign_list if "ign_list" in locals() else [], by_fabio_list if "by_fabio_list" in locals() else [], by_std_list if "by_std_list" in locals() else [], tp_list if "tp_list" in locals() else [], _port_ok, _df_m, _cassa_ok, _extra_ok, _escl_ok, _cat_ok, _taglia_ok, manual_l=[x.strip().upper() for x in re.split(r"[,;\s\n]+", str(st.session_state.get("titoli_priorita_input", ""))) if x.strip()])
-    if _piano_ok:
-        st.caption(f"Taglia per singolo ordine: **€ {_taglia_ok:,.2f}** | Allocazione automatica allineata a Tom Nash, protezione PAC & Cooldown 21gg:")
-        for _rk_i, _tk_i, _tp_i, _pt_i, _sc_i, _nt_i, _fn_i, _cp_i in _piano_ok:
-            _med = "🥇" if _rk_i == 1 else ("🥈" if _rk_i == 2 else ("🥉" if _rk_i == 3 else f"#{_rk_i}"))
-            _c1, _c2 = st.columns([1.1, 1.9])
-            with _c1:
-                _m_card = regia_tracker._fetch_metriche_pro(_tk_i, eurusd_rate) if ('regia_tracker' in globals() and hasattr(regia_tracker, '_fetch_metriche_pro')) else None
-                _pt_show = _m_card['pot_reale'] if _m_card else _pt_i
-                _sl_txt_v = f"\n- **🛑 Stop Loss:** € {_m_card['sl_eur']:.2f} ({_m_card['sl_pct']:+.1f}%) | **🎯 T1:** € {_m_card['t1_eur']:.2f} (+{_m_card['t1_pct']:.1f}%) | **T2:** € {_m_card['t2_eur']:.2f} (+{_m_card['t2_pct']:.1f}%)" if _m_card else ""
-                st.markdown(f"### {_med} {_tk_i} ({_tp_i})\n- **Stato:** {_nt_i}\n- **Potenziale:** {_pt_show:+.1f}% | **Score:** {_sc_i:.0f}{_sl_txt_v}")
-                if 'regia_tracker' in globals() and hasattr(regia_tracker, 'render_stella_watchlist'):
-                    regia_tracker.render_stella_watchlist(_tk_i, f'regia_{_rk_i}')
-            with _c2:
-                if _cp_i <= 0:
-                    st.success(f"✅ **Finanziato (€ {_taglia_ok:,.2f}):**\n" + "\n".join([f"- {x}" for x in _fn_i]))
-                else:
-                    _parz = " + ".join(_fn_i) if _fn_i else "Portafoglio intatto (nessun titolo da vendere)"
-                    st.warning(f"🛡️ **Risorse insufficienti:** {_parz}. **Mancano € {_cp_i:,.2f}**: versa nuova liquidità dedicata oppure resta fermo.")
-    else:
-        st.info("Nessun segnale BUY supera oggi i filtri di qualità (potenziale ≥ +10%, regola mediazione e Cooldown 21gg).")
-    if _scart_ok:
-        with st.expander("🚫 Segnali BUY scartati dai filtri di qualità / Cooldown 21gg"):
-            for _sm in _scart_ok:
-                st.markdown(f"- {_sm}")
-
-    import importlib; importlib.reload(regia_tracker)
-    regia_tracker.render_tracker_regia(_piano_ok, _port_ok, eurusd_rate, _taglia_ok)
-
-with tab_confronto:
-    st.subheader("⚖️ Confronto Rapido Grafici — Segnali BY & BY FABIO")
-    st.caption("Affianca a colpo d'occhio i titoli con segnale attivo (o selezionali manualmente) con tutti i segnali ▲ BY e ▼ SELL sul grafico.")
-
-    stats_conf = st.session_state.dashboard_stats
-    lista_fabio_conf = stats_conf.get('by_fabio_tickers', list()) if stats_conf else list()
-    lista_by_conf = stats_conf.get('by_tickers', list()) if stats_conf else list()
-    tutti_segnali_conf = list(dict.fromkeys(lista_fabio_conf + lista_by_conf))
-
-    col_cf1, col_cf2, col_cf3 = st.columns([2, 2, 1])
-    with col_cf1:
-        filtro_gruppo = st.radio(
-            "Gruppo da confrontare:",
-            ["🟢 Solo BY FABIO", "🔵 Tutti i BY (FABIO + Standard)", "🎯 Selezione Manuale"],
-            horizontal=True
-        )
-    with col_cf2:
-        tf_conf_map = {
-            "6 Mesi (Daily)": ("6mo", "1d", "1d"),
-            "1 Anno (Daily)": ("1y", "1d", "1d"),
-            "2 Anni (Weekly)": ("2y", "1d", "1wk")
-        }
-        tf_conf_scelta = st.selectbox("Orizzonte Grafici:", list(tf_conf_map.keys()), index=1)
-    with col_cf3:
-        num_colonne_conf = st.selectbox("Colonne:", [2, 1], index=0)
-
-    if filtro_gruppo == "🟢 Solo BY FABIO":
-        tickers_da_mostrare = lista_fabio_conf
-    elif filtro_gruppo == "🔵 Tutti i BY (FABIO + Standard)":
-        tickers_da_mostrare = tutti_segnali_conf
-    else:
-        opzioni_manuali = sorted(list(set(tickers + tutti_segnali_conf)))
-        default_manuali = tutti_segnali_conf[:4] if tutti_segnali_conf else opzioni_manuali[:2]
-        tickers_da_mostrare = st.multiselect("Scegli i titoli da affiancare:", opzioni_manuali, default=default_manuali)
-
-    if not tickers_da_mostrare:
-        st.info("📭 Nessun titolo trovato in questo gruppo. Avvia una scansione dalla sidebar oppure scegli **🎯 Selezione Manuale** per confrontare qualsiasi ticker.")
-    else:
-        st.markdown(f"**Visualizzazione di {len(tickers_da_mostrare)} titoli:** {', '.join(tickers_da_mostrare)}")
-        st.markdown("---")
-        p_conf, int_conf, tf_conf = tf_conf_map[tf_conf_scelta]
-        port_lookup = {p['Ticker']: p['Prezzo_Medio'] for p in (st.session_state.portafoglio or list())}
-
-        zoom_ticker = st.session_state.get("conf_fullscreen_ticker")
-        if zoom_ticker and zoom_ticker in tickers_da_mostrare:
-            if st.button(f"⬅️ Torna alla vista affiancata (chiudi zoom su {zoom_ticker})", type="primary", key="btn_exit_zoom_conf"):
-                st.session_state.conf_fullscreen_ticker = None
-                st.rerun()
-            tickers_render = [zoom_ticker]
-            cols_effettive = 1
-            altezza_g = 720
-        else:
-            tickers_render = tickers_da_mostrare
-            cols_effettive = num_colonne_conf
-            altezza_g = 520
-
-        for idx_c in range(0, len(tickers_render), cols_effettive):
-            cols_grid = st.columns(cols_effettive)
-            for j in range(cols_effettive):
-                if idx_c + j < len(tickers_render):
-                    t_curr = tickers_render[idx_c + j]
-                    with cols_grid[j]:
-                        if not zoom_ticker:
-                            if st.button(f"🔍 Espandi {t_curr} a tutto schermo", key=f"btn_zoom_{t_curr}_{idx_c}_{j}", use_container_width=True):
-                                st.session_state.conf_fullscreen_ticker = t_curr
-                                st.rerun()
-                        badge_tipo = '<span class="by-fabio-badge">🟢 BY FABIO</span>' if t_curr in lista_fabio_conf else '<span style="background-color:rgba(41,98,255,0.18);color:#60A5FA;border:1px solid #2962FF;padding:2px 8px;border-radius:4px;font-size:0.75rem;font-weight:700;margin-left:8px;">🔵 BY</span>'
-                        try:
-                            t_obj_c = yf.Ticker(t_curr)
-                            h_c = t_obj_c.history(period="1y")
-                            inf_c = t_obj_c.info
-                            if not h_c.empty:
-                                p_eur_c, p_usd_c, _ = get_prezzi_corretti(t_obj_c, eurusd_rate)
-                                sc_c = calcola_s_score(inf_c)
-                                fase_c = rileva_fase_weinstein(h_c)
-                                d_c = h_c['Close'].diff()
-                                g_c = (d_c.where(d_c > 0, 0)).rolling(window=14).mean()
-                                l_c = (-d_c.where(d_c < 0, 0)).rolling(window=14).mean()
-                                rsi_c = float((100 - (100 / (1 + (g_c / l_c)))).iloc[-1]) if not (g_c / l_c).empty else 50
-                                st.markdown(f"""
-                                <div style="background-color:#131722; border:1px solid #2A2E39; border-radius:8px 8px 0 0; padding:0.75rem 1rem; margin-bottom:-0.5rem;">
-                                    <div style="display:flex; justify-content:space-between; align-items:center;">
-                                        <span style="font-size:1.25rem; font-weight:700; color:#FFFFFF;">{t_curr} {badge_tipo}</span>
-                                        <span style="font-family:'JetBrains Mono', monospace; font-size:1.1rem; font-weight:700; color:#FFFFFF;">€{p_eur_c:.2f} <span style="color:#787B86; font-size:0.85rem;">(${p_usd_c:.2f})</span></span>
-                                    </div>
-                                    <div style="font-size:0.82rem; color:#94A3B8; margin-top:0.35rem;">
-                                        S-Score: <strong style="color:#FFFFFF;">{sc_c}</strong> &nbsp;|&nbsp; RSI: <strong style="color:#FFFFFF;">{rsi_c:.1f}</strong> &nbsp;|&nbsp; {fase_c}
-                                    </div>
-                                </div>
-                                """, unsafe_allow_html=True)
-                        except:
-                            st.markdown(f"#### {t_curr}")
-
-                        tf_c_lbl = st.selectbox(
-                            "Timeframe:",
-                            TIMEFRAME_GRAFICO_LISTA,
-                            index=TIMEFRAME_GRAFICO_DEFAULT_IDX,
-                            label_visibility="collapsed",
-                            key=f"sel_tf_conf_{t_curr}_{idx_c}_{j}",
-                        )
-                        tf_c_cfg = TIMEFRAME_GRAFICO_OPZIONI[tf_c_lbl]
-                        fig_c = genera_grafico_baleine(
-                            t_curr, tf_c_cfg["period"], sma_short, sma_long,
-                            prezzo_medio_eur=port_lookup.get(t_curr),
-                            timeframe=tf_c_cfg["tf"], interval=tf_c_cfg["interval"],
-                            eurusd_rate=eurusd_rate, height=altezza_g
-                        )
-                        if fig_c:
-                            fig_c = applica_controlli_grafico(fig_c, 1)
-                            st.plotly_chart(fig_c, use_container_width=True, config={"scrollZoom": True, "displaylogo": False, "responsive": True, "displayModeBar": False}, key=f"chart_conf_{t_curr}_{idx_c}_{j}_{tf_c_cfg['tf']}")
-                        else:
-                            st.warning(f"Dati grafico non disponibili per {t_curr}")
-
+st.markdown("<div style='height:6px;'></div>", unsafe_allow_html=True)
 st.session_state.pop("_gh_last_msg", None)
-if False:
-    _st_t, _st_m = st.session_state["_gh_last_msg"]
-    if _st_t == "ok":
-        st.success(_st_m)
-    else:
-        st.error(_st_m)
 
-with tab_portafoglio:
-    st.session_state["_grafico_uid_cnt"] = 0
-    with st.expander("➕ Aggiungi / Modifica Titoli in Portafoglio", expanded=(len(st.session_state.portafoglio or []) == 0)):
-        col_add1, col_add2, col_add3, col_add4 = st.columns(4)
-        with col_add1:
-            new_ticker = st.text_input("Ticker (es. META, GOOGL, MU)", key="inp_new_tk_port").upper()
-        with col_add2:
-            new_tipo_ui = st.selectbox("Tipo Acquisto", OPZIONI_TIPO_ACQUISTO_UI, key="sel_new_tp_port")
-            new_tipo = _normalizza_tipo_operazione(new_tipo_ui)
-        with col_add3:
-            new_qta = st.number_input("Quantità", min_value=0.0001, step=0.0001, format="%.6f", key="num_new_qta_port")
-        with col_add4:
-            new_medio = st.number_input("Prezzo Medio €", min_value=0.01, step=0.01, key="num_new_pmc_port")
-        _comm_def_port = _commissione_default_tr("ACQUISTO", new_tipo)
-        _costo_stima_port = round((float(new_qta or 0) * float(new_medio or 0)) + _comm_def_port, 2)
-        _cassa_disp_port = round(max(0.0, float(calcola_liquidita_totale() or 0.0)), 2)
-        _fonte_def_port, _qc_def_port, _qn_def_port = _calcola_default_fonte_fondi(_costo_stima_port, tipo_acq=new_tipo, cassa_disp=_cassa_disp_port)
-        _chiave_firma_ff_port = f"{new_tipo}|{_costo_stima_port:.2f}|{_cassa_disp_port:.2f}"
-        if st.session_state.get("_last_ff_sig_port") != _chiave_firma_ff_port:
-            st.session_state["_last_ff_sig_port"] = _chiave_firma_ff_port
-            st.session_state["sel_fonte_fondi_port"] = _fonte_def_port
-        if "sel_fonte_fondi_port" not in st.session_state or st.session_state["sel_fonte_fondi_port"] not in OPZIONI_FONTE_FONDI:
-            st.session_state["sel_fonte_fondi_port"] = _fonte_def_port
-        c_ff1, c_ff2 = st.columns([1.4, 1.6])
-        with c_ff1:
-            fonte_fondi_port = st.selectbox(
-                "💳 Fonte Fondi (auto-rilevata, modificabile)",
-                OPZIONI_FONTE_FONDI,
-                key="sel_fonte_fondi_port",
-            )
-            _qc_port, _qn_port = _calcola_quote_fonte_fondi(fonte_fondi_port, _costo_stima_port, cassa_disp=_cassa_disp_port)
-        with c_ff2:
-            # Rilevamento automatico del motivo/segnale attivo appena cambia il ticker digitato
-            _tk_hint_port = str(new_ticker).strip().upper()
-            if st.session_state.get("_last_tk_motivo_port") != _tk_hint_port:
-                st.session_state["_last_tk_motivo_port"] = _tk_hint_port
-                st.session_state["sel_motivo_acq_port"] = _rileva_motivo_segnale_ticker(_tk_hint_port, "ACQUISTO")
-            if "sel_motivo_acq_port" not in st.session_state or st.session_state["sel_motivo_acq_port"] not in OPZIONI_MOTIVO_ACQUISTO:
-                st.session_state["sel_motivo_acq_port"] = "Manuale / Discrezionale"
-            new_motivo_acq = st.selectbox(
-                "🎯 Motivo Segnale (rilevato automaticamente, modificabile)",
-                OPZIONI_MOTIVO_ACQUISTO,
-                key="sel_motivo_acq_port",
-            )
-        st.caption(
-            f"💸 Comm. TR default: **€ {_comm_def_port:.2f}** ({'PAC gratuito' if new_tipo == 'PAC' else 'ordine Spot'}) • "
-            f"Cassa disponibile: **€ {_cassa_disp_port:,.2f}** → Da cassa: **€ {_qc_port:,.2f}** | Nuova liquidità: **€ {_qn_port:,.2f}**"
+# ------------------------------------------------------------------------------
+# SEZIONE 1: 💼 PORTAFOGLIO & STOP TR (PIRAMIDE INVERTITA: KPI SUBITO IN CIMA!)
+# ------------------------------------------------------------------------------
+if _sez_att == "portafoglio":
+    _kpi_gain = _calcola_kpi_gain_realizzato_portafoglio()
+    _nas_v3 = bool(st.session_state.get("nascondi_saldi", False))
+
+    # Conta e riepiloga gli Stop Loss TR attivi dal file utente reale
+    _stop_attivi_lista = []
+    try:
+        _rows_sl_top = regia_tracker._load_j(getattr(regia_tracker, "SHADOW_FILE", "shadow_regia.json"), []) if "regia_tracker" in globals() and hasattr(regia_tracker, "_load_j") else []
+        _seen_sl_top = {}
+        for _rs in (_rows_sl_top if isinstance(_rows_sl_top, list) else []):
+            if isinstance(_rs, dict) and str(_rs.get("Stato") or "").strip() == "Attivo":
+                _tk_sl = str(_rs.get("Ticker") or "").strip().upper()
+                _v_sl = float(_rs.get("SL_Confermato_TR") or 0.0)
+                if _tk_sl and _v_sl > 0:
+                    _seen_sl_top[_tk_sl] = max(_v_sl, _seen_sl_top.get(_tk_sl, 0.0))
+        _stop_attivi_lista = [f"{k} (€{v:.2f})" for k, v in sorted(_seen_sl_top.items())]
+    except Exception:
+        _stop_attivi_lista = []
+
+    # 3 Card Grandi ad Alto Contrasto (Piramide Invertita: ciò che conta al 90% subito in 1 secondo!)
+    _kc1, _kc2, _kc3 = st.columns(3)
+    with _kc1:
+        _s_pat = "€ •••••" if _nas_v3 else f"€ {_pat_tot:,.2f}"
+        _s_sub1 = "Azioni € •••• • Cassa € ••••" if _nas_v3 else f"Azioni € {_val_pos:,.2f} • Cassa € {_liq_net:,.2f}"
+        _col_p1 = "#4ADE80" if _pnl_pos >= 0 else "#F87171"
+        _s_pnl1 = "P&L aperto: ••••" if _nas_v3 else f"P&L aperto: <b style='color:{_col_p1};'>€ {_pnl_pos:+,.2f} ({_pnl_pos_pct:+.2f}%)</b>"
+        st.markdown(
+            f"<div class='mx-v3-kpi' style='border-left:5px solid #38BDF8;'>"
+            f"<div class='mx-v3-kpi-lbl'>💼 Valore Totale Portafoglio</div>"
+            f"<div class='mx-v3-kpi-val'>{_s_pat}</div>"
+            f"<div class='mx-v3-kpi-sub'>{_s_sub1}<br>{_s_pnl1}</div></div>",
+            unsafe_allow_html=True,
         )
-        if st.button("✅ Conferma Acquisto in Portafoglio", type="primary", key="btn_add_port_direct"):
-            _tk_clean = str(new_ticker).strip().upper()
-            if _tk_clean and float(new_qta) > 0 and float(new_medio) > 0:
-                _trovato_m = False
-                # Fonde sempre sul ticker esistente con PMC fiscale unico Trade Republic,
-                # tracciando separatamente Quantita_PAC e Quantita_Spot
-                for _item_m in st.session_state.portafoglio:
-                    if str(_item_m.get("Ticker", "")).strip().upper() == _tk_clean:
-                        _q_old = float(_item_m.get("Quantita", 0) or 0)
-                        _pmc_old = float(_item_m.get("Prezzo_Medio", 0) or 0)
-                        _q_new = round(_q_old + float(new_qta), 6)
-                        _pmc_new = round(((_q_old * _pmc_old) + (float(new_qta) * float(new_medio))) / _q_new, 4)
-                        _aggiorna_ripartizione_acquisto(_item_m, float(new_qta), new_tipo)
-                        _item_m["Quantita"] = _q_new
-                        _item_m["Prezzo_Medio"] = _pmc_new
-                        _item_m["Valore_Carico"] = round(_q_new * _pmc_new, 2)
-                        _pe_es = float(_item_m.get("Prezzo_Attuale_EUR") or 0)
-                        if _pe_es > 0:
-                            _item_m["Valore_Attuale"] = round(_q_new * _pe_es, 2)
-                            _item_m["PnL_EUR"] = round(_item_m["Valore_Attuale"] - _item_m["Valore_Carico"], 2)
-                            _item_m["PnL_%"] = round(((_item_m["Valore_Attuale"] / _item_m["Valore_Carico"]) - 1) * 100, 2) if _item_m["Valore_Carico"] > 0 else 0.0
-                        _trovato_m = True
-                        salva_ultimo_agg_prezzi()
-                        salva_json(PORTAFOGLIO_FILE, st.session_state.portafoglio)
-                        registra_acquisto_storico(
-                            _tk_clean, new_tipo, float(new_qta), float(new_medio),
-                            nota="Mediazione PMC", motivo_segnale=new_motivo_acq, commissione_eur=_comm_def_port,
-                            fonte_fondi=fonte_fondi_port, quota_da_cassa=_qc_port, quota_nuova_liquidita=_qn_port,
-                        )
-                        break
-                if not _trovato_m:
-                    _q_n = round(float(new_qta), 6)
-                    _pm_n = round(float(new_medio), 4)
-                    st.session_state.portafoglio.append({
-                        "Ticker": _tk_clean,
-                        "Tipo": str(new_tipo),
-                        "Quantita": _q_n,
-                        "Quantita_PAC": _q_n if new_tipo == "PAC" else 0.0,
-                        "Quantita_Spot": _q_n if new_tipo == "Spot" else 0.0,
-                        "Prezzo_Medio": _pm_n,
-                        "Valore_Carico": round(_q_n * _pm_n, 2),
-                        "Prezzo_Attuale_EUR": _pm_n,
-                        "Valore_Attuale": round(_q_n * _pm_n, 2),
-                        "PnL_EUR": 0.0,
-                        "PnL_%": 0.0,
-                        "Fonte_Fondi": fonte_fondi_port,
-                        "Data_Acquisto": _now_italia().strftime("%Y-%m-%d")
-                    })
-                    salva_ultimo_agg_prezzi()
-                    salva_json(PORTAFOGLIO_FILE, st.session_state.portafoglio)
-                    registra_acquisto_storico(
-                        _tk_clean, new_tipo, _q_n, _pm_n,
-                        nota="Nuovo Acquisto", motivo_segnale=new_motivo_acq, commissione_eur=_comm_def_port,
-                        fonte_fondi=fonte_fondi_port, quota_da_cassa=_qc_port, quota_nuova_liquidita=_qn_port,
-                    )
-                st.rerun()
+    with _kc2:
+        _ga = _kpi_gain["gain_anno_netto"]
+        _gm = _kpi_gain["gain_mese_netto"]
+        _col_ga = "#4ADE80" if _ga >= 0 else "#F87171"
+        _col_gm = "#4ADE80" if _gm >= 0 else "#F87171"
+        _s_ga = "€ •••••" if _nas_v3 else f"€ {_ga:+,.2f}"
+        _s_gm = "€ ••••" if _nas_v3 else f"€ {_gm:+,.2f}"
+        st.markdown(
+            f"<div class='mx-v3-kpi' style='border-left:5px solid {_col_ga};'>"
+            f"<div class='mx-v3-kpi-lbl'>💶 Gain Netto Realizzato {_kpi_gain['anno']}</div>"
+            f"<div class='mx-v3-kpi-val' style='color:{_col_ga};'>{_s_ga}</div>"
+            f"<div class='mx-v3-kpi-sub'>{_kpi_gain['mese_label']}: <b style='color:{_col_gm};'>{_s_gm}</b> "
+            f"• {_kpi_gain['vendite_anno']} vendite (Win {_kpi_gain['winrate_anno']:.0f}%)</div></div>",
+            unsafe_allow_html=True,
+        )
+    with _kc3:
+        _n_sl_act = len(_stop_attivi_lista)
+        _col_sl3 = "#4ADE80" if _n_sl_act > 0 else "#94A3B8"
+        _sub_sl3 = " • ".join(_stop_attivi_lista) if _stop_attivi_lista else "Nessuno Stop TR registrato (impostalo sulle card qui sotto)"
+        st.markdown(
+            f"<div class='mx-v3-kpi' style='border-left:5px solid {_col_sl3};'>"
+            f"<div class='mx-v3-kpi-lbl'>🛡️ Stop Loss TR Attivi</div>"
+            f"<div class='mx-v3-kpi-val' style='color:{_col_sl3};'>{_n_sl_act} {'protetto' if _n_sl_act == 1 else 'protetti'}</div>"
+            f"<div class='mx-v3-kpi-sub'>{_sub_sl3}</div></div>",
+            unsafe_allow_html=True,
+        )
 
-    _msg_rld_port = st.session_state.pop("_msg_reload_disk", None)
-    if _msg_rld_port:
-        st.success(f"✅ {_msg_rld_port}")
-
-    for _p_chk in st.session_state.portafoglio:
-        _q_c = float(_p_chk.get('Quantita', 0) or 0)
-        _pmc_c = float(_p_chk.get('Prezzo_Medio', 0) or 0)
-        _pe_c = float(_p_chk.get('Prezzo_Attuale_EUR', 0) or 0)
-        if _q_c > 0 and _pmc_c > 0:
-            _p_chk['Valore_Carico'] = round(_q_c * _pmc_c, 2)
-            if _pe_c > 0:
-                _p_chk['Valore_Attuale'] = round(_q_c * _pe_c, 2)
-                _p_chk['PnL_EUR'] = round(_p_chk['Valore_Attuale'] - _p_chk['Valore_Carico'], 2)
-                _p_chk['PnL_%'] = round(((_p_chk['Valore_Attuale'] / _p_chk['Valore_Carico']) - 1) * 100, 2)
+    # Card dei titoli in Portafoglio subito visibili
+    st.session_state["_grafico_uid_cnt"] = 0
     portafoglio = sorted(st.session_state.portafoglio, key=lambda x: float(x.get('Valore_Carico') or (float(x.get('Quantita', 0) or 0) * float(x.get('Prezzo_Medio', 0) or 0))), reverse=True)
     # Simulatore Mediazione & Gain Portafoglio subito sotto l'expander Aggiungi / Modifica Titoli
     if portafoglio:
@@ -12120,303 +12102,297 @@ with tab_portafoglio:
 
             st.markdown("---")
 
-with tab_console:
-    portafoglio = st.session_state.portafoglio or list()
-    if not portafoglio:
-        st.warning('⚠️ Portafoglio vuoto.')
-    else:
-        st.markdown("#### 🧭 Console Unificata — Piano B Qualitativo, Simulatore Priorità & DCA")
+
+    # Strumenti di Gestione Portafoglio ordinati in 3 expander puliti sotto le card
+    st.markdown("### 🧰 Gestione Portafoglio, Cassa & Piano B")
+    st.session_state["_grafico_uid_cnt"] = 0
+    with st.expander("➕ Aggiungi / Modifica Titoli in Portafoglio", expanded=(len(st.session_state.portafoglio or []) == 0)):
+        col_add1, col_add2, col_add3, col_add4 = st.columns(4)
+        with col_add1:
+            new_ticker = st.text_input("Ticker (es. META, GOOGL, MU)", key="inp_new_tk_port").upper()
+        with col_add2:
+            new_tipo_ui = st.selectbox("Tipo Acquisto", OPZIONI_TIPO_ACQUISTO_UI, key="sel_new_tp_port")
+            new_tipo = _normalizza_tipo_operazione(new_tipo_ui)
+        with col_add3:
+            new_qta = st.number_input("Quantità", min_value=0.0001, step=0.0001, format="%.6f", key="num_new_qta_port")
+        with col_add4:
+            new_medio = st.number_input("Prezzo Medio €", min_value=0.01, step=0.01, key="num_new_pmc_port")
+        _comm_def_port = _commissione_default_tr("ACQUISTO", new_tipo)
+        _costo_stima_port = round((float(new_qta or 0) * float(new_medio or 0)) + _comm_def_port, 2)
+        _cassa_disp_port = round(max(0.0, float(calcola_liquidita_totale() or 0.0)), 2)
+        _fonte_def_port, _qc_def_port, _qn_def_port = _calcola_default_fonte_fondi(_costo_stima_port, tipo_acq=new_tipo, cassa_disp=_cassa_disp_port)
+        _chiave_firma_ff_port = f"{new_tipo}|{_costo_stima_port:.2f}|{_cassa_disp_port:.2f}"
+        if st.session_state.get("_last_ff_sig_port") != _chiave_firma_ff_port:
+            st.session_state["_last_ff_sig_port"] = _chiave_firma_ff_port
+            st.session_state["sel_fonte_fondi_port"] = _fonte_def_port
+        if "sel_fonte_fondi_port" not in st.session_state or st.session_state["sel_fonte_fondi_port"] not in OPZIONI_FONTE_FONDI:
+            st.session_state["sel_fonte_fondi_port"] = _fonte_def_port
+        c_ff1, c_ff2 = st.columns([1.4, 1.6])
+        with c_ff1:
+            fonte_fondi_port = st.selectbox(
+                "💳 Fonte Fondi (auto-rilevata, modificabile)",
+                OPZIONI_FONTE_FONDI,
+                key="sel_fonte_fondi_port",
+            )
+            _qc_port, _qn_port = _calcola_quote_fonte_fondi(fonte_fondi_port, _costo_stima_port, cassa_disp=_cassa_disp_port)
+        with c_ff2:
+            # Rilevamento automatico del motivo/segnale attivo appena cambia il ticker digitato
+            _tk_hint_port = str(new_ticker).strip().upper()
+            if st.session_state.get("_last_tk_motivo_port") != _tk_hint_port:
+                st.session_state["_last_tk_motivo_port"] = _tk_hint_port
+                st.session_state["sel_motivo_acq_port"] = _rileva_motivo_segnale_ticker(_tk_hint_port, "ACQUISTO")
+            if "sel_motivo_acq_port" not in st.session_state or st.session_state["sel_motivo_acq_port"] not in OPZIONI_MOTIVO_ACQUISTO:
+                st.session_state["sel_motivo_acq_port"] = "Manuale / Discrezionale"
+            new_motivo_acq = st.selectbox(
+                "🎯 Motivo Segnale (rilevato automaticamente, modificabile)",
+                OPZIONI_MOTIVO_ACQUISTO,
+                key="sel_motivo_acq_port",
+            )
         st.caption(
-            "Collegata direttamente al motore della Home Page Pilota Automatico (cache Market Data Hub, Hold-Score, "
-            "Scudo Tom Nash, protezione assoluta PAC e Cooldown Anti Ping-Pong 21 giorni). "
-            "Per aggiungere, mediare o rimuovere titoli usa il punto unico nella tab **💼 Portafoglio**."
+            f"💸 Comm. TR default: **€ {_comm_def_port:.2f}** ({'PAC gratuito' if new_tipo == 'PAC' else 'ordine Spot'}) • "
+            f"Cassa disponibile: **€ {_cassa_disp_port:,.2f}** → Da cassa: **€ {_qc_port:,.2f}** | Nuova liquidità: **€ {_qn_port:,.2f}**"
         )
-
-        # Carica o aggiorna al volo salute_map dalla cache Hub (zero chiamate lente)
-        salute_cons = st.session_state.get("home_salute_portafoglio") or {}
-        if not salute_cons:
-            with st.spinner("Caricamento metriche unificate dal Market Data Hub..."):
-                salute_cons = _valuta_salute_portafoglio_home(portafoglio, eurusd_rate)
-                st.session_state["home_salute_portafoglio"] = salute_cons
-
-        liq_reale_cons = round(max(0.0, float(calcola_liquidita_totale() or 0.0)), 2)
-        liq_sim_cons = round(liq_reale_cons + float(liq_aggiuntiva_sim or 0.0), 2)
-        cooldown_cons = _get_tickers_cooldown_vendite(21)
-        val_port_cons = sum(
-            float(p.get("Quantita", 0) or 0) * float(p.get("Prezzo_Attuale_EUR") or p.get("Prezzo_Medio") or 0)
-            for p in portafoglio
-        ) + liq_reale_cons
-
-        c_k1, c_k2, c_k3 = st.columns(3)
-        c_k1.metric("💵 Liquidità Reale Conto", f"€ {liq_reale_cons:,.2f}", help="Saldo cassa reale Trade Republic (al netto delle sole Quote Da Cassa)")
-        c_k2.metric("🏦 Disponibilità con Extra Sidebar", f"€ {liq_sim_cons:,.2f}", help="Liquidità reale + eventuale nuova liquidità digitata in sidebar")
-        c_k3.metric("🚫 Titoli in Cooldown (21gg)", str(len(cooldown_cons)), ", ".join(cooldown_cons.keys()) if cooldown_cons else "Nessuno")
-
-        st.markdown("---")
-        # 1) Classifica Hold-Score & Eleggibilità Piano B Qualitativo del Portafoglio
-        st.markdown("##### 📊 Classifica Hold-Score Portafoglio & Eleggibilità Switch (Piano B)")
-        righe_hs = []
-        for pos in portafoglio:
-            tk = str(pos.get("Ticker", "")).strip().upper()
-            if not tk:
-                continue
-            inf = salute_cons.get(tk) or {}
-            hs = _calcola_hold_score_posizione(pos, inf)
-            q_pac_p, q_spot_p = _calcola_ripartizione_pac_spot(pos)
-            pnl_p = float(inf.get("pnl_pct", pos.get("PnL_%", 0)) or 0)
-            rsi_v = float(inf.get("rsi", 50.0) or 50.0)
-            s_sc = int(inf.get("s_score", 50) or 50)
-            sec_b = int(inf.get("sec_buys") or 0)
-            scudo_tn = bool(inf.get("scudo_tom_nash"))
-            fase_s = str(inf.get("fase", "N/D"))
-            if pnl_p >= 35.0 or (pnl_p >= 25.0 and rsi_v > 72.0):
-                stato_sw = "💰 Fonte A (Raccolto 50%)"
-            elif q_spot_p <= 1e-6:
-                stato_sw = "🛡️ Protetto (Solo PAC)"
-            elif scudo_tn:
-                stato_sw = "🛡️ Protetto (Scudo Tom Nash)"
-            elif sec_b > 0:
-                stato_sw = f"🏛️ Protetto ({sec_b} acq SEC)"
-            elif ("FASE 2" in fase_s.upper()) and (inf.get("sopra_sma50") is True) and s_sc >= 70:
-                stato_sw = "🟢 Protetto (Fase 2 Forte)"
-            elif -3.0 <= pnl_p <= 12.0:
-                stato_sw = "🔄 Candidabile Fonte B (Solo Spot)"
-            else:
-                stato_sw = "⏸️ Hold / Monitora"
-            righe_hs.append({
-                "Ticker": tk,
-                "Hold-Score": f"{hs}/100",
-                "Tipo": _formatta_badge_tipo_posizione(pos, con_dettaglio=True),
-                "P&L %": f"{pnl_p:+.1f}%",
-                "S-Score": f"{s_sc}/100",
-                "Fase Weinstein": fase_s,
-                "Stato Piano B": stato_sw,
-            })
-        if righe_hs:
-            st.dataframe(pd.DataFrame(righe_hs), use_container_width=True, hide_index=True)
-
-        st.markdown("---")
-        # 2) Simulatore Priorità & Verifica Setup (collegato a "📌 Titoli da Acquistare (Priorità)")
-        st.markdown("##### 📌 Simulatore Priorità & Piano A / Piano B")
-        c_pr1, c_pr2 = st.columns([2.4, 1.0])
-        with c_pr1:
-            prio_console_txt = st.text_input(
-                "Ticker da valutare subito (pre-compilato dalla sidebar Priorità):",
-                value=str(st.session_state.get("titoli_priorita_input") or ""),
-                placeholder="es. PLTR, RKLB, NVDA",
-                key="inp_prio_console_eval",
-            )
-        with c_pr2:
-            st.markdown("<div style='height:26px;'></div>", unsafe_allow_html=True)
-            btn_eval_prio = st.button("🔎 Valuta con Motore Unificato", type="primary", use_container_width=True, key="btn_eval_prio_console")
-
-        if btn_eval_prio or prio_console_txt.strip():
-            if prio_console_txt.strip():
-                _, qqq_st_c, _ = _verifica_qqq_regime_verde()
-                esiti_c = _valuta_titoli_priorita_home(
-                    priorita_str=prio_console_txt,
-                    portafoglio=portafoglio,
-                    salute_map=salute_cons,
-                    val_totale_port=val_port_cons,
-                    eurusd_rate=eurusd_rate,
-                    spy_stato=str((semaforo_header or {}).get("stato", "giallo")).lower(),
-                    qqq_stato=qqq_st_c,
-                    pattern_alerts=st.session_state.get("pattern_alerts") or {},
-                    radar_rows=st.session_state.get("risultati_radar_ignition_80") or [],
-                    palantir_cands=st.session_state.get("ai_palantir_candidati") or [],
-                    liq_libera=liq_sim_cons,
-                )
-                for e_c in esiti_c:
-                    b_col = "#10B981" if e_c.get("pronto") else "#38BDF8"
-                    st.markdown(
-                        f"<div style='background:#131722; border:1px solid #334155; border-left:4px solid {b_col}; "
-                        f"border-radius:8px; padding:0.7rem 1rem; margin-bottom:0.5rem; color:#F8FAFC; font-size:0.92rem;'>"
-                        f"{e_c['testo']}</div>",
-                        unsafe_allow_html=True,
+        if st.button("✅ Conferma Acquisto in Portafoglio", type="primary", key="btn_add_port_direct"):
+            _tk_clean = str(new_ticker).strip().upper()
+            if _tk_clean and float(new_qta) > 0 and float(new_medio) > 0:
+                _trovato_m = False
+                # Fonde sempre sul ticker esistente con PMC fiscale unico Trade Republic,
+                # tracciando separatamente Quantita_PAC e Quantita_Spot
+                for _item_m in st.session_state.portafoglio:
+                    if str(_item_m.get("Ticker", "")).strip().upper() == _tk_clean:
+                        _q_old = float(_item_m.get("Quantita", 0) or 0)
+                        _pmc_old = float(_item_m.get("Prezzo_Medio", 0) or 0)
+                        _q_new = round(_q_old + float(new_qta), 6)
+                        _pmc_new = round(((_q_old * _pmc_old) + (float(new_qta) * float(new_medio))) / _q_new, 4)
+                        _aggiorna_ripartizione_acquisto(_item_m, float(new_qta), new_tipo)
+                        _item_m["Quantita"] = _q_new
+                        _item_m["Prezzo_Medio"] = _pmc_new
+                        _item_m["Valore_Carico"] = round(_q_new * _pmc_new, 2)
+                        _pe_es = float(_item_m.get("Prezzo_Attuale_EUR") or 0)
+                        if _pe_es > 0:
+                            _item_m["Valore_Attuale"] = round(_q_new * _pe_es, 2)
+                            _item_m["PnL_EUR"] = round(_item_m["Valore_Attuale"] - _item_m["Valore_Carico"], 2)
+                            _item_m["PnL_%"] = round(((_item_m["Valore_Attuale"] / _item_m["Valore_Carico"]) - 1) * 100, 2) if _item_m["Valore_Carico"] > 0 else 0.0
+                        _trovato_m = True
+                        salva_ultimo_agg_prezzi()
+                        salva_json(PORTAFOGLIO_FILE, st.session_state.portafoglio)
+                        registra_acquisto_storico(
+                            _tk_clean, new_tipo, float(new_qta), float(new_medio),
+                            nota="Mediazione PMC", motivo_segnale=new_motivo_acq, commissione_eur=_comm_def_port,
+                            fonte_fondi=fonte_fondi_port, quota_da_cassa=_qc_port, quota_nuova_liquidita=_qn_port,
+                        )
+                        break
+                if not _trovato_m:
+                    _q_n = round(float(new_qta), 6)
+                    _pm_n = round(float(new_medio), 4)
+                    st.session_state.portafoglio.append({
+                        "Ticker": _tk_clean,
+                        "Tipo": str(new_tipo),
+                        "Quantita": _q_n,
+                        "Quantita_PAC": _q_n if new_tipo == "PAC" else 0.0,
+                        "Quantita_Spot": _q_n if new_tipo == "Spot" else 0.0,
+                        "Prezzo_Medio": _pm_n,
+                        "Valore_Carico": round(_q_n * _pm_n, 2),
+                        "Prezzo_Attuale_EUR": _pm_n,
+                        "Valore_Attuale": round(_q_n * _pm_n, 2),
+                        "PnL_EUR": 0.0,
+                        "PnL_%": 0.0,
+                        "Fonte_Fondi": fonte_fondi_port,
+                        "Data_Acquisto": _now_italia().strftime("%Y-%m-%d")
+                    })
+                    salva_ultimo_agg_prezzi()
+                    salva_json(PORTAFOGLIO_FILE, st.session_state.portafoglio)
+                    registra_acquisto_storico(
+                        _tk_clean, new_tipo, _q_n, _pm_n,
+                        nota="Nuovo Acquisto", motivo_segnale=new_motivo_acq, commissione_eur=_comm_def_port,
+                        fonte_fondi=fonte_fondi_port, quota_da_cassa=_qc_port, quota_nuova_liquidita=_qn_port,
                     )
-            else:
-                st.info("Inserisci uno o più ticker (separati da virgola) per valutarli con Super-Score, 3 Scudi e Piano A/B.")
+                st.rerun()
 
-        st.markdown("---")
-        # 3) Stato DCA Doppio Binario coerente al 100% con la Home Page
-        st.markdown("##### 🧮 Verifica DCA Doppio Binario (Coerente con Home Page)")
-        pat_alerts_c = st.session_state.get("pattern_alerts") or {}
-        dca_c = _calcola_dca_doppio_binario(
-            portafoglio, salute_cons, pat_alerts_c, liq_sim_cons,
-            ignora_soglia_cassa=(liq_sim_cons < 40.0), importo_ref_piano_b=200.0
+    _msg_rld_port = st.session_state.pop("_msg_reload_disk", None)
+    if _msg_rld_port:
+        st.success(f"✅ {_msg_rld_port}")
+
+    for _p_chk in st.session_state.portafoglio:
+        _q_c = float(_p_chk.get('Quantita', 0) or 0)
+        _pmc_c = float(_p_chk.get('Prezzo_Medio', 0) or 0)
+        _pe_c = float(_p_chk.get('Prezzo_Attuale_EUR', 0) or 0)
+        if _q_c > 0 and _pmc_c > 0:
+            _p_chk['Valore_Carico'] = round(_q_c * _pmc_c, 2)
+            if _pe_c > 0:
+                _p_chk['Valore_Attuale'] = round(_q_c * _pe_c, 2)
+                _p_chk['PnL_EUR'] = round(_p_chk['Valore_Attuale'] - _p_chk['Valore_Carico'], 2)
+                _p_chk['PnL_%'] = round(((_p_chk['Valore_Attuale'] / _p_chk['Valore_Carico']) - 1) * 100, 2)
+
+    with st.expander("🏦 Registra Versamento / Prelievo Cassa (Liquidità Conto)", expanded=False):
+        st.caption(
+            "Quando versi nuova liquidità su Trade Republic (o prelevi), registrala qui: "
+            "aggiorna subito la **Liquidità Libera** e il **Capitale Versato** senza falsare mai il P&L % delle azioni."
         )
-        if dca_c is not None:
-            mult_c = f" • {dca_c['badge_multipli']}" if dca_c.get("badge_multipli") else ""
-            nota_cassa_c = (
-                f"su disponibilità € {liq_sim_cons:,.2f}"
-                if liq_sim_cons >= 40.0
-                else "simulato su € 200 di nuova liquidità (cassa reale € 0)"
-            )
-            st.success(
-                f"💡 **{dca_c['ticker']} ({dca_c['pnl_pct']:+.1f}%)** — {dca_c['motivo']} "
-                f"(S-Score {dca_c['s_score']}/100{mult_c}; {nota_cassa_c}): "
-                f"PMC € {dca_c['pmc_old']:.2f} → € {dca_c['pmc_new']:.2f} | "
-                f"Rimbalzo al pareggio +{dca_c['rimb_prima']:.1f}% → +{dca_c['rimb_dopo']:.1f}%."
-            )
-        else:
-            st.info("⏸️ Nessun candidato DCA attivo oggi (nessun titolo sano soddisfa i filtri Binario 1/2, efficacia ≥ 6 pt e assenza Cooldown 21gg).")
-        st.markdown("---")
-
-
-with tab_scanner:
-    if st.session_state.get('semaforo_mercato') is None:
-        st.session_state.semaforo_mercato = calcola_semaforo_mercato()
-    semaforo = st.session_state.semaforo_mercato
-    _dd52 = semaforo.get("spy_drawdown_pct")
-    _zona_tn_s = str(semaforo.get("zona_sconto_tom_nash") or "normale").upper()
-    _dd52_txt = f" | SPY Drawdown 52w (Tom Nash): {float(_dd52):.1f}% [{_zona_tn_s}]" if _dd52 is not None else ""
-    if semaforo['stato'] == 'verde':
-        st.markdown(f'<div class="semaforo-box semaforo-verde"><h2 style="margin:0; color:white;">{semaforo["messaggio"]}</h2><p style="margin:0.5rem 0 0 0; color:#d1fae5;">SPY: ${semaforo["spy_prezzo"]} | SMA10: ${semaforo["spy_sma10"]} | VIX: {semaforo["vix"]}{_dd52_txt}</p></div>', unsafe_allow_html=True)
-    elif semaforo['stato'] == 'rosso':
-        st.markdown(f'<div class="semaforo-box semaforo-rosso"><h2 style="margin:0; color:white;">{semaforo["messaggio"]}</h2><p style="margin:0.5rem 0 0 0; color:#fee2e2;">SPY: ${semaforo["spy_prezzo"]} | SMA10: ${semaforo["spy_sma10"]} | VIX: {semaforo["vix"]}{_dd52_txt}</p></div>', unsafe_allow_html=True)
-    else:
-        st.markdown(f'<div class="semaforo-box semaforo-giallo"><h2 style="margin:0; color:white;">{semaforo["messaggio"]}</h2><p style="margin:0.5rem 0 0 0; color:#fef3c7;">SPY: ${semaforo["spy_prezzo"]} | SMA10: ${semaforo["spy_sma10"]} | VIX: {semaforo["vix"]}{_dd52_txt}</p></div>', unsafe_allow_html=True)
-    render_banner_termometro_tom_nash(semaforo)
-    st.markdown("---")
-    if st.button("🔄 Aggiorna Semaforo"):
-        st.session_state.semaforo_mercato = calcola_semaforo_mercato()
-        st.rerun()
-    st.markdown("---")
-    if st.session_state.dashboard_stats:
-        stats = st.session_state.dashboard_stats
-        col_d1, col_d2, col_d3 = st.columns(3)
-        col_d1.metric("🟢 Segnali BY", stats['by_count'], ", ".join(stats['by_tickers']) if stats['by_tickers'] else "Nessuno")
-        col_d2.metric("🟡 In Accumulo", stats['hold_count'], ", ".join(stats['hold_tickers']) if stats['hold_tickers'] else "Nessuno")
-        col_d3.metric("🔴 Segnali SELL", stats['sell_count'], ", ".join(stats['sell_tickers']) if stats['sell_tickers'] else "Nessuno")
-        if stats['earnings_warnings']:
-            st.warning(f"⚠️ **Attenzione Utili**: {', '.join(stats['earnings_warnings'])}")
-        if stats.get('by_fabio_tickers'):
-            st.markdown("---")
-            st.subheader("🚨 SEGNALI BY FABIO RILEVATI (Ingresso Matematico)")
-            st.markdown(f"""
-            <div class="signal-box signal-fabio">
-                <h3 style="margin: 0;">🟢 {len(stats['by_fabio_tickers'])} Titoli con segnale BY FABIO</h3>
-                <p style="margin: 0.8rem 0 0 0; font-size: 1.3rem; font-weight: bold;"><strong>{', '.join(stats['by_fabio_tickers'])}</strong></p>
-                <p style="margin: 0.5rem 0 0 0; font-size: 1.05rem; opacity: 0.9;">✅ Ingresso matematicamente validato: Fortezza (S-Score ≥ 70) + Grafico (Breakout/Pullback)</p>
-                <p style="margin: 0.3rem 0 0 0; font-size: 0.95rem; color: #F59E0B;">🎯 Priorità 1 - Allocazione 45% del capitale disponibile</p>
-            </div>
-            """, unsafe_allow_html=True)
-        if stats.get('error_tickers'):
-            st.markdown("---")
-            st.subheader("❌ Titoli con Errori di Scansione")
-            for err in stats['error_tickers']:
-                st.warning(f"⚠️ {err}")
-        if stats.get('smci_tickers'):
-            st.markdown("---")
-            st.subheader("🎯 TITOLI TIPOLOGIA 'SMCI' RILEVATI (Pattern Accumulo Fortezza)")
-            st.markdown(f"""
-            <div class="signal-box signal-blue">
-                <h3 style="margin: 0; color: #dbeafe;">🧬 {len(stats['smci_tickers'])} Titoli con geometria SMCI</h3>
-                <p style="margin: 0.5rem 0 0 0; font-size: 1.1rem; font-weight: bold; color: #dbeafe;">{', '.join(stats['smci_tickers'])}</p>
-                <p style="margin: 0.3rem 0 0 0; font-size: 0.9rem; opacity: 0.9;">S-Score ≥ 75 | FASE 1 | Prezzo &lt; SMA50 | RSI 35-50. Valutazione manuale del Capitano.</p>
-            </div>
-            """, unsafe_allow_html=True)
-        if st.session_state.get('extended_hours_alerts'):
-            st.markdown("---")
-            st.subheader("⚡ ALERT MOVIMENTI ANOMALI (Fuori Orario)")
-            col_a1, col_a2 = st.columns(2)
-            for idx, alert in enumerate(st.session_state.extended_hours_alerts):
-                box_class = "signal-green" if alert['variazione'] > 0 else "signal-red"
-                html_block = f"""<div class="signal-box {box_class}"><h4 style="margin:0">{alert['colore']} {alert['ticker']} - {alert['sessione']}</h4><p style="margin:0.5rem 0">Variazione: <strong>{alert['variazione']:+.2f}%</strong> | Prezzo: €{alert['prezzo_eur']:.2f}</p></div>"""
-                if idx % 2 == 0:
-                    col_a1.markdown(html_block, unsafe_allow_html=True)
-                else:
-                    col_a2.markdown(html_block, unsafe_allow_html=True)
-        if st.session_state.pyramiding_alerts:
-            st.markdown("---")
-            st.subheader("🟢 Opportunità Pyramiding")
-            for alert in st.session_state.pyramiding_alerts:
-                pyr = alert['pyramiding']
-                st.markdown(f"""<div class="signal-box signal-green"><h4 style="margin:0">{alert['ticker']} ({alert['tipo']})</h4><p style="margin:0.5rem 0">💶 Capitale: ~{pyr['capitale']}€ | 📊 Azioni: {pyr['azioni']} | 🛑 Stop: {pyr['stop_loss']}€ | 🎯 Target: {pyr['target']}€</p></div>""", unsafe_allow_html=True)
-        if st.session_state.get('zona_interesse_alerts'):
-            st.markdown("---")
-            st.subheader("🟡 Zona di Interesse (Supporto SMA 200)")
-            for alert in st.session_state.zona_interesse_alerts:
-                st.markdown(f"""<div class="signal-box signal-yellow"><h4 style="margin:0">🟡 {alert['ticker']} (S-Score: {alert['s_score']})</h4><p style="margin:0.5rem 0">💶 Prezzo: {alert['prezzo_attuale_eur']}€ | 🛡️ SMA 200: {alert['sma200_eur']}€ (Distanza: {alert['distanza_pct']}%)</p></div>""", unsafe_allow_html=True)
-        if st.session_state.get('take_profit_alerts'):
-            st.markdown("---")
-            st.subheader("🎯 Allerta Take Profit")
-            for alert in st.session_state.take_profit_alerts:
-                st.markdown(f"""<div class="signal-box signal-red"><h4 style="margin:0">🔴 {alert['ticker']} ({alert['tipo']}) - RSI: {alert['rsi']}</h4><p style="margin:0.5rem 0">💶 Prezzo: {alert['prezzo_attuale_eur']}€ | 📈 Gain: <span style="color:#089981;font-weight:bold">+{alert['gain_pct']}%</span></p></div>""", unsafe_allow_html=True)
-        st.markdown("---")
-        st.subheader("⚠️ Watchlist Breakout Imminente")
-        st.markdown("### 🚀 Radar IGNITION — Inizio Salita (80 Titoli)")
-        _c_ig1, _c_ig2 = st.columns([2.5, 1])
-        with _c_ig1:
-            st.caption("Scansiona i migliori 80 titoli USA + Watchlist alla ricerca di Squeeze Bollinger, riconquista SMA 20, supporto VPOC Balene e volumi >= 1.35x.")
-        with _c_ig2:
-            _avvia_ig = st.button("🚀 Scansiona Radar IGNITION", type="primary", key="btn_run_ignition_80", use_container_width=True)
-        if _avvia_ig:
-            _pb_ig = st.progress(0, text="Scansione Radar IGNITION in corso...")
-            esegui_radar_ignition_80(
-                watchlist_str=str(st.session_state.get('tickers_input') or impostazioni.get('lista_ticker_default', '')),
-                ohlc_map=None,
-                progress_bar=_pb_ig,
-            )
-            _pb_ig.empty()
-        if "risultati_radar_ignition_80" in st.session_state:
-            _res_ig = st.session_state["risultati_radar_ignition_80"]
-            if _res_ig:
-                st.success(f"🔥 Trovati **{len(_res_ig)}** titoli in fase di partenza (IGNITION):")
-                st.dataframe(pd.DataFrame(_res_ig), use_container_width=True, hide_index=True)
+        _vc1, _vc2, _vc3 = st.columns([1.0, 1.0, 1.6])
+        with _vc1:
+            _tipo_mov_ui = st.selectbox("Tipo Movimento", ["➕ Versamento Cassa", "➖ Prelievo Cassa"], key="sel_v3_tipo_mov_cassa")
+        with _vc2:
+            _imp_mov_ui = st.number_input("Importo (€)", min_value=1.0, value=100.0, step=50.0, format="%.2f", key="num_v3_imp_mov_cassa")
+        with _vc3:
+            _nota_mov_ui = st.text_input("Nota (opzionale)", placeholder="es. Bonifico mensile Trade Republic", key="txt_v3_nota_mov_cassa")
+        if st.button("✅ Conferma Movimento Cassa", type="primary", key="btn_v3_salva_mov_cassa"):
+            _tm_code = "VERSAMENTO" if "Versamento" in _tipo_mov_ui else "PRELIEVO"
+            _ok_mc, _msg_mc = registra_movimento_cassa(_imp_mov_ui, tipo_mov=_tm_code, nota=_nota_mov_ui)
+            if _ok_mc:
+                st.success(f"✅ {_msg_mc}")
+                st.rerun()
             else:
-                st.info("Nessun titolo in partenza IGNITION rilevato in questo momento sugli 80 titoli.")
+                st.error(f"⚠️ {_msg_mc}")
 
-        port_scan_ref = st.session_state.portafoglio or list()
-        breakout_tickers = trova_breakout_imminenti(port_scan_ref, eurusd_rate)
-        if breakout_tickers:
-            st.info(f"🎯 Trovati {len(breakout_tickers)} titoli con breakout imminente")
-            for bt in breakout_tickers:
-                st.markdown(f"""
-                <div class="breakout-card">
-                    <div style="display: flex; justify-content: space-between; align-items: center;">
-                        <div><strong style="font-size: 1.2rem;">🟡 {bt['ticker']}</strong><span style="margin-left: 10px; color: #F59E0B;">Breakout Imminente</span></div>
-                        <div style="text-align: right;">
-                            <div style="font-size: 0.9rem; color: #FEF3C7;">Prezzo: €{bt['prezzo']:.2f} | SMA50: €{bt['sma50']:.2f}</div>
-                            <div style="font-size: 0.9rem; color: #FEF3C7;">Distanza: -{bt['distanza_sma50']}% | RSI: {bt['rsi']:.0f} (↑ da {bt['rsi_5gg_fa']:.0f}) | Vol: {bt['volume_ratio']:.2f}x</div>
-                        </div>
-                    </div>
-                </div>
-                """, unsafe_allow_html=True)
+    with st.expander("📊 Classifica Hold-Score Portafoglio & Simulatore Priorità (Piano B)", expanded=False):
+        portafoglio = st.session_state.portafoglio or list()
+        if not portafoglio:
+            st.warning('⚠️ Portafoglio vuoto.')
         else:
-            st.info("Nessun titolo con breakout imminente al momento.")
-        if st.session_state.scansione_completata:
-            st.markdown("---")
-            tab_f, tab_c, tab_m, tab_p = st.tabs(["🏰 Fortezza Reale", "🎪 Arena Cavalli Pazzi", "👁️ Da Monitorare (HOLD)", "🤖 Setup Palantir"])
-            with tab_f:
-                st.subheader("Asset Strutturali (S-Score > 60, Fase 2)")
-                if st.session_state.df_fortezza is not None:
-                    st.dataframe(uniforma_tabella_scanner(st.session_state.df_fortezza), use_container_width=True, height=400)
-                else:
-                    st.info("Nessun titolo in Fortezza.")
-            with tab_c:
-                st.subheader("Arena Speculativa (S-Score 40-60, Vol > +60%, Fase 1/2, Figura Z)")
-                if st.session_state.df_cavalli is not None:
-                    st.dataframe(uniforma_tabella_scanner(st.session_state.df_cavalli), use_container_width=True, height=400)
-                else:
-                    st.info("Nessun titolo ha superato i 3 filtri rigidi.")
-            with tab_m:
-                st.subheader("👁️ Watchlist Permanente - Titoli da Monitorare")
-                if st.session_state.df_monitor is not None:
-                    st.dataframe(uniforma_tabella_scanner(st.session_state.df_monitor), use_container_width=True, height=400)
-                else:
-                    st.info("La watchlist è vuota.")
-            with tab_p:
-                st.subheader("🤖 Setup Palantir (Growth Esplosiva + Sconto Irrazionale)")
-                st.markdown("*Filtri: S-Score ≥ 75, Revenue Growth ≥ 20%, PEG < 1.5, RSI < 45, Distanza SMA 200 ≤ 5%*")
-                if st.session_state.df_palantir is not None and not st.session_state.df_palantir.empty:
-                    st.dataframe(uniforma_tabella_scanner(st.session_state.df_palantir), use_container_width=True, height=400)
-                else:
-                    st.info("Nessun titolo soddisfa attualmente i rigorosi criteri del Setup Palantir. Avvia una scansione.")
-    else:
-        st.info("👆 Apri la barra laterale sinistra (freccia `>` in alto a sinistra) e clicca **🔴 AVVIA SCANSIONE** per caricare tutti i segnali e le tabelle.")
+            st.markdown("#### 🧭 Console Unificata — Piano B Qualitativo, Simulatore Priorità & DCA")
+            st.caption(
+                "Collegata direttamente al motore della Home Page Pilota Automatico (cache Market Data Hub, Hold-Score, "
+                "Scudo Tom Nash, protezione assoluta PAC e Cooldown Anti Ping-Pong 21 giorni). "
+                "Per aggiungere, mediare o rimuovere titoli usa il punto unico nella tab **💼 Portafoglio**."
+            )
 
-with tab_analisi:
+            # Carica o aggiorna al volo salute_map dalla cache Hub (zero chiamate lente)
+            salute_cons = st.session_state.get("home_salute_portafoglio") or {}
+            if not salute_cons:
+                with st.spinner("Caricamento metriche unificate dal Market Data Hub..."):
+                    salute_cons = _valuta_salute_portafoglio_home(portafoglio, eurusd_rate)
+                    st.session_state["home_salute_portafoglio"] = salute_cons
+
+            liq_reale_cons = round(max(0.0, float(calcola_liquidita_totale() or 0.0)), 2)
+            liq_sim_cons = round(liq_reale_cons + float(liq_aggiuntiva_sim or 0.0), 2)
+            cooldown_cons = _get_tickers_cooldown_vendite(21)
+            val_port_cons = sum(
+                float(p.get("Quantita", 0) or 0) * float(p.get("Prezzo_Attuale_EUR") or p.get("Prezzo_Medio") or 0)
+                for p in portafoglio
+            ) + liq_reale_cons
+
+            c_k1, c_k2, c_k3 = st.columns(3)
+            c_k1.metric("💵 Liquidità Reale Conto", f"€ {liq_reale_cons:,.2f}", help="Saldo cassa reale Trade Republic (al netto delle sole Quote Da Cassa)")
+            c_k2.metric("🏦 Disponibilità con Extra Sidebar", f"€ {liq_sim_cons:,.2f}", help="Liquidità reale + eventuale nuova liquidità digitata in sidebar")
+            c_k3.metric("🚫 Titoli in Cooldown (21gg)", str(len(cooldown_cons)), ", ".join(cooldown_cons.keys()) if cooldown_cons else "Nessuno")
+
+            st.markdown("---")
+            # 1) Classifica Hold-Score & Eleggibilità Piano B Qualitativo del Portafoglio
+            st.markdown("##### 📊 Classifica Hold-Score Portafoglio & Eleggibilità Switch (Piano B)")
+            righe_hs = []
+            for pos in portafoglio:
+                tk = str(pos.get("Ticker", "")).strip().upper()
+                if not tk:
+                    continue
+                inf = salute_cons.get(tk) or {}
+                hs = _calcola_hold_score_posizione(pos, inf)
+                q_pac_p, q_spot_p = _calcola_ripartizione_pac_spot(pos)
+                pnl_p = float(inf.get("pnl_pct", pos.get("PnL_%", 0)) or 0)
+                rsi_v = float(inf.get("rsi", 50.0) or 50.0)
+                s_sc = int(inf.get("s_score", 50) or 50)
+                sec_b = int(inf.get("sec_buys") or 0)
+                scudo_tn = bool(inf.get("scudo_tom_nash"))
+                fase_s = str(inf.get("fase", "N/D"))
+                if pnl_p >= 35.0 or (pnl_p >= 25.0 and rsi_v > 72.0):
+                    stato_sw = "💰 Fonte A (Raccolto 50%)"
+                elif q_spot_p <= 1e-6:
+                    stato_sw = "🛡️ Protetto (Solo PAC)"
+                elif scudo_tn:
+                    stato_sw = "🛡️ Protetto (Scudo Tom Nash)"
+                elif sec_b > 0:
+                    stato_sw = f"🏛️ Protetto ({sec_b} acq SEC)"
+                elif ("FASE 2" in fase_s.upper()) and (inf.get("sopra_sma50") is True) and s_sc >= 70:
+                    stato_sw = "🟢 Protetto (Fase 2 Forte)"
+                elif -3.0 <= pnl_p <= 12.0:
+                    stato_sw = "🔄 Candidabile Fonte B (Solo Spot)"
+                else:
+                    stato_sw = "⏸️ Hold / Monitora"
+                righe_hs.append({
+                    "Ticker": tk,
+                    "Hold-Score": f"{hs}/100",
+                    "Tipo": _formatta_badge_tipo_posizione(pos, con_dettaglio=True),
+                    "P&L %": f"{pnl_p:+.1f}%",
+                    "S-Score": f"{s_sc}/100",
+                    "Fase Weinstein": fase_s,
+                    "Stato Piano B": stato_sw,
+                })
+            if righe_hs:
+                st.dataframe(pd.DataFrame(righe_hs), use_container_width=True, hide_index=True)
+
+            st.markdown("---")
+            # 2) Simulatore Priorità & Verifica Setup (collegato a "📌 Titoli da Acquistare (Priorità)")
+            st.markdown("##### 📌 Simulatore Priorità & Piano A / Piano B")
+            c_pr1, c_pr2 = st.columns([2.4, 1.0])
+            with c_pr1:
+                prio_console_txt = st.text_input(
+                    "Ticker da valutare subito (pre-compilato dalla sidebar Priorità):",
+                    value=str(st.session_state.get("titoli_priorita_input") or ""),
+                    placeholder="es. PLTR, RKLB, NVDA",
+                    key="inp_prio_console_eval",
+                )
+            with c_pr2:
+                st.markdown("<div style='height:26px;'></div>", unsafe_allow_html=True)
+                btn_eval_prio = st.button("🔎 Valuta con Motore Unificato", type="primary", use_container_width=True, key="btn_eval_prio_console")
+
+            if btn_eval_prio or prio_console_txt.strip():
+                if prio_console_txt.strip():
+                    _, qqq_st_c, _ = _verifica_qqq_regime_verde()
+                    esiti_c = _valuta_titoli_priorita_home(
+                        priorita_str=prio_console_txt,
+                        portafoglio=portafoglio,
+                        salute_map=salute_cons,
+                        val_totale_port=val_port_cons,
+                        eurusd_rate=eurusd_rate,
+                        spy_stato=str((semaforo_header or {}).get("stato", "giallo")).lower(),
+                        qqq_stato=qqq_st_c,
+                        pattern_alerts=st.session_state.get("pattern_alerts") or {},
+                        radar_rows=st.session_state.get("risultati_radar_ignition_80") or [],
+                        palantir_cands=st.session_state.get("ai_palantir_candidati") or [],
+                        liq_libera=liq_sim_cons,
+                    )
+                    for e_c in esiti_c:
+                        b_col = "#10B981" if e_c.get("pronto") else "#38BDF8"
+                        st.markdown(
+                            f"<div style='background:#131722; border:1px solid #334155; border-left:4px solid {b_col}; "
+                            f"border-radius:8px; padding:0.7rem 1rem; margin-bottom:0.5rem; color:#F8FAFC; font-size:0.92rem;'>"
+                            f"{e_c['testo']}</div>",
+                            unsafe_allow_html=True,
+                        )
+                else:
+                    st.info("Inserisci uno o più ticker (separati da virgola) per valutarli con Super-Score, 3 Scudi e Piano A/B.")
+
+            st.markdown("---")
+            # 3) Stato DCA Doppio Binario coerente al 100% con la Home Page
+            st.markdown("##### 🧮 Verifica DCA Doppio Binario (Coerente con Home Page)")
+            pat_alerts_c = st.session_state.get("pattern_alerts") or {}
+            dca_c = _calcola_dca_doppio_binario(
+                portafoglio, salute_cons, pat_alerts_c, liq_sim_cons,
+                ignora_soglia_cassa=(liq_sim_cons < 40.0), importo_ref_piano_b=200.0
+            )
+            if dca_c is not None:
+                mult_c = f" • {dca_c['badge_multipli']}" if dca_c.get("badge_multipli") else ""
+                nota_cassa_c = (
+                    f"su disponibilità € {liq_sim_cons:,.2f}"
+                    if liq_sim_cons >= 40.0
+                    else "simulato su € 200 di nuova liquidità (cassa reale € 0)"
+                )
+                st.success(
+                    f"💡 **{dca_c['ticker']} ({dca_c['pnl_pct']:+.1f}%)** — {dca_c['motivo']} "
+                    f"(S-Score {dca_c['s_score']}/100{mult_c}; {nota_cassa_c}): "
+                    f"PMC € {dca_c['pmc_old']:.2f} → € {dca_c['pmc_new']:.2f} | "
+                    f"Rimbalzo al pareggio +{dca_c['rimb_prima']:.1f}% → +{dca_c['rimb_dopo']:.1f}%."
+                )
+            else:
+                st.info("⏸️ Nessun candidato DCA attivo oggi (nessun titolo sano soddisfa i filtri Binario 1/2, efficacia ≥ 6 pt e assenza Cooldown 21gg).")
+            st.markdown("---")
+
+
+
+# ------------------------------------------------------------------------------
+# SEZIONE 2: 🔍 ANALISI SINGOLA & GRAFICO PRO (+ SONAR OPZIONI + SIMULATORE)
+# ------------------------------------------------------------------------------
+elif _sez_att == "analisi":
     st.subheader("🔍 Analisi Singola & Grafico")
     col_in1, col_in2 = st.columns([2, 1])
     with col_in1:
@@ -12687,6 +12663,9 @@ with tab_analisi:
             unsafe_allow_html=True,
         )
         st.markdown("---")
+        # Card 🎯 Sonar Opzioni Balene (gratis via Yahoo Finance, cache 15 min)
+        render_card_sonar_opzioni(_tk_an)
+        st.markdown("---")
         st.subheader("💰 Simulatore di Acquisto Intelligente")
         col_sim1, col_sim2 = st.columns([2, 1])
         with col_sim1:
@@ -12931,7 +12910,352 @@ with tab_analisi:
                 st.session_state.grafico_ticker = None
                 st.session_state.grafico_prezzo_medio = None
                 st.rerun()
-with tab_registro:
+
+# ------------------------------------------------------------------------------
+# SEZIONE 3: 📡 RADAR & FORTEZZA (BACHECA + PATTERN + SCANNER + CHECK 4 REGOLE)
+# ------------------------------------------------------------------------------
+elif _sez_att == "radar":
+    st.markdown("### 📡 Radar Mercato, Bacheca Segnali & Fortezza Reale")
+    pattern_engine.render_sezione_pattern_riepilogo(st, st.session_state.get("pattern_alerts"))
+
+    st.markdown("---")
+    # Bacheca Segnali Attivi persistente (Fonte A Breakout Matrix + Fonte B Cluster Insider SEC)
+    render_bacheca_segnali_attivi(eurusd_rate)
+
+    st.markdown("---")
+    if st.session_state.get('extended_hours_alerts'):
+        st.subheader('⚡ ALERT MOVIMENTI ANOMALI (Fuori Orario > ±5%)')
+        col_ex1, col_ex2 = st.columns(2)
+        for idx_ex, al_ex in enumerate(st.session_state.extended_hours_alerts):
+            bx_c = 'signal-green' if al_ex['variazione'] > 0 else 'signal-red'
+            htm_ex = f'<div class="signal-box {bx_c}"><h4 style="margin:0">{al_ex["colore"]} {al_ex["ticker"]} - ({al_ex["sessione"]})</h4><p style="margin:0.5rem 0">Variazione: <strong>{al_ex["variazione"]:+.2f}%</strong> | Prezzo: €{al_ex["prezzo_eur"]:.2f}</p></div>'
+            if idx_ex % 2 == 0:
+                col_ex1.markdown(htm_ex, unsafe_allow_html=True)
+            else:
+                col_ex2.markdown(htm_ex, unsafe_allow_html=True)
+        st.markdown('---')
+
+    st.markdown("---")
+    if st.session_state.get('semaforo_mercato') is None:
+        st.session_state.semaforo_mercato = calcola_semaforo_mercato()
+    semaforo = st.session_state.semaforo_mercato
+    _dd52 = semaforo.get("spy_drawdown_pct")
+    _zona_tn_s = str(semaforo.get("zona_sconto_tom_nash") or "normale").upper()
+    _dd52_txt = f" | SPY Drawdown 52w (Tom Nash): {float(_dd52):.1f}% [{_zona_tn_s}]" if _dd52 is not None else ""
+    if semaforo['stato'] == 'verde':
+        st.markdown(f'<div class="semaforo-box semaforo-verde"><h2 style="margin:0; color:white;">{semaforo["messaggio"]}</h2><p style="margin:0.5rem 0 0 0; color:#d1fae5;">SPY: ${semaforo["spy_prezzo"]} | SMA10: ${semaforo["spy_sma10"]} | VIX: {semaforo["vix"]}{_dd52_txt}</p></div>', unsafe_allow_html=True)
+    elif semaforo['stato'] == 'rosso':
+        st.markdown(f'<div class="semaforo-box semaforo-rosso"><h2 style="margin:0; color:white;">{semaforo["messaggio"]}</h2><p style="margin:0.5rem 0 0 0; color:#fee2e2;">SPY: ${semaforo["spy_prezzo"]} | SMA10: ${semaforo["spy_sma10"]} | VIX: {semaforo["vix"]}{_dd52_txt}</p></div>', unsafe_allow_html=True)
+    else:
+        st.markdown(f'<div class="semaforo-box semaforo-giallo"><h2 style="margin:0; color:white;">{semaforo["messaggio"]}</h2><p style="margin:0.5rem 0 0 0; color:#fef3c7;">SPY: ${semaforo["spy_prezzo"]} | SMA10: ${semaforo["spy_sma10"]} | VIX: {semaforo["vix"]}{_dd52_txt}</p></div>', unsafe_allow_html=True)
+    render_banner_termometro_tom_nash(semaforo)
+    st.markdown("---")
+    if st.button("🔄 Aggiorna Semaforo"):
+        st.session_state.semaforo_mercato = calcola_semaforo_mercato()
+        st.rerun()
+    st.markdown("---")
+    if st.session_state.dashboard_stats:
+        stats = st.session_state.dashboard_stats
+        col_d1, col_d2, col_d3 = st.columns(3)
+        col_d1.metric("🟢 Segnali BY", stats['by_count'], ", ".join(stats['by_tickers']) if stats['by_tickers'] else "Nessuno")
+        col_d2.metric("🟡 In Accumulo", stats['hold_count'], ", ".join(stats['hold_tickers']) if stats['hold_tickers'] else "Nessuno")
+        col_d3.metric("🔴 Segnali SELL", stats['sell_count'], ", ".join(stats['sell_tickers']) if stats['sell_tickers'] else "Nessuno")
+        if stats['earnings_warnings']:
+            st.warning(f"⚠️ **Attenzione Utili**: {', '.join(stats['earnings_warnings'])}")
+        if stats.get('by_fabio_tickers'):
+            st.markdown("---")
+            st.subheader("🚨 SEGNALI BY FABIO RILEVATI (Ingresso Matematico)")
+            st.markdown(f"""
+            <div class="signal-box signal-fabio">
+                <h3 style="margin: 0;">🟢 {len(stats['by_fabio_tickers'])} Titoli con segnale BY FABIO</h3>
+                <p style="margin: 0.8rem 0 0 0; font-size: 1.3rem; font-weight: bold;"><strong>{', '.join(stats['by_fabio_tickers'])}</strong></p>
+                <p style="margin: 0.5rem 0 0 0; font-size: 1.05rem; opacity: 0.9;">✅ Ingresso matematicamente validato: Fortezza (S-Score ≥ 70) + Grafico (Breakout/Pullback)</p>
+                <p style="margin: 0.3rem 0 0 0; font-size: 0.95rem; color: #F59E0B;">🎯 Priorità 1 - Allocazione 45% del capitale disponibile</p>
+            </div>
+            """, unsafe_allow_html=True)
+        if stats.get('error_tickers'):
+            st.markdown("---")
+            st.subheader("❌ Titoli con Errori di Scansione")
+            for err in stats['error_tickers']:
+                st.warning(f"⚠️ {err}")
+        if stats.get('smci_tickers'):
+            st.markdown("---")
+            st.subheader("🎯 TITOLI TIPOLOGIA 'SMCI' RILEVATI (Pattern Accumulo Fortezza)")
+            st.markdown(f"""
+            <div class="signal-box signal-blue">
+                <h3 style="margin: 0; color: #dbeafe;">🧬 {len(stats['smci_tickers'])} Titoli con geometria SMCI</h3>
+                <p style="margin: 0.5rem 0 0 0; font-size: 1.1rem; font-weight: bold; color: #dbeafe;">{', '.join(stats['smci_tickers'])}</p>
+                <p style="margin: 0.3rem 0 0 0; font-size: 0.9rem; opacity: 0.9;">S-Score ≥ 75 | FASE 1 | Prezzo &lt; SMA50 | RSI 35-50. Valutazione manuale del Capitano.</p>
+            </div>
+            """, unsafe_allow_html=True)
+        if st.session_state.get('extended_hours_alerts'):
+            st.markdown("---")
+            st.subheader("⚡ ALERT MOVIMENTI ANOMALI (Fuori Orario)")
+            col_a1, col_a2 = st.columns(2)
+            for idx, alert in enumerate(st.session_state.extended_hours_alerts):
+                box_class = "signal-green" if alert['variazione'] > 0 else "signal-red"
+                html_block = f"""<div class="signal-box {box_class}"><h4 style="margin:0">{alert['colore']} {alert['ticker']} - {alert['sessione']}</h4><p style="margin:0.5rem 0">Variazione: <strong>{alert['variazione']:+.2f}%</strong> | Prezzo: €{alert['prezzo_eur']:.2f}</p></div>"""
+                if idx % 2 == 0:
+                    col_a1.markdown(html_block, unsafe_allow_html=True)
+                else:
+                    col_a2.markdown(html_block, unsafe_allow_html=True)
+        if st.session_state.pyramiding_alerts:
+            st.markdown("---")
+            st.subheader("🟢 Opportunità Pyramiding")
+            for alert in st.session_state.pyramiding_alerts:
+                pyr = alert['pyramiding']
+                st.markdown(f"""<div class="signal-box signal-green"><h4 style="margin:0">{alert['ticker']} ({alert['tipo']})</h4><p style="margin:0.5rem 0">💶 Capitale: ~{pyr['capitale']}€ | 📊 Azioni: {pyr['azioni']} | 🛑 Stop: {pyr['stop_loss']}€ | 🎯 Target: {pyr['target']}€</p></div>""", unsafe_allow_html=True)
+        if st.session_state.get('zona_interesse_alerts'):
+            st.markdown("---")
+            st.subheader("🟡 Zona di Interesse (Supporto SMA 200)")
+            for alert in st.session_state.zona_interesse_alerts:
+                st.markdown(f"""<div class="signal-box signal-yellow"><h4 style="margin:0">🟡 {alert['ticker']} (S-Score: {alert['s_score']})</h4><p style="margin:0.5rem 0">💶 Prezzo: {alert['prezzo_attuale_eur']}€ | 🛡️ SMA 200: {alert['sma200_eur']}€ (Distanza: {alert['distanza_pct']}%)</p></div>""", unsafe_allow_html=True)
+        if st.session_state.get('take_profit_alerts'):
+            st.markdown("---")
+            st.subheader("🎯 Allerta Take Profit")
+            for alert in st.session_state.take_profit_alerts:
+                st.markdown(f"""<div class="signal-box signal-red"><h4 style="margin:0">🔴 {alert['ticker']} ({alert['tipo']}) - RSI: {alert['rsi']}</h4><p style="margin:0.5rem 0">💶 Prezzo: {alert['prezzo_attuale_eur']}€ | 📈 Gain: <span style="color:#089981;font-weight:bold">+{alert['gain_pct']}%</span></p></div>""", unsafe_allow_html=True)
+        st.markdown("---")
+        st.subheader("⚠️ Watchlist Breakout Imminente")
+        st.markdown("### 🚀 Radar IGNITION — Inizio Salita (80 Titoli)")
+        _c_ig1, _c_ig2 = st.columns([2.5, 1])
+        with _c_ig1:
+            st.caption("Scansiona i migliori 80 titoli USA + Watchlist alla ricerca di Squeeze Bollinger, riconquista SMA 20, supporto VPOC Balene e volumi >= 1.35x.")
+        with _c_ig2:
+            _avvia_ig = st.button("🚀 Scansiona Radar IGNITION", type="primary", key="btn_run_ignition_80", use_container_width=True)
+        if _avvia_ig:
+            _pb_ig = st.progress(0, text="Scansione Radar IGNITION in corso...")
+            esegui_radar_ignition_80(
+                watchlist_str=str(st.session_state.get('tickers_input') or impostazioni.get('lista_ticker_default', '')),
+                ohlc_map=None,
+                progress_bar=_pb_ig,
+            )
+            _pb_ig.empty()
+        if "risultati_radar_ignition_80" in st.session_state:
+            _res_ig = st.session_state["risultati_radar_ignition_80"]
+            if _res_ig:
+                st.success(f"🔥 Trovati **{len(_res_ig)}** titoli in fase di partenza (IGNITION):")
+                st.dataframe(pd.DataFrame(_res_ig), use_container_width=True, hide_index=True)
+            else:
+                st.info("Nessun titolo in partenza IGNITION rilevato in questo momento sugli 80 titoli.")
+
+        port_scan_ref = st.session_state.portafoglio or list()
+        breakout_tickers = trova_breakout_imminenti(port_scan_ref, eurusd_rate)
+        if breakout_tickers:
+            st.info(f"🎯 Trovati {len(breakout_tickers)} titoli con breakout imminente")
+            for bt in breakout_tickers:
+                st.markdown(f"""
+                <div class="breakout-card">
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                        <div><strong style="font-size: 1.2rem;">🟡 {bt['ticker']}</strong><span style="margin-left: 10px; color: #F59E0B;">Breakout Imminente</span></div>
+                        <div style="text-align: right;">
+                            <div style="font-size: 0.9rem; color: #FEF3C7;">Prezzo: €{bt['prezzo']:.2f} | SMA50: €{bt['sma50']:.2f}</div>
+                            <div style="font-size: 0.9rem; color: #FEF3C7;">Distanza: -{bt['distanza_sma50']}% | RSI: {bt['rsi']:.0f} (↑ da {bt['rsi_5gg_fa']:.0f}) | Vol: {bt['volume_ratio']:.2f}x</div>
+                        </div>
+                    </div>
+                </div>
+                """, unsafe_allow_html=True)
+        else:
+            st.info("Nessun titolo con breakout imminente al momento.")
+        if st.session_state.scansione_completata:
+            st.markdown("---")
+            tab_f, tab_c, tab_m = st.tabs(["🏰 Fortezza Reale", "🎪 Arena Cavalli Pazzi", "👁️ Da Monitorare (HOLD)"])
+            with tab_f:
+                st.subheader("Asset Strutturali (S-Score > 60, Fase 2)")
+                if st.session_state.df_fortezza is not None:
+                    st.dataframe(uniforma_tabella_scanner(st.session_state.df_fortezza), use_container_width=True, height=400)
+                else:
+                    st.info("Nessun titolo in Fortezza.")
+            with tab_c:
+                st.subheader("Arena Speculativa (S-Score 40-60, Vol > +60%, Fase 1/2, Figura Z)")
+                if st.session_state.df_cavalli is not None:
+                    st.dataframe(uniforma_tabella_scanner(st.session_state.df_cavalli), use_container_width=True, height=400)
+                else:
+                    st.info("Nessun titolo ha superato i 3 filtri rigidi.")
+            with tab_m:
+                st.subheader("👁️ Watchlist Permanente - Titoli da Monitorare")
+                if st.session_state.df_monitor is not None:
+                    st.dataframe(uniforma_tabella_scanner(st.session_state.df_monitor), use_container_width=True, height=400)
+                else:
+                    st.info("La watchlist è vuota.")
+        else:
+                    st.info("Nessun titolo soddisfa attualmente i rigorosi criteri del Setup Palantir. Avvia una scansione.")
+    else:
+        st.info("👆 Apri la barra laterale sinistra (freccia `>` in alto a sinistra) e clicca **🔴 AVVIA SCANSIONE** per caricare tutti i segnali e le tabelle.")
+
+
+    st.markdown("---")
+    with st.expander("🩺 Check 4 Regole su tutta la Watchlist (IGNITION • BY FABIO • BY • Tom Nash & PAC)", expanded=False):
+        st.subheader('🩺 Check 4 Regole (Tecnica & Tom Nash — IGNITION • BY FABIO • BY Standard • Tom Nash & PAC)')
+        st.caption('Lascia in bianco e clicca Controlla Tutta la Watchlist per filtrare tutti i 71 titoli, oppure inserisci ticker specifici.')
+        chk_in = st.text_input('Ticker specifici (opzionale, es. MU, GOOGL, META):', value='', key='txt_check_multi_regole')
+        f_col1, f_col2, f_col3 = st.columns([1.6, 1.3, 1.8])
+        with f_col1:
+            filtro_fase = st.selectbox('📊 Filtro Fase Weinstein', ['Tutte le Fasi', '✅ Solo Fase 2 (Rialzo)', '🧱 Solo Fase 1 (Accumulo)'], key='sel_fase_multi')
+        with f_col2:
+            st.write('')
+            solo_pre_ign = st.checkbox('⏳ Solo PRE-IGNITION', value=False, key='chk_pre_ign_multi')
+        with f_col3:
+            min_score = st.slider('🎯 S-Score Minimo (0 = Tutti)', 0, 100, 0, 5, key='sld_min_score_multi')
+        c_chk1, c_chk2, c_chk3 = st.columns([1.2, 1.8, 1.0])
+        with c_chk1:
+            if st.button('🔍 Avvia Check Ticker', key='btn_avvia_check_multi', type='primary', use_container_width=True):
+                t_man = [t.strip().upper() for t in chk_in.replace('\n', ',').split(',') if t.strip()]
+                st.session_state['_multi_check_list'] = t_man if t_man else _leggi_tutti_ticker_wl()
+        with c_chk2:
+            if st.button('📋 Controlla Tutta la Watchlist (~71)', key='btn_avvia_check_wl_all', use_container_width=True):
+                st.session_state['_multi_check_list'] = _leggi_tutti_ticker_wl()
+        with c_chk3:
+            if st.session_state.get('_multi_check_list'):
+                if st.button('✖️ Chiudi Check', key='btn_chiudi_check_multi', use_container_width=True):
+                    st.session_state.pop('_multi_check_list', None)
+                    st.rerun()
+        if st.session_state.get('_multi_check_list'):
+            if 'regia_tracker' in globals() and hasattr(regia_tracker, 'render_check_3_regole'):
+                import importlib; importlib.reload(regia_tracker); regia_tracker.render_check_3_regole(st.session_state['_multi_check_list'], eurusd_rate, solo_fase2=filtro_fase, min_score=min_score, solo_pre_ign=solo_pre_ign, rileva_fase_fn=rileva_fase_weinstein, portafoglio=st.session_state.get("portafoglio"), tom_nash_fn=_valuta_fondamentali_tom_nash)
+
+    with st.expander("🎯 Regia Acquisti Prioritizzata & Tracker Regia", expanded=False):
+        stats_riep = st.session_state.dashboard_stats
+        by_fabio_list = stats_riep.get('by_fabio_tickers', list()) if stats_riep else list()
+        by_std_list = [t for t in (stats_riep.get('by_tickers', list()) if stats_riep else list()) if t not in by_fabio_list]
+        tp_list = st.session_state.get('take_profit_alerts', list()) or list()
+        ign_list = (st.session_state.get('dashboard_stats') or {}).get('ignition_oggi', [])
+        st.subheader("🎯 Regia Acquisti Prioritizzata & Fonti di Finanziamento")
+        _taglia_ok = float(st.session_state.get("sim_importo_box", 200.0) or 200.0)
+        # Costruisce la mappa reale di Fase/S-Score/RSI/Earnings dai dati dell'ultima scansione
+        _df_m = _costruisci_mappa_metriche_scan()
+        _cassa_ok = float(_liq_net) if "_liq_net" in locals() else float(st.session_state.get("liquidita", 0.0) or 0.0)
+        _extra_ok = float(st.session_state.get("liq_aggiuntiva_sim", 0.0) or 0.0)
+        _escl_ok = {x.strip().upper() for x in re.split(r"[,;\s\n]+", str(esclusioni_input if "esclusioni_input" in locals() else "")) if x.strip()}
+        _cat_ok = {x.split(":")[0].strip().upper() for x in str(catalizzatori_input if "catalizzatori_input" in locals() else "").splitlines() if ":" in x}
+        _port_ok = portafoglio_attuale if "portafoglio_attuale" in locals() else st.session_state.get("portafoglio", [])
+        _piano_ok, _scart_ok = calcola_regia_acquisti(ign_list if "ign_list" in locals() else [], by_fabio_list if "by_fabio_list" in locals() else [], by_std_list if "by_std_list" in locals() else [], tp_list if "tp_list" in locals() else [], _port_ok, _df_m, _cassa_ok, _extra_ok, _escl_ok, _cat_ok, _taglia_ok, manual_l=[x.strip().upper() for x in re.split(r"[,;\s\n]+", str(st.session_state.get("titoli_priorita_input", ""))) if x.strip()])
+        if _piano_ok:
+            st.caption(f"Taglia per singolo ordine: **€ {_taglia_ok:,.2f}** | Allocazione automatica allineata a Tom Nash, protezione PAC & Cooldown 21gg:")
+            for _rk_i, _tk_i, _tp_i, _pt_i, _sc_i, _nt_i, _fn_i, _cp_i in _piano_ok:
+                _med = "🥇" if _rk_i == 1 else ("🥈" if _rk_i == 2 else ("🥉" if _rk_i == 3 else f"#{_rk_i}"))
+                _c1, _c2 = st.columns([1.1, 1.9])
+                with _c1:
+                    _m_card = regia_tracker._fetch_metriche_pro(_tk_i, eurusd_rate) if ('regia_tracker' in globals() and hasattr(regia_tracker, '_fetch_metriche_pro')) else None
+                    _pt_show = _m_card['pot_reale'] if _m_card else _pt_i
+                    _sl_txt_v = f"\n- **🛑 Stop Loss:** € {_m_card['sl_eur']:.2f} ({_m_card['sl_pct']:+.1f}%) | **🎯 T1:** € {_m_card['t1_eur']:.2f} (+{_m_card['t1_pct']:.1f}%) | **T2:** € {_m_card['t2_eur']:.2f} (+{_m_card['t2_pct']:.1f}%)" if _m_card else ""
+                    st.markdown(f"### {_med} {_tk_i} ({_tp_i})\n- **Stato:** {_nt_i}\n- **Potenziale:** {_pt_show:+.1f}% | **Score:** {_sc_i:.0f}{_sl_txt_v}")
+                    if 'regia_tracker' in globals() and hasattr(regia_tracker, 'render_stella_watchlist'):
+                        regia_tracker.render_stella_watchlist(_tk_i, f'regia_{_rk_i}')
+                with _c2:
+                    if _cp_i <= 0:
+                        st.success(f"✅ **Finanziato (€ {_taglia_ok:,.2f}):**\n" + "\n".join([f"- {x}" for x in _fn_i]))
+                    else:
+                        _parz = " + ".join(_fn_i) if _fn_i else "Portafoglio intatto (nessun titolo da vendere)"
+                        st.warning(f"🛡️ **Risorse insufficienti:** {_parz}. **Mancano € {_cp_i:,.2f}**: versa nuova liquidità dedicata oppure resta fermo.")
+        else:
+            st.info("Nessun segnale BUY supera oggi i filtri di qualità (potenziale ≥ +10%, regola mediazione e Cooldown 21gg).")
+        if _scart_ok:
+            with st.expander("🚫 Segnali BUY scartati dai filtri di qualità / Cooldown 21gg"):
+                for _sm in _scart_ok:
+                    st.markdown(f"- {_sm}")
+
+        import importlib; importlib.reload(regia_tracker)
+        regia_tracker.render_tracker_regia(_piano_ok, _port_ok, eurusd_rate, _taglia_ok)
+
+
+# ------------------------------------------------------------------------------
+# SEZIONE 4: 🏛️ INSIDER SEC (CLUSTER & MEGA INSIDER FORM 4)
+# ------------------------------------------------------------------------------
+elif _sez_att == "insider":
+    st.markdown("### 🕵️ Insider Tracker (SEC Form 4) & Stagionalità 10 Anni")
+    st.caption("Individua acquisti reali dei dirigenti (Cluster Buying) su titoli sottovalutati vicini ai minimi con stagionalità favorevole.")
+
+    col_ins1, col_ins2, col_ins3, col_ins4 = st.columns([1.3, 1, 1, 1])
+    with col_ins1:
+        solo_con_insider = st.checkbox("Solo con Acquisti Insider (90gg)", value=True)
+    with col_ins2:
+        min_s_score_ins = st.slider("S-Score minimo", 0, 90, 55, step=5)
+    with col_ins3:
+        max_dist_min = st.slider("Max dist. minimi 52w (%)", 5, 60, 30)
+    with col_ins4:
+        avvia_ins = st.button("🔍 Scansiona Insider & Minimi", type="primary", use_container_width=True)
+
+    if avvia_ins:
+        _wl_raw_ins = st.session_state.get('tickers_input') or (tickers_input if 'tickers_input' in locals() else '') or impostazioni.get('lista_ticker_default', '')
+        prog_bar = st.progress(0, text="Analisi transazioni Insider e minimi in corso...")
+        esegui_scansione_insider_sec(
+            watchlist_str=_wl_raw_ins,
+            portafoglio=st.session_state.get('portafoglio'),
+            solo_con_insider=solo_con_insider,
+            min_s_score=min_s_score_ins,
+            max_dist_min=max_dist_min,
+            include_panier_esteso=True,
+            max_docs_sec=12,
+            progress_bar=prog_bar,
+        )
+        prog_bar.empty()
+        if st.session_state.get('insider_promossi_oggi'):
+            st.info(f"📲 **Promossi in Watchlist MATRIX** (già saliti troppo, in attesa di pullback): {', '.join(st.session_state['insider_promossi_oggi'])}")
+
+    ins_res = st.session_state.get('insider_results', [])
+    if ins_res:
+        df_ins_view = pd.DataFrame(ins_res).drop(columns=['_buys', '_var_ins', '_last_buy_str', '_sec_dettagli'], errors='ignore')
+        if 'Scelta' in df_ins_view.columns:
+            cols_order = ['Scelta'] + [c for c in df_ins_view.columns if c != 'Scelta']
+            df_ins_view = df_ins_view[cols_order]
+        st.dataframe(df_ins_view, use_container_width=True, hide_index=True)
+    elif avvia_ins:
+        st.info("Nessun titolo trovato con i filtri attuali. Prova ad allargare la distanza dai minimi o deseleziona il filtro solo Insider.")
+
+    st.markdown("---")
+    st.markdown("#### 📅 Analisi Dettagliata Stagionalità & Grafico Singolo")
+    default_tk_ins = ins_res[0]['Ticker'] if ins_res else "TTMI"
+    c_sel1, c_sel2 = st.columns([1.5, 3])
+    with c_sel1:
+        tk_stag = st.text_input("Ticker da analizzare (es. TTMI, MTDR, BSX):", value=default_tk_ins).strip().upper()
+    if tk_stag:
+        df_stag_chart, stag_summary = calcola_stagionalita_10y(tk_stag)
+        det_singolo = analizza_insider_e_minimi(tk_stag)
+        _sec_tab_det = []
+        if det_singolo:
+            m1, m2, m3, m4 = st.columns(4)
+            _delta_ins = det_singolo.get('Valore Insider $', '$0') if det_singolo.get('_buys', 0) > 0 else det_singolo.get('Fonte', 'SEC Form 4')
+            m1.metric("Insider Buys (90gg)", det_singolo['Insider (90gg)'], _delta_ins)
+            m2.metric("Sconto Fair Value", str(det_singolo["Sconto FV %"]))
+            m3.metric("Distanza Min 52w", str(det_singolo["Dist. Min 52w %"]))
+            m4.metric("Stagionalità 60gg", stag_summary or "N/D")
+            _sec_tab_det = det_singolo.get('_sec_dettagli') or []
+        else:
+            # Anche su titoli con meno di 60 candele interroga comunque i Form 4 ufficiali SEC
+            _sec_fb = get_sec_insider_buys_90gg(tk_stag)
+            if isinstance(_sec_fb, dict) and _sec_fb.get("buys", 0) > 0:
+                st.metric("Insider Buys (90gg — SEC Form 4)", f"{_sec_fb['buys']} acq ({_sec_fb['num_insider']} dir.)", f"${_sec_fb['valore_usd']:,.0f}")
+                _sec_tab_det = _sec_fb.get("dettagli") or []
+        if _sec_tab_det:
+            st.markdown(f"**🕵️ Dettaglio Acquisti Insider Ufficiali (SEC Form 4 / 90gg) — {tk_stag}:**")
+            st.dataframe(pd.DataFrame(_sec_tab_det), use_container_width=True, hide_index=True)
+        else:
+            st.caption(f"🕵️ SEC Form 4 (90gg): nessun acquisto sul mercato aperto (codice P) rilevato per {tk_stag}.")
+        if df_stag_chart is not None and not df_stag_chart.empty:
+            colors_s = ['#089981' if v >= 0 else '#F23645' for v in df_stag_chart['Rendimento_Medio']]
+            fig_s = go.Figure(go.Bar(
+                x=df_stag_chart['Mese'],
+                y=df_stag_chart['Rendimento_Medio'],
+                marker_color=colors_s,
+                text=[f"{v:+.1f}%<br>({int(w)}% pos)" for v, w in zip(df_stag_chart['Rendimento_Medio'], df_stag_chart['Win_Rate'])],
+                textposition='outside'
+            ))
+            fig_s.update_layout(
+                title=f"Stagionalità Media Mensile 10 Anni — {tk_stag}",
+                height=380,
+                template="plotly_dark",
+                paper_bgcolor='#131722',
+                plot_bgcolor='#0B0E11',
+                margin=dict(l=15, r=15, t=45, b=20),
+                yaxis_title="Rendimento Medio %"
+            )
+            st.plotly_chart(fig_s, use_container_width=True, config={'displayModeBar': False})
+
+# ------------------------------------------------------------------------------
+# SEZIONE 5: 📋 REGISTRO & FLUSSI (GAIN 2026/MESE + CLASSIFICA + BILANCIO)
+# ------------------------------------------------------------------------------
+elif _sez_att == "registro":
     st.markdown("### 📅 Bilancio Mensile Flussi di Capitale")
     _bil_mesi = _calcola_bilancio_mensile_flussi()
     if _bil_mesi:
@@ -13187,292 +13511,12 @@ with tab_registro:
     else:
         st.info("Nessuna minusvalenza disponibile nel pool.")
 
-with tab_paper:
-    st.subheader("🤖 Portfolio Sperimentale AI (Paper Trading)")
-    st.markdown("Gestione virtuale basata sul **Setup Palantir**: S-Score ≥ 75, Growth ≥ 20%, PEG < 1.5, RSI < 45, Distanza SMA 200 ≤ 5%.")
-    paper_port = carica_json(PAPER_TRADING_FILE)
-    col_btn1, col_btn2 = st.columns([3, 1])
-    with col_btn1:
-        if st.button("🤖 Scansione AI: Cerca su Watchlist + Big Tech (fino a 3 setup)", type="primary"):
-            progress_bar = st.progress(0)
-            candidati_palantir, nuovi_trade, n_scansionati = esegui_scansione_ai_palantir(
-                watchlist_str=tickers_input,
-                period=period,
-                eurusd_rate=eurusd_rate,
-                ohlc_map=None,
-                scrivi_paper=True,
-                progress_bar=progress_bar,
-            )
-            progress_bar.empty()
-            if not candidati_palantir:
-                st.warning("⚠️ Nessun Setup Palantir trovato nella scansione estesa.")
-            elif nuovi_trade:
-                st.success(f"✅ Aggiunti {len(nuovi_trade)} titoli al Paper Trading: {', '.join([t['Ticker'] for t in nuovi_trade])}")
-                st.info(f"📊 Scansionati {n_scansionati} titoli (Watchlist + Big Tech). Trovati {len(candidati_palantir)} setup Palantir.")
-                st.rerun()
-            else:
-                st.info("ℹ️ Tutti i titoli Palantir rilevati sono già in portafoglio come 'Attivi'.")
-    st.markdown("---")
-    if paper_port:
-        df_paper = pd.DataFrame(paper_port)
-        pnl_virtuali, ultimo_segnale_col, stats_pnl_list = list(), list(), list()
-        aggiornato_json = False
-
-        for idx, row in df_paper.iterrows():
-            ticker = str(row.get('Ticker', '')).strip().upper()
-            stato_cur = str(row.get('Stato', 'Attivo'))
-            entry_eur = float(row.get('Entry', 0) or 0)
-            sl_eur = float(row.get('Stop_Loss', 0) or 0)
-            tg_eur = float(row.get('Target', 0) or 0)
-            dt_ing = str(row.get('Data_Ingresso', ''))[:10]
-
-            if stato_cur == 'Attivo' and ticker and entry_eur > 0:
-                try:
-                    # Usa la cache del Market Data Hub evitando download yf.Ticker().history() ridondanti
-                    hist_1y = _get_ohlc_from_hub(ticker, ohlc_map=None, period='1y')
-                    if hist_1y is not None and not hist_1y.empty:
-                        current_price_usd = float(hist_1y['Close'].dropna().iloc[-1])
-                        current_price_eur = current_price_usd / eurusd_rate
-
-                        sub_h = hist_1y[hist_1y.index.strftime('%Y-%m-%d') >= dt_ing] if dt_ing else hist_1y.tail(1)
-                        min_low_eur = float(sub_h['Low'].min()) / eurusd_rate if not sub_h.empty else current_price_eur
-                        max_high_eur = float(sub_h['High'].max()) / eurusd_rate if not sub_h.empty else current_price_eur
-
-                        if sl_eur > 0 and min_low_eur <= sl_eur:
-                            pnl_sl = ((sl_eur - entry_eur) / entry_eur) * 100
-                            df_paper.at[idx, 'Stato'] = 'Chiuso (SL)'
-                            pnl_virtuali.append(f"{pnl_sl:+.1f}%")
-                            ultimo_segnale_col.append(f"🛑 Stop €{sl_eur:.2f}")
-                            stats_pnl_list.append(pnl_sl)
-                            paper_port[idx]['Stato'] = 'Chiuso (SL)'
-                            paper_port[idx]['Prezzo_Uscita'] = sl_eur
-                            aggiornato_json = True
-                        elif tg_eur > 0 and max_high_eur >= tg_eur:
-                            pnl_tp = ((tg_eur - entry_eur) / entry_eur) * 100
-                            df_paper.at[idx, 'Stato'] = 'Chiuso (TP)'
-                            pnl_virtuali.append(f"{pnl_tp:+.1f}%")
-                            ultimo_segnale_col.append(f"🎯 Target €{tg_eur:.2f}")
-                            stats_pnl_list.append(pnl_tp)
-                            paper_port[idx]['Stato'] = 'Chiuso (TP)'
-                            paper_port[idx]['Prezzo_Uscita'] = tg_eur
-                            aggiornato_json = True
-                        else:
-                            pnl_pct = ((current_price_eur - entry_eur) / entry_eur) * 100
-                            pnl_virtuali.append(f"{pnl_pct:+.1f}%")
-                            stats_pnl_list.append(pnl_pct)
-                            sig_txt = format_ultimo_segnale_display(ticker, current_price_usd)
-                            m_dt = re.search(r'(\d{2})/(\d{2})/(\d{4})', str(sig_txt))
-                            if m_dt and dt_ing and f"{m_dt.group(3)}-{m_dt.group(2)}-{m_dt.group(1)}" < dt_ing:
-                                sig_txt = "In corso"
-                            ultimo_segnale_col.append(sig_txt)
-                    else:
-                        pnl_virtuali.append("N/D")
-                        ultimo_segnale_col.append("N/D")
-                except Exception:
-                    pnl_virtuali.append("N/D")
-                    ultimo_segnale_col.append("N/D")
-            else:
-                exit_eur = float(row.get('Prezzo_Uscita') or sl_eur or entry_eur)
-                pnl_ch = ((exit_eur - entry_eur) / entry_eur) * 100 if entry_eur > 0 else 0.0
-                pnl_virtuali.append(f"{pnl_ch:+.1f}%")
-                stats_pnl_list.append(pnl_ch)
-                if stato_cur == 'Chiuso':
-                    df_paper.at[idx, 'Stato'] = 'Chiuso (SL)'
-                ultimo_segnale_col.append(f"Chiuso @ €{exit_eur:.2f}")
-
-        if aggiornato_json:
-            salva_json(PAPER_TRADING_FILE, paper_port)
-
-        df_paper['P&L Virtuale'] = pnl_virtuali
-        df_paper['Ultimo Segnale'] = ultimo_segnale_col
-
-        stats_pnl_list = [x for x in stats_pnl_list if x is not None and not math.isnan(float(x))]
-        if stats_pnl_list:
-            win_count = sum(1 for x in stats_pnl_list if x > 0)
-            win_rate = (win_count / len(stats_pnl_list)) * 100
-            avg_ret = sum(stats_pnl_list) / len(stats_pnl_list)
-            tot_ret = sum(stats_pnl_list)
-            _taglia_sp = float(st.session_state.get("sim_importo_box", 200.0) or 200.0)
-            _pnl_lordo_eur = sum((_taglia_sp * (x / 100.0)) for x in stats_pnl_list)
-            _tasse_sp = sum(max(0.0, (_taglia_sp * (x / 100.0)) * 0.26) for x in stats_pnl_list)
-            _gain_netto_eur = round(_pnl_lordo_eur - _tasse_sp, 2)
-            cs1, cs2, cs3, cs4, cs5 = st.columns(5)
-            cs1.metric("🎯 Win Rate Strategia", f"{win_rate:.0f}%", f"{win_count} vincenti su {len(stats_pnl_list)}")
-            cs2.metric("📊 Rendimento Medio", f"{avg_ret:+.2f}%", "Per singolo trade")
-            cs3.metric("📈 P&L Cumulato", f"{tot_ret:+.1f}%", "Somma segnali")
-            cs4.metric("💶 Gain Netto (26%)", f"€ {_gain_netto_eur:+,.2f}", f"Su taglia €{_taglia_sp:.0f} (-€{_tasse_sp:.2f} tasse)")
-            cs5.metric("📁 Posizioni Tracciate", f"{len(stats_pnl_list)}", f"{sum(1 for s in df_paper['Stato'] if s == 'Attivo')} attive")
-
-        st.dataframe(df_paper[['Ticker', 'Entry', 'Stop_Loss', 'Target', 'Data_Ingresso', 'Stato', 'P&L Virtuale', 'Ultimo Segnale']], use_container_width=True, hide_index=True, height=340)
-        st.markdown("---")
-        st.subheader("🔒 Gestione Posizioni")
-        ticker_attivi = [p['Ticker'] for p in paper_port if p.get('Stato') == 'Attivo']
-        if ticker_attivi:
-            ticker_da_chiudere = st.selectbox("Seleziona Ticker da chiudere", ticker_attivi)
-            if st.button("Chiudi Posizione (Passa a Chiuso)"):
-                for p in paper_port:
-                    if p['Ticker'] == ticker_da_chiudere and p.get('Stato') == 'Attivo':
-                        p['Stato'] = 'Chiuso'
-                        p['Data_Uscita'] = datetime.now().strftime("%Y-%m-%d")
-                        try:
-                            _p_close_usd = float(yf.Ticker(ticker_da_chiudere).history(period='1d')['Close'].iloc[-1])
-                            p['Prezzo_Uscita'] = round(_p_close_usd / eurusd_rate, 2)
-                        except Exception:
-                            pass
-                salva_json(PAPER_TRADING_FILE, paper_port)
-                st.success(f"Posizione {ticker_da_chiudere} chiusa e archiviata.")
-                st.rerun()
-        else:
-            st.info("Nessuna posizione attiva da chiudere.")
-    else:
-        st.info("📭 Il portfolio sperimentale è vuoto. Usa il pulsante 'Scansione AI' per iniziare a tracciare i setup.")
-
-def _leggi_tutti_ticker_wl():
-    _tks = []
-    _base = os.path.dirname(os.path.abspath(__file__))
-    _fp_imp = os.path.join(_base, IMPOSTAZIONI_FILE)
-    if os.path.exists(_fp_imp):
-        try:
-            with open(_fp_imp, 'r', encoding='utf-8') as _f:
-                _d = json.load(_f)
-            if isinstance(_d, dict):
-                for _k in ['tickers', 'lista_ticker_default', 'watchlist']:
-                    _raw = _d.get(_k, '')
-                    _items = _raw if isinstance(_raw, list) else str(_raw).replace('\n', ',').split(',')
-                    for _el in _items:
-                        _tc = str(_el.get('Ticker', _el) if isinstance(_el, dict) else _el).strip().upper()
-                        if 1 <= len(_tc) <= 5 and _tc.isalpha() and _tc not in _tks:
-                            _tks.append(_tc)
-        except Exception:
-            pass
-    _fp_wl = os.path.join(_base, 'watchlist.json')
-    if os.path.exists(_fp_wl):
-        try:
-            with open(_fp_wl, 'r', encoding='utf-8') as _f:
-                _w = json.load(_f)
-            if isinstance(_w, list):
-                for _el in _w:
-                    _tc = str(_el.get('Ticker', _el) if isinstance(_el, dict) else _el).strip().upper()
-                    if 1 <= len(_tc) <= 5 and _tc.isalpha() and _tc not in _tks:
-                        _tks.append(_tc)
-        except Exception:
-            pass
-    return _tks
-
-with tab_check_regole:
-    st.subheader('🩺 Check 4 Regole (Tecnica & Tom Nash — IGNITION • BY FABIO • BY Standard • Tom Nash & PAC)')
-    st.caption('Lascia in bianco e clicca Controlla Tutta la Watchlist per filtrare tutti i 71 titoli, oppure inserisci ticker specifici.')
-    chk_in = st.text_input('Ticker specifici (opzionale, es. MU, GOOGL, META):', value='', key='txt_check_multi_regole')
-    f_col1, f_col2, f_col3 = st.columns([1.6, 1.3, 1.8])
-    with f_col1:
-        filtro_fase = st.selectbox('📊 Filtro Fase Weinstein', ['Tutte le Fasi', '✅ Solo Fase 2 (Rialzo)', '🧱 Solo Fase 1 (Accumulo)'], key='sel_fase_multi')
-    with f_col2:
-        st.write('')
-        solo_pre_ign = st.checkbox('⏳ Solo PRE-IGNITION', value=False, key='chk_pre_ign_multi')
-    with f_col3:
-        min_score = st.slider('🎯 S-Score Minimo (0 = Tutti)', 0, 100, 0, 5, key='sld_min_score_multi')
-    c_chk1, c_chk2, c_chk3 = st.columns([1.2, 1.8, 1.0])
-    with c_chk1:
-        if st.button('🔍 Avvia Check Ticker', key='btn_avvia_check_multi', type='primary', use_container_width=True):
-            t_man = [t.strip().upper() for t in chk_in.replace('\n', ',').split(',') if t.strip()]
-            st.session_state['_multi_check_list'] = t_man if t_man else _leggi_tutti_ticker_wl()
-    with c_chk2:
-        if st.button('📋 Controlla Tutta la Watchlist (~71)', key='btn_avvia_check_wl_all', use_container_width=True):
-            st.session_state['_multi_check_list'] = _leggi_tutti_ticker_wl()
-    with c_chk3:
-        if st.session_state.get('_multi_check_list'):
-            if st.button('✖️ Chiudi Check', key='btn_chiudi_check_multi', use_container_width=True):
-                st.session_state.pop('_multi_check_list', None)
-                st.rerun()
-    if st.session_state.get('_multi_check_list'):
-        if 'regia_tracker' in globals() and hasattr(regia_tracker, 'render_check_3_regole'):
-            import importlib; importlib.reload(regia_tracker); regia_tracker.render_check_3_regole(st.session_state['_multi_check_list'], eurusd_rate, solo_fase2=filtro_fase, min_score=min_score, solo_pre_ign=solo_pre_ign, rileva_fase_fn=rileva_fase_weinstein, portafoglio=st.session_state.get("portafoglio"), tom_nash_fn=_valuta_fondamentali_tom_nash)
-with tab_insider:
-    st.markdown("### 🕵️ Insider Tracker (SEC Form 4) & Stagionalità 10 Anni")
-    st.caption("Individua acquisti reali dei dirigenti (Cluster Buying) su titoli sottovalutati vicini ai minimi con stagionalità favorevole.")
-
-    col_ins1, col_ins2, col_ins3, col_ins4 = st.columns([1.3, 1, 1, 1])
-    with col_ins1:
-        solo_con_insider = st.checkbox("Solo con Acquisti Insider (90gg)", value=True)
-    with col_ins2:
-        min_s_score_ins = st.slider("S-Score minimo", 0, 90, 55, step=5)
-    with col_ins3:
-        max_dist_min = st.slider("Max dist. minimi 52w (%)", 5, 60, 30)
-    with col_ins4:
-        avvia_ins = st.button("🔍 Scansiona Insider & Minimi", type="primary", use_container_width=True)
-
-    if avvia_ins:
-        _wl_raw_ins = st.session_state.get('tickers_input') or (tickers_input if 'tickers_input' in locals() else '') or impostazioni.get('lista_ticker_default', '')
-        prog_bar = st.progress(0, text="Analisi transazioni Insider e minimi in corso...")
-        esegui_scansione_insider_sec(
-            watchlist_str=_wl_raw_ins,
-            portafoglio=st.session_state.get('portafoglio'),
-            solo_con_insider=solo_con_insider,
-            min_s_score=min_s_score_ins,
-            max_dist_min=max_dist_min,
-            include_panier_esteso=True,
-            max_docs_sec=12,
-            progress_bar=prog_bar,
-        )
-        prog_bar.empty()
-        if st.session_state.get('insider_promossi_oggi'):
-            st.info(f"📲 **Promossi in Watchlist MATRIX** (già saliti troppo, in attesa di pullback): {', '.join(st.session_state['insider_promossi_oggi'])}")
-
-    ins_res = st.session_state.get('insider_results', [])
-    if ins_res:
-        df_ins_view = pd.DataFrame(ins_res).drop(columns=['_buys', '_var_ins', '_last_buy_str', '_sec_dettagli'], errors='ignore')
-        if 'Scelta' in df_ins_view.columns:
-            cols_order = ['Scelta'] + [c for c in df_ins_view.columns if c != 'Scelta']
-            df_ins_view = df_ins_view[cols_order]
-        st.dataframe(df_ins_view, use_container_width=True, hide_index=True)
-    elif avvia_ins:
-        st.info("Nessun titolo trovato con i filtri attuali. Prova ad allargare la distanza dai minimi o deseleziona il filtro solo Insider.")
 
     st.markdown("---")
-    st.markdown("#### 📅 Analisi Dettagliata Stagionalità & Grafico Singolo")
-    default_tk_ins = ins_res[0]['Ticker'] if ins_res else "TTMI"
-    c_sel1, c_sel2 = st.columns([1.5, 3])
-    with c_sel1:
-        tk_stag = st.text_input("Ticker da analizzare (es. TTMI, MTDR, BSX):", value=default_tk_ins).strip().upper()
-    if tk_stag:
-        df_stag_chart, stag_summary = calcola_stagionalita_10y(tk_stag)
-        det_singolo = analizza_insider_e_minimi(tk_stag)
-        _sec_tab_det = []
-        if det_singolo:
-            m1, m2, m3, m4 = st.columns(4)
-            _delta_ins = det_singolo.get('Valore Insider $', '$0') if det_singolo.get('_buys', 0) > 0 else det_singolo.get('Fonte', 'SEC Form 4')
-            m1.metric("Insider Buys (90gg)", det_singolo['Insider (90gg)'], _delta_ins)
-            m2.metric("Sconto Fair Value", str(det_singolo["Sconto FV %"]))
-            m3.metric("Distanza Min 52w", str(det_singolo["Dist. Min 52w %"]))
-            m4.metric("Stagionalità 60gg", stag_summary or "N/D")
-            _sec_tab_det = det_singolo.get('_sec_dettagli') or []
+    with st.expander("🏦 Storico Versamenti / Prelievi Cassa", expanded=False):
+        _imp_mov = carica_json(IMPOSTAZIONI_FILE, default={})
+        _movs_c = _imp_mov.get("movimenti_cassa") if isinstance(_imp_mov, dict) else []
+        if isinstance(_movs_c, list) and _movs_c:
+            st.dataframe(pd.DataFrame(_movs_c), use_container_width=True, hide_index=True)
         else:
-            # Anche su titoli con meno di 60 candele interroga comunque i Form 4 ufficiali SEC
-            _sec_fb = get_sec_insider_buys_90gg(tk_stag)
-            if isinstance(_sec_fb, dict) and _sec_fb.get("buys", 0) > 0:
-                st.metric("Insider Buys (90gg — SEC Form 4)", f"{_sec_fb['buys']} acq ({_sec_fb['num_insider']} dir.)", f"${_sec_fb['valore_usd']:,.0f}")
-                _sec_tab_det = _sec_fb.get("dettagli") or []
-        if _sec_tab_det:
-            st.markdown(f"**🕵️ Dettaglio Acquisti Insider Ufficiali (SEC Form 4 / 90gg) — {tk_stag}:**")
-            st.dataframe(pd.DataFrame(_sec_tab_det), use_container_width=True, hide_index=True)
-        else:
-            st.caption(f"🕵️ SEC Form 4 (90gg): nessun acquisto sul mercato aperto (codice P) rilevato per {tk_stag}.")
-        if df_stag_chart is not None and not df_stag_chart.empty:
-            colors_s = ['#089981' if v >= 0 else '#F23645' for v in df_stag_chart['Rendimento_Medio']]
-            fig_s = go.Figure(go.Bar(
-                x=df_stag_chart['Mese'],
-                y=df_stag_chart['Rendimento_Medio'],
-                marker_color=colors_s,
-                text=[f"{v:+.1f}%<br>({int(w)}% pos)" for v, w in zip(df_stag_chart['Rendimento_Medio'], df_stag_chart['Win_Rate'])],
-                textposition='outside'
-            ))
-            fig_s.update_layout(
-                title=f"Stagionalità Media Mensile 10 Anni — {tk_stag}",
-                height=380,
-                template="plotly_dark",
-                paper_bgcolor='#131722',
-                plot_bgcolor='#0B0E11',
-                margin=dict(l=15, r=15, t=45, b=20),
-                yaxis_title="Rendimento Medio %"
-            )
-            st.plotly_chart(fig_s, use_container_width=True, config={'displayModeBar': False})
+            st.info("Nessun versamento o prelievo extra registrato finora. Puoi aggiungerne uno dalla sezione 💼 Portafoglio & Stop.")
