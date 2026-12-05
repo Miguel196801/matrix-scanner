@@ -1130,20 +1130,28 @@ def render_pagina_cavalli_pazzi(
         st.info("🐴 Nessun cavallo in corsa oggi: cassa al 100% pronta ad agganciare il prossimo Super-Spark (+8% e Vol ≥ 2.2×)!")
 
     # ==========================================================================
-    # BOX 3: 🚀 RAMPA DI LANCIO SCUDERIA (TUTTI I CAVALLI MONITORATI)
+    # BOX 3: 🚀 RAMPA DI LANCIO SCUDERIA (IN EXPANDER APRIBILE/CHIUDIBILE)
     # ==========================================================================
-    st.markdown("#### 🚀 Rampa di Lancio Scuderia (ultimo giro EOD)")
     rampa_list = (stato.get("radar_eod") or {}).get("rampa_lancio") or []
-    if rampa_list:
-        df_r = pd.DataFrame(rampa_list)
-        st.dataframe(
-            df_r,
-            use_container_width=True,
-            hide_index=True,
-            height=min(460, max(180, 42 + 35 * len(df_r))),
-        )
-    else:
-        st.info("Clicca **⚡ Scansiona Stalla Ora** in alto a destra per popolare subito la Rampa di Lancio live!")
+    _n_spark_r = sum(1 for _x in rampa_list if "SUPER-SPARK" in str(_x.get("Stato") or "").upper())
+    _n_caldi_r = sum(1 for _x in rampa_list if "SCALDA" in str(_x.get("Stato") or "").upper())
+    _lbl_rampa_exp = (
+        f"🚀 Rampa di Lancio Scuderia ({len(rampa_list)} cavalli"
+        + (f" • 🟢 {_n_spark_r} Super-Spark" if _n_spark_r > 0 else "")
+        + (f" • 🟡 {_n_caldi_r} si scaldano" if _n_caldi_r > 0 else "")
+        + ")"
+    )
+    with st.expander(_lbl_rampa_exp, expanded=False):
+        if rampa_list:
+            df_r = pd.DataFrame(rampa_list)
+            st.dataframe(
+                df_r,
+                use_container_width=True,
+                hide_index=True,
+                height=min(460, max(180, 42 + 35 * len(df_r))),
+            )
+        else:
+            st.info("Clicca **⚡ Scansiona Stalla Ora** in alto a destra per popolare subito la Rampa di Lancio live!")
 
     # ==========================================================================
     # BOX 4 & 5: STORICO OPERAZIONI + GESTIONE SCUDERIA / RESET
