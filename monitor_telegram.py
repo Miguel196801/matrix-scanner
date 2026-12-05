@@ -32,6 +32,7 @@ import yfinance as yf
 BASE_DIR = Path(__file__).resolve().parent
 STATE_FILE = BASE_DIR / "telegram_monitor_state.json"
 STAFFETTA_TRACKER_FILE = BASE_DIR / "staffetta_tracker.json"
+CAVALLI_TRACKER_FILE = BASE_DIR / "cavalli_pazzi_tracker.json"
 
 # Suffissi titoli quotati direttamente in EUR (nessuna conversione EUR/USD)
 _SUFFISSI_EUR = (".DE", ".MI", ".PA", ".AS", ".BR", ".MC", ".LS", ".VI", ".F", ".SW")
@@ -633,7 +634,165 @@ def esegui_intraday(bot_token, state, profili_attivi):
                         mod_state = True
                         print(f"[INTRADAY] Push GAIN +{scaglione}% inviato -> {u_key}:{tk}")
 
+    # 2 nuovi Alert dedicati al portafoglio reale di Fabio:
+    # (a) Movimento Anomalo (>= ±6% o ±5% vs SPY) con 2 news Yahoo Finance
+    # (b) Allarme Opzioni Put Grave sui titoli in portafoglio (max 1/giorno per ticker)
+    if _controlla_alert_anomali_e_put_fabio(bot_token, state, profili_attivi, portafogli, ohlc_map):
+        mod_state = True
+
     return mod_state
+
+
+def _leggi_top2_news_yahoo(tk):
+    """Restituisce fino a 2 titoli di news recenti da Yahoo Finance per spiegare un movimento anomalo."""
+    titoli = []
+    try:
+        news_raw = yf.Ticker(tk).news or []
+        for item in news_raw:
+            if not isinstance(item, dict):
+                continue
+            tit = str(item.get("title") or "").strip()
+            if not tit and isinstance(item.get("content"), dict):
+                tit = str(item["content"].get("title") or "").strip()
+            if tit and tit not in titoli:
+                titoli.append(tit[:120])
+            if len(titoli) >= 2:
+                break
+    except Exception:
+        pass
+    return titoli
+
+
+def _analizza_put_grave_ticker(tk):
+    """
+    Controlla se sul titolo è in corso un'anomalia pesante sulle opzioni Put:
+    scatta SOLO se (Put Vol >= 3000 e Put/Call Vol >= 2.5x) oppure (Call/Put OI <= 0.55 e Put OI >= 10000).
+    """
+    if any(tk.endswith(s) for s in (".MI", ".DE", ".PA", ".AS", ".F", ".MC")):
+        return None
+    try:
+        t_obj = yf.Ticker(tk)
+        exps = list(t_obj.options or [])
+        if not exps:
+            return None
+        oggi_d = _now_italia().date()
+        scelte = []
+        for es in exps:
+            try:
+                gg = (datetime.strptime(es, "%Y-%m-%d").date() - oggi_d).days
+                if 5 <= gg <= 95:
+                    scelte.append(es)
+            except Exception:
+                continue
+        target_exps = scelte[:2] if scelte else exps[:2]
+        tot_c_oi = tot_p_oi = tot_c_vol = tot_p_vol = 0
+        for exp in target_exps:
+            try:
+                ch = t_obj.option_chain(exp)
+                cdf = ch.calls if ch is not None and ch.calls is not None else pd.DataFrame()
+                pdf = ch.puts if ch is not None and ch.puts is not None else pd.DataFrame()
+                tot_c_oi += int(cdf["openInterest"].fillna(0).sum()) if "openInterest" in cdf.columns else 0
+                tot_p_oi += int(pdf["openInterest"].fillna(0).sum()) if "openInterest" in pdf.columns else 0
+                tot_c_vol += int(cdf["volume"].fillna(0).sum()) if "volume" in cdf.columns else 0
+                tot_p_vol += int(pdf["volume"].fillna(0).sum()) if "volume" in pdf.columns else 0
+            except Exception:
+                continue
+        if (tot_c_oi + tot_p_oi) < 500:
+            return None
+        ratio_oi = round(tot_c_oi / max(1, tot_p_oi), 2)
+        ratio_pc_vol = round(tot_p_vol / max(1, tot_c_vol), 2)
+        is_grave = (tot_p_vol >= 3000 and ratio_pc_vol >= 2.5) or (ratio_oi <= 0.55 and tot_p_oi >= 10000)
+        if not is_grave:
+            return None
+        return {
+            "ratio_oi": ratio_oi,
+            "put_oi": tot_p_oi,
+            "call_oi": tot_c_oi,
+            "put_vol": tot_p_vol,
+            "call_vol": tot_c_vol,
+            "ratio_pc_vol": ratio_pc_vol,
+            "scadenza": target_exps[0] if target_exps else "",
+        }
+    except Exception:
+        return None
+
+
+def _controlla_alert_anomali_e_put_fabio(bot_token, state, profili_attivi, portafogli, ohlc_map):
+    """
+    Invia al massimo 1 volta al giorno per ticker i 2 alert dedicati sui titoli reali di Fabio:
+    1) ⚡ Movimento Anomalo (>= ±6% o ±5% vs SPY) + top 2 news Yahoo Finance;
+    2) 🔴 Allarme Opzioni Put Grave su un titolo già in portafoglio.
+    """
+    fabio_entry = (profili_attivi or {}).get("fabio")
+    if not fabio_entry or not bot_token:
+        return False
+    prof_f, cid_f = fabio_entry
+    port_f = portafogli.get("fabio") or _carica_json(prof_f["portafoglio"], [])
+    if not isinstance(port_f, list) or not port_f:
+        return False
+
+    tks_f = list(dict.fromkeys([str(p.get("Ticker") or "").strip().upper() for p in port_f if p.get("Ticker")]))
+    if not tks_f:
+        return False
+
+    # Assicura dati OHLC anche per SPY e per eventuali titoli solo-PAC di Fabio
+    mancanti = [t for t in (tks_f + ["SPY"]) if t not in ohlc_map]
+    if mancanti:
+        extra_map, _ = _scarica_batch_ohlc(mancanti, period="1mo")
+        ohlc_map.update(extra_map)
+
+    spy_chg = 0.0
+    df_spy = ohlc_map.get("SPY")
+    if df_spy is not None and len(df_spy) >= 2:
+        c_s0, c_s1 = float(df_spy["Close"].iloc[-2]), float(df_spy["Close"].iloc[-1])
+        if c_s0 > 0:
+            spy_chg = ((c_s1 / c_s0) - 1.0) * 100.0
+
+    oggi_iso = _now_italia().strftime("%Y-%m-%d")
+    f_state = state.setdefault("fabio", {})
+    anom_not = f_state.setdefault("anomalo_notificato", {})
+    put_not = f_state.setdefault("put_grave_notificato", {})
+    mod = False
+
+    for tk in tks_f:
+        df_t = ohlc_map.get(tk)
+        # Alert 1: Movimento Anomalo + News
+        if df_t is not None and len(df_t) >= 2 and anom_not.get(tk) != oggi_iso:
+            c0, c1 = float(df_t["Close"].iloc[-2]), float(df_t["Close"].iloc[-1])
+            if c0 > 0:
+                chg = ((c1 / c0) - 1.0) * 100.0
+                diff_spy = chg - spy_chg
+                if abs(chg) >= 6.0 or abs(diff_spy) >= 5.0:
+                    news_l = _leggi_top2_news_yahoo(tk)
+                    freccia = "🚀" if chg > 0 else "🔻"
+                    news_txt = "\n".join([f"• {n}" for n in news_l]) if news_l else "• Nessuna news principale trovata su Yahoo Finance."
+                    msg_a = (
+                        f"⚡ <b>MOVIMENTO ANOMALO PORTAFOGLIO — {tk}</b>\n"
+                        f"{freccia} Variazione oggi: <b>{chg:+.2f}%</b> (${c1:.2f}) • vs SPY ({spy_chg:+.2f}%): <b>{diff_spy:+.2f}%</b>\n\n"
+                        f"📰 <b>Ultime News:</b>\n{news_txt}"
+                    )
+                    if _invia_telegram(bot_token, cid_f, msg_a):
+                        anom_not[tk] = oggi_iso
+                        mod = True
+                        print(f"[INTRADAY] Alert Movimento Anomalo inviato -> {tk} ({chg:+.2f}%)")
+
+        # Alert 2: Allarme Opzioni Put Grave (max 1 volta al giorno per ticker)
+        if put_not.get(tk) != oggi_iso:
+            put_info = _analizza_put_grave_ticker(tk)
+            if put_info:
+                msg_p = (
+                    f"🔴 <b>ALLARME OPZIONI PUT GRAVE — {tk}</b>\n"
+                    f"Titolo presente nel tuo portafoglio reale!\n"
+                    f"• Rapporto Call/Put OI: <b>{put_info['ratio_oi']:.2f}×</b> (Put OI {put_info['put_oi']:,} vs Call OI {put_info['call_oi']:,})\n"
+                    f"• Volumi oggi: <b>{put_info['put_vol']:,} Put</b> vs {put_info['call_vol']:,} Call (P/C {put_info['ratio_pc_vol']:.1f}×)\n"
+                    f"🛡️ <i>Verifica lo Stop Loss attivo su Trade Republic.</i>"
+                )
+                if _invia_telegram(bot_token, cid_f, msg_p):
+                    put_not[tk] = oggi_iso
+                    mod = True
+                    print(f"[INTRADAY] Alert Opzioni Put Grave inviato -> {tk} (C/P OI {put_info['ratio_oi']:.2f}x)")
+
+    return mod
 
 
 # ==============================================================================
@@ -1136,6 +1295,105 @@ def esegui_palestra_staffetta_eod(bot_token, profili_attivi, forza=False, data_r
 
 
 # ==============================================================================
+# 6C. STALLA VIRTUALE "🐎 CAVALLI PAZZI € 1.500" (EOD AUTOMATICO 21:37 IT)
+# ==============================================================================
+
+def _salva_cavalli_tracker(data_dict):
+    """Salva in modo atomico cavalli_pazzi_tracker.json nella radice del repository."""
+    try:
+        tmp_f = CAVALLI_TRACKER_FILE.with_suffix(".json.tmp")
+        tmp_f.write_text(json.dumps(data_dict, indent=2, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp_f, CAVALLI_TRACKER_FILE)
+        return True
+    except Exception as ex:
+        print(f"[CAVALLI] Errore salvataggio {CAVALLI_TRACKER_FILE.name}: {ex}")
+        return False
+
+
+def _formatta_msg_cavalli_telegram(ev, val_tot_stalla):
+    """Formatta la notifica Telegram compatta per gli eventi della Stalla Cavalli Pazzi € 1.500."""
+    tp = str(ev.get("tipo") or "").upper()
+    tk = str(ev.get("ticker") or "").upper()
+    tema = str(ev.get("tema") or "")
+    if tp == "BUY":
+        sh = f" • Short {ev['short_pct']:.1f}%" if ev.get("short_pct") is not None else ""
+        return (
+            f"🐎 <b>CAVALLI PAZZI € 1.500 — NUOVO INGRESSO {tk}</b> ({tema})\n"
+            f"• Entrata: <b>${ev['prezzo']:.2f}</b> (€ {ev['taglia']:.0f}) • Stop iniziale: <b>${ev['stop']:.2f}</b> (-12%)\n"
+            f"• Oggi: <b>+{ev['chg_pct']:.1f}%</b> • Vol: <b>{ev['vol_ratio']:.2f}×</b> • RSI: <b>{ev['rsi']:.0f}</b>{sh}\n"
+            f"• Score Cavallo: <b>{ev['score']}/100</b> | Valore Stalla: <b>€ {val_tot_stalla:,.2f}</b>"
+        )
+    if tp == "BE":
+        return (
+            f"🛡️ <b>CAVALLI PAZZI — PAREGGIO ATTIVATO su {tk}</b>\n"
+            f"• Raggiunto +20% → Stop alzato a <b>${ev['stop']:.2f}</b> (+1%, mai più in perdita)\n"
+            f"• Valore Stalla: <b>€ {val_tot_stalla:,.2f}</b>"
+        )
+    if tp == "TP50":
+        return (
+            f"💰 <b>CAVALLI PAZZI — INCASSATA METÀ {tk} (+35%)</b>\n"
+            f"• Venduto 50% a <b>${ev['prezzo']:.2f}</b> → Netto: <b>€ {ev['netto_eur']:+.2f}</b>\n"
+            f"• 2ª metà libera in Trailing Chiusura (&lt; SMA 10 / -20%) | Stalla: <b>€ {val_tot_stalla:,.2f}</b>"
+        )
+    if tp == "SELL":
+        ico = "✅" if float(ev.get("netto_eur") or 0) >= 0 else "🛑"
+        return (
+            f"{ico} <b>CAVALLI PAZZI — USCITA {tk}</b> ({ev.get('motivo', '')})\n"
+            f"• Chiusa a <b>${ev['prezzo']:.2f}</b> • Netto trade: <b>€ {ev['netto_eur']:+.2f}</b>\n"
+            f"• Valore Stalla: <b>€ {val_tot_stalla:,.2f}</b>"
+        )
+    return ""
+
+
+def esegui_stalla_cavalli_eod(bot_token, profili_attivi, forza=False, data_rif_iso=None):
+    """Aggiorna automaticamente cavalli_pazzi_tracker.json una volta al giorno a chiusura Wall Street (21:37 IT)."""
+    try:
+        import cavalli_pazzi as cp
+    except Exception as ex:
+        print(f"[CAVALLI] Impossibile importare cavalli_pazzi: {ex}")
+        return False
+
+    raw_s = _carica_json(CAVALLI_TRACKER_FILE.name, cp.stato_iniziale_stalla())
+    nuovo_s, eventi, modificato = cp.esegui_giro_stalla_eod(
+        raw_s,
+        data_rif_iso=data_rif_iso,
+        forza=forza,
+    )
+    if modificato:
+        _salva_cavalli_tracker(nuovo_s)
+        val_tot, _, gain_e, gain_p, _ = cp.calcola_valore_totale_stalla(nuovo_s)
+        print(
+            f"[CAVALLI] cavalli_pazzi_tracker.json aggiornato "
+            f"(slot={len(nuovo_s['posizioni_aperte'])}/3, eventi={len(eventi)}, "
+            f"val=€{val_tot:.2f} [{gain_p:+.1f}%])."
+        )
+    else:
+        print("[CAVALLI] Nessuna variazione da salvare.")
+
+    fabio_entry = (profili_attivi or {}).get("fabio")
+    if eventi and bot_token and fabio_entry:
+        _, cid_fabio = fabio_entry
+        val_tot, _, _, _, _ = cp.calcola_valore_totale_stalla(nuovo_s)
+        for ev in eventi:
+            msg = _formatta_msg_cavalli_telegram(ev, val_tot)
+            if msg:
+                ok_tg = _invia_telegram(bot_token, cid_fabio, msg)
+                print(f"[CAVALLI] Telegram Fabio ({ev.get('tipo')} {ev.get('ticker')}): {'OK' if ok_tg else 'ERRORE'}")
+    return modificato
+
+
+def _recupera_cavalli_se_mancante(bot_token, profili_attivi, now_it):
+    """Paracadute anti-ritardo GitHub Actions: aggiorna la Stalla se l'ultima seduta USA manca."""
+    target_iso = _ultima_seduta_usa_conclusa_iso(now_it)
+    trk_raw = _carica_json(CAVALLI_TRACKER_FILE.name, {})
+    ultima_reg = str(trk_raw.get("ultima_data_eod") or "") if isinstance(trk_raw, dict) else ""
+    if ultima_reg >= target_iso:
+        return False
+    print(f"[CAVALLI] Recupero automatico seduta {target_iso} (ultima registrata: {ultima_reg or 'mai'}).")
+    return esegui_stalla_cavalli_eod(bot_token, profili_attivi, forza=False, data_rif_iso=target_iso)
+
+
+# ==============================================================================
 # 7. ENTRYPOINT CLI (--mode auto|intraday|sabato|staffetta|test)
 # ==============================================================================
 
@@ -1181,6 +1439,7 @@ def main():
 
     if args.mode == "staffetta":
         esegui_palestra_staffetta_eod(bot_token, profili_attivi, forza=True)
+        esegui_stalla_cavalli_eod(bot_token, profili_attivi, forza=True)
         return 0
 
     mode_eff = args.mode
@@ -1192,11 +1451,13 @@ def main():
                 mode_eff = "sabato"
             else:
                 _recupera_palestra_se_mancante(bot_token, profili_attivi, now_it)
+                _recupera_cavalli_se_mancante(bot_token, profili_attivi, now_it)
                 print(f"[AUTO] Sabato {now_it.strftime('%H:%M')} fuori finestra Report (09:00-12:00): uscita.")
                 return 0
-        # Domenica -> solo eventuale recupero Palestra se mancasse il venerdì
+        # Domenica -> solo eventuale recupero Palestra e Cavalli Pazzi se mancasse il venerdì
         elif oggi_d.weekday() == 6:
             _recupera_palestra_se_mancante(bot_token, profili_attivi, now_it)
+            _recupera_cavalli_se_mancante(bot_token, profili_attivi, now_it)
             print("[AUTO] Domenica (mercati chiusi): uscita.")
             return 0
         # Lun–Ven -> verifica festività USA e finestra Wall Street (15:30–22:35 o 19:35 ridotto)
@@ -1204,6 +1465,7 @@ def main():
             chiusure, orari_ridotti = _get_calendario_nyse_anno(oggi_d.year)
             if oggi_d in chiusure:
                 _recupera_palestra_se_mancante(bot_token, profili_attivi, now_it)
+                _recupera_cavalli_se_mancante(bot_token, profili_attivi, now_it)
                 print(f"[AUTO] Borsa USA chiusa oggi ({chiusure[oggi_d]}): uscita.")
                 return 0
             orario_ridotto_oggi = oggi_d in orari_ridotti
@@ -1213,6 +1475,7 @@ def main():
             else:
                 # Paracadute anti-ritardo GitHub Actions (es. cron notturno alle 04:26 o dopo le 22:35)
                 _recupera_palestra_se_mancante(bot_token, profili_attivi, now_it)
+                _recupera_cavalli_se_mancante(bot_token, profili_attivi, now_it)
                 print(f"[AUTO] {now_it.strftime('%H:%M')} italiane fuori fascia Wall Street: uscita.")
                 return 0
     elif mode_eff == "intraday":
@@ -1230,9 +1493,11 @@ def main():
         inizio_eod = 18 * 60 + 35 if orario_ridotto_oggi else 21 * 60 + 35
         if hm >= inizio_eod:
             esegui_palestra_staffetta_eod(bot_token, profili_attivi, forza=False, data_rif_iso=oggi_d.isoformat())
+            esegui_stalla_cavalli_eod(bot_token, profili_attivi, forza=False, data_rif_iso=oggi_d.isoformat())
     elif mode_eff == "sabato":
         mod = esegui_report_sabato(bot_token, state, profili_attivi, forza=(args.mode == "sabato"))
         _recupera_palestra_se_mancante(bot_token, profili_attivi, now_it)
+        _recupera_cavalli_se_mancante(bot_token, profili_attivi, now_it)
     else:
         mod = False
 

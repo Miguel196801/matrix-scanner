@@ -8,6 +8,11 @@ try:
     staffetta_tom_nash = importlib.reload(staffetta_tom_nash)
 except Exception:
     staffetta_tom_nash = None
+try:
+    import cavalli_pazzi
+    cavalli_pazzi = importlib.reload(cavalli_pazzi)
+except Exception:
+    cavalli_pazzi = None
 # MATRIX DVMS V6.1.3 Desktop - Terminale Trader Professionale
 import streamlit as st
 import yfinance as yf
@@ -1033,6 +1038,7 @@ def _is_file_sincronizzabile_github(fname):
         "minusvalenze",
         "telegram_monitor_state",
         "staffetta_tracker",
+        "cavalli_pazzi_tracker",
     )
     if fn == "insider_promossi.json":
         return True
@@ -3973,30 +3979,47 @@ def _formatta_badge_semaforo_opzioni(opt, prezzo_nat=None, in_portafoglio=False)
     calamita_oi = int(opt.get("calamita_oi") or 0)
     p_ref = float(prezzo_nat or 0.0)
 
+    # Scadenza compatta in formato italiano (GG/MM) dalla calamita o dalla prima scadenza analizzata
+    _exp_cal_raw = str(opt.get("calamita_exp") or "").strip()
+    _exps_raw = opt.get("scadenze") or []
+    _exp_main_raw = str(_exps_raw[0]).strip() if _exps_raw else ""
+
+    def _fmt_scad_ggmm(iso_s):
+        if len(iso_s) >= 10 and iso_s[4] == "-" and iso_s[7] == "-":
+            return f"{iso_s[8:10]}/{iso_s[5:7]}"
+        return ""
+
+    _scad_cal_s = _fmt_scad_ggmm(_exp_cal_raw)
+    _scad_main_s = _fmt_scad_ggmm(_exp_main_raw)
+
     # Calamita evidenziata se sopra il prezzo di almeno +5% con OI significativo (>= 500)
     cal_txt = ""
     if calamita is not None and float(calamita) > 0 and calamita_oi >= 500:
         if p_ref <= 0 or float(calamita) >= p_ref * 1.05:
-            cal_txt = f" • 🎯 ${float(calamita):.2f}"
+            _exp_suf = f" ({_scad_cal_s})" if _scad_cal_s else ""
+            cal_txt = f" • 🎯 ${float(calamita):.2f}{_exp_suf}"
+    _scad_base_suf = f" ({_scad_main_s})" if _scad_main_s else ""
 
     tip = (
         f"Opzioni Balene — Call/Put OI: {ratio_oi:.2f}x | "
         f"Volumi oggi: {call_vol:,} Call vs {put_vol:,} Put"
+        + (f" | Scadenze: {', '.join(_exps_raw)}" if _exps_raw else "")
     )
     allarme_msg = ""
 
     if stato == "RIALZISTA":
+        _tail_call = cal_txt if cal_txt else _scad_base_suf
         html = (
             f" <span title='{tip}' style='display:inline-block; vertical-align:middle; margin-left:6px; "
             f"background:#052E16; color:#4ADE80; border:1px solid #22C55E; border-radius:999px; "
             f"padding:2px 10px; font-size:0.75rem; font-weight:700;'>"
-            f"🟢 OPZIONI CALL {ratio_oi:.2f}×{cal_txt}</span>"
+            f"🟢 OPZIONI CALL {ratio_oi:.2f}×{_tail_call}</span>"
         )
         return html, ""
     if stato == "DIFESA":
         # Segnala gravità maggiore se il titolo è in portafoglio e i volumi/OI Put sono pesanti
         is_grave = (put_vol >= 2500 and put_vol >= max(1, call_vol) * 2.0) or (ratio_oi <= 0.55 and put_oi >= 5000)
-        lbl_put = f"🔴 ALLARME PUT {ratio_oi:.2f}×"
+        lbl_put = f"🔴 ALLARME PUT {ratio_oi:.2f}×{_scad_base_suf}"
         if in_portafoglio and is_grave:
             allarme_msg = (
                 f"⚠️ **Allarme Opzioni Put su titolo in Portafoglio:** rapporto Call/Put OI **{ratio_oi:.2f}×** "
@@ -4009,11 +4032,11 @@ def _formatta_badge_semaforo_opzioni(opt, prezzo_nat=None, in_portafoglio=False)
         )
         return html, allarme_msg
 
-    # Stato neutro: pillola discreta
+    # Stato neutro: pillola discreta con scadenza principale
     html = (
         f" <span title='{tip}' style='display:inline-block; vertical-align:middle; margin-left:6px; "
         f"background:#1E293B; color:#CBD5E1; border:1px solid #475569; border-radius:999px; "
-        f"padding:2px 9px; font-size:0.73rem; font-weight:600;'>⚪ OPZIONI {ratio_oi:.2f}×</span>"
+        f"padding:2px 9px; font-size:0.73rem; font-weight:600;'>⚪ OPZIONI {ratio_oi:.2f}×{_scad_base_suf}</span>"
     )
     return html, ""
 
@@ -7774,9 +7797,17 @@ def esegui_scansione_completa_motore(
     if ohlc_map is None and tickers_scan:
         ohlc_map = _scarica_ohlc_batch_cached(tuple(tickers_scan), period=periodo_analisi)
 
-    # Pre-carica in parallelo i fondamentali .info (6 thread) per velocizzare drasticamente la scansione a freddo
+    # Pre-carica in parallelo i fondamentali .info (6 thread) e i Form 4 SEC (4 thread, nel rispetto del rate-limit SEC)
     if tickers_scan:
         _precarica_info_parallelo(tickers_scan, max_workers=6)
+        if "get_sec_insider_buys_90gg" in globals() and watchlist_only_set:
+            try:
+                from concurrent.futures import ThreadPoolExecutor
+                _tks_sec_pre = sorted(watchlist_only_set)
+                with ThreadPoolExecutor(max_workers=4) as _pool_sec:
+                    list(_pool_sec.map(lambda _tk_s: get_sec_insider_buys_90gg(_tk_s, max_docs=max_docs_sec), _tks_sec_pre))
+            except Exception:
+                pass
 
     if mostra_info_avvio:
         st.info(f"🔄 Scansione avviata per {len(tickers_scan)} titoli.")
@@ -10745,7 +10776,15 @@ def render_home_pilota_automatico(impostazioni, semaforo_header):
         or (isinstance(_trk_pal_h, dict) and _trk_pal_h.get("trade_attivo"))
     )
     lbl_pal_btn = "🟢 🧪 Palestra € 1.000" if _pal_attiva else "🧪 Palestra € 1.000"
-    c_hdr_l, c_hdr_pal, c_hdr_priv, c_hdr_live, c_hdr_r = st.columns([2.10, 0.95, 0.80, 0.85, 0.95])
+    _cp_ap_cnt = 0
+    try:
+        _cp_raw_h = carica_json("cavalli_pazzi_tracker.json", default={})
+        if isinstance(_cp_raw_h, dict) and isinstance(_cp_raw_h.get("posizioni_aperte"), dict):
+            _cp_ap_cnt = len(_cp_raw_h["posizioni_aperte"])
+    except Exception:
+        _cp_ap_cnt = 0
+    lbl_cp_btn = f"🟢 🐎 Cavalli € 1.500 ({_cp_ap_cnt})" if _cp_ap_cnt > 0 else "🐎 Cavalli € 1.500"
+    c_hdr_l, c_hdr_pal, c_hdr_cp, c_hdr_priv, c_hdr_live, c_hdr_r = st.columns([1.85, 0.90, 0.90, 0.78, 0.78, 0.88])
     with c_hdr_l:
         st.markdown(
             f"""
@@ -10770,6 +10809,16 @@ def render_home_pilota_automatico(impostazioni, semaforo_header):
             help="Apri la vista dedicata Palestra Virtuale € 1.000 (Staffetta Tom Nash +15%, zero impatto sui soldi reali).",
         ):
             st.session_state["vista_attiva"] = "palestra_staffetta"
+            st.rerun()
+    with c_hdr_cp:
+        st.markdown("<div style='height:10px;'></div>", unsafe_allow_html=True)
+        if st.button(
+            lbl_cp_btn,
+            use_container_width=True,
+            key="btn_home_apri_cavalli",
+            help="Apri la Stalla Virtuale Cavalli Pazzi € 1.500 (regola V5 Super-Spark + Check Semaforo 12 Mesi).",
+        ):
+            st.session_state["vista_attiva"] = "cavalli_pazzi"
             st.rerun()
     with c_hdr_priv:
         st.markdown("<div style='height:10px;'></div>", unsafe_allow_html=True)
@@ -11717,6 +11766,9 @@ if st.session_state.get("vista_attiva", "home") == "home":
     if st.sidebar.button("🧪 Palestra Virtuale € 1.000", use_container_width=True, key="btn_vai_palestra_sidebar"):
         st.session_state["vista_attiva"] = "palestra_staffetta"
         st.rerun()
+    if st.sidebar.button("🐎 Cavalli Pazzi € 1.500", use_container_width=True, key="btn_vai_cavalli_sidebar"):
+        st.session_state["vista_attiva"] = "cavalli_pazzi"
+        st.rerun()
     st.sidebar.markdown("---")
     st.sidebar.text_input(
         "📌 Titoli da Acquistare (Priorità)",
@@ -11736,6 +11788,40 @@ elif st.session_state.get("vista_attiva") == "palestra_staffetta":
         st.rerun()
     render_box_account_sidebar()
     render_vista_palestra_staffetta(impostazioni, semaforo_header)
+    st.stop()
+elif st.session_state.get("vista_attiva") == "cavalli_pazzi":
+    if st.sidebar.button("🏠 Torna alla Home Reale", type="primary", use_container_width=True, key="btn_cavalli_home_sidebar"):
+        st.session_state["vista_attiva"] = "home"
+        st.rerun()
+    if st.sidebar.button("🔬 Passa al Terminale Completo", use_container_width=True, key="btn_cavalli_term_sidebar"):
+        st.session_state["vista_attiva"] = "terminale"
+        st.rerun()
+    if st.sidebar.button("🧪 Palestra € 1.000", use_container_width=True, key="btn_cavalli_pal_sidebar"):
+        st.session_state["vista_attiva"] = "palestra_staffetta"
+        st.rerun()
+    render_box_account_sidebar()
+    if cavalli_pazzi is not None and hasattr(cavalli_pazzi, "render_pagina_cavalli_pazzi"):
+        def _pull_cp_gh(fname_cp):
+            try:
+                raw_gh = _sync_github_file(fname_cp, None, mode="pull")
+                if raw_gh:
+                    d_gh = json.loads(raw_gh)
+                    if isinstance(d_gh, dict):
+                        salva_json(fname_cp, d_gh)
+                        return d_gh
+            except Exception:
+                pass
+            return None
+        cavalli_pazzi.render_pagina_cavalli_pazzi(
+            st,
+            carica_fn=carica_json,
+            salva_fn=salva_json,
+            pull_github_fn=_pull_cp_gh,
+            info_fn=_get_info_cached,
+            opt_fn=_analizza_sonar_opzioni_cached,
+        )
+    else:
+        st.error("⚠️ Modulo `cavalli_pazzi.py` non trovato: carica `cavalli_pazzi.py` nel repository GitHub.")
     st.stop()
 elif st.session_state.get("vista_attiva") == "tabella_salute_full":
     render_vista_tabella_salute_fullscreen(impostazioni)
@@ -11935,8 +12021,8 @@ if 'nascondi_saldi' not in st.session_state:
     except Exception:
         st.session_state.nascondi_saldi = False
 
-# Mini-barra rapida Stile Palestra: Home • Palestra € 1.000 • Prezzi Live (1s) • Occhiolino Privacy
-_bar1, _bar2, _bar3, _bar4 = st.columns([1.05, 1.15, 1.05, 0.90])
+# Mini-barra rapida Stile Palestra: Home • Palestra € 1.000 • Cavalli € 1.500 • Prezzi Live (1s) • Occhiolino Privacy
+_bar1, _bar2, _bar_cp, _bar3, _bar4 = st.columns([0.95, 1.05, 1.05, 1.00, 0.85])
 with _bar1:
     if st.button("🏠 Home Pilota", use_container_width=True, key="btn_v3_torna_home"):
         st.session_state["vista_attiva"] = "home"
@@ -11944,6 +12030,10 @@ with _bar1:
 with _bar2:
     if st.button("🧪 Palestra € 1.000", use_container_width=True, key="btn_v3_apri_palestra"):
         st.session_state["vista_attiva"] = "palestra_staffetta"
+        st.rerun()
+with _bar_cp:
+    if st.button("🐎 Cavalli € 1.500", use_container_width=True, key="btn_v3_apri_cavalli"):
+        st.session_state["vista_attiva"] = "cavalli_pazzi"
         st.rerun()
 with _bar3:
     if st.button("⚡ Prezzi Live (1s)", use_container_width=True, key="btn_v3_prezzi_live"):
