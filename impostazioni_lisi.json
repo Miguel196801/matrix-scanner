@@ -1,10 +1,10 @@
 {
-    "lista_ticker_default": "ADBE, PLTR, NKE, CRDO, AMD, CRWD, APP, TXN, AAPL, NBIS, NU, MCD, DIS, SBUX, PEP, INTC, LLY, AVGO, WDC, LRCX, GLW, COHR, SOFI, APLD, MELI, SHAK, ORCL, NVDA, GOOGL, AMZN, META, SMCI, NOW, NFLX, MU, STVN, VRTX, COST, ANET, CELH, TTMI, MRVL, GM, SNDK, ONDS, ARM, TSM, ASML, CEG, MPWR, KLAC, INTU, SNPS, ISRG, MSFT, ETN, UI, AGX, FIX, FTNT, ONTO, CLS, NVT, RMD, TOST",
+    "lista_ticker_default": "ADBE, PLTR, NKE, CRDO, AMD, CRWD, APP, TXN, AAPL, NBIS, NU, MCD, DIS, SBUX, PEP, INTC, LLY, AVGO, WDC, LRCX, GLW, COHR, SOFI, APLD, MELI, SHAK, ORCL, NVDA, GOOGL, AMZN, META, SMCI, NOW, NFLX, MU, STVN, VRTX, COST, ANET, CELH, TTMI, MRVL, GM, SNDK, ONDS, ARM, TSM, ASML, CEG, MPWR, KLAC, INTU, SNPS, ISRG, MSFT, ETN, UI, AGX, FIX, FTNT, ONTO, CLS, NVT, RMD, TOST, SPCX",
     "catalizzatori": "",
     "esclusioni": "",
     "insider_tickers": "BSX,",
-    "tickers": "MT, ONDS, TTMI",
-    "watchlist": "MT, ONDS, TTMI",
+    "tickers": "MT, ONDS, TTMI, SPCX",
+    "watchlist": "MT, ONDS, TTMI, SPCX",
     "capitale_versato": 310.0,
     "liquidita_totale": 0.0,
     "liquidita_aggiuntiva": 0.0,
