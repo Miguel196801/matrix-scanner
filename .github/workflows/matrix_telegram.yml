@@ -62,15 +62,15 @@ jobs:
           MODE="${{ github.event.inputs.mode || 'auto' }}"
           python monitor_telegram.py --mode "$MODE"
 
-      - name: Salva stato notifiche e Palestra su GitHub (solo se modificati)
+      - name: Salva stato notifiche, Palestra e Cavalli Pazzi su GitHub (solo se modificati)
         run: |
           git config user.name "matrix-telegram-bot"
           git config user.email "matrix-telegram-bot@users.noreply.github.com"
-          if [ -n "$(git status --porcelain -- telegram_monitor_state.json staffetta_tracker.json)" ]; then
-            git add telegram_monitor_state.json staffetta_tracker.json
-            git commit -m "chore(monitor): aggiorna stato Telegram / Palestra [skip ci]"
+          if [ -n "$(git status --porcelain -- telegram_monitor_state.json staffetta_tracker.json cavalli_pazzi_tracker.json)" ]; then
+            git add telegram_monitor_state.json staffetta_tracker.json cavalli_pazzi_tracker.json
+            git commit -m "chore(monitor): aggiorna stato Telegram / Palestra / Cavalli Pazzi [skip ci]"
             git pull --rebase origin main
             git push origin HEAD:main
           else
-            echo "Nessuna modifica a telegram_monitor_state.json o staffetta_tracker.json: nessun commit."
+            echo "Nessuna modifica a telegram_monitor_state.json, staffetta_tracker.json o cavalli_pazzi_tracker.json: nessun commit."
           fi
