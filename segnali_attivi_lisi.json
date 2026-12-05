@@ -8,7 +8,7 @@
             "stato": "APERTO",
             "data_segnale": "2026-12-05",
             "prezzo_segnale": 36.01,
-            "prezzo_attuale": 36.01,
+            "prezzo_attuale": 35.17,
             "trigger_y": 36.01,
             "stop_loss": 30.35,
             "target": 47.34,
@@ -18,7 +18,7 @@
             "motivazione": "⏳ PRE-BREAKOUT (In Preparazione) — Flat Base (Confidenza 77%, R/R 1:2.00). Base piatta ordinata (escursione 14.4%) sopra supporti chiave",
             "simbolo": "$",
             "data_chiusura": "",
-            "rendimento_pct": 0.0
+            "rendimento_pct": -2.33
         },
         {
             "id": "COHR_INSIDER_20261202_224906",
