@@ -1109,14 +1109,14 @@ def _genera_grafico_simulazione_12m(res_chk):
             text=f"🧪 Simulazione 12 Mesi — {res_chk['ticker']}{dna_tit} ($ 1.000 → $ {cap_f:,.2f} | {pnl_f:+.2f}$ / {pct_f:+.1f}%)",
             font=dict(size=13, color="#F8FAFC"),
         ),
-        height=390,
+        height=470,
         template="plotly_dark",
         paper_bgcolor="#131722",
         plot_bgcolor="#0B0E11",
         hovermode="x unified",
-        margin=dict(l=14, r=14, t=46, b=14),
+        margin=dict(l=14, r=14, t=48, b=95),
         yaxis_title="Prezzo ($)",
-        legend=dict(orientation="h", yanchor="bottom", y=-0.24, xanchor="center", x=0.5, font=dict(size=11)),
+        legend=dict(orientation="h", yanchor="top", y=-0.16, xanchor="center", x=0.5, font=dict(size=11)),
     )
     return fig
 
