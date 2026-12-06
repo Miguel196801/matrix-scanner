@@ -44,8 +44,8 @@
         "ORCL": "AI / Data Center",
         "ALAB": "AI / Data Center"
     },
-    "ultima_data_eod": "2026-12-05",
-    "aggiornato_il": "05/12/2026 20:55",
+    "ultima_data_eod": "2026-12-06",
+    "aggiornato_il": "06/12/2026 05:21",
     "radar_eod": {
         "spy_stato": "GIALLO (VIX 21.7)",
         "rampa_lancio": [
@@ -62,6 +62,20 @@
                 "Opzioni": "—",
                 "Score": 20,
                 "Stato": "⚪ Sopra SMA10"
+            },
+            {
+                "Ticker": "ORCL",
+                "Tema": "AI / Data Center",
+                "Prezzo $": 97.52,
+                "Oggi %": -9.44,
+                "vs SMA10 %": -8.6,
+                "Vol 10gg": 1.85,
+                "RSI": 29.2,
+                "DNA Stop": "-12.0%",
+                "Short %": null,
+                "Opzioni": "—",
+                "Score": 15,
+                "Stato": "💤 Riposo"
             },
             {
                 "Ticker": "RGTI",
@@ -148,6 +162,20 @@
                 "Stato": "⚪ Sopra SMA10"
             },
             {
+                "Ticker": "UUUU",
+                "Tema": "Energia / Nucleare",
+                "Prezzo $": 5.88,
+                "Oggi %": -7.4,
+                "vs SMA10 %": 2.9,
+                "Vol 10gg": 1.09,
+                "RSI": 40.8,
+                "DNA Stop": "-12.4%",
+                "Short %": null,
+                "Opzioni": "—",
+                "Score": 9,
+                "Stato": "⚪ Sopra SMA10"
+            },
+            {
                 "Ticker": "OKLO",
                 "Tema": "Energia / Nucleare",
                 "Prezzo $": 19.76,
@@ -159,6 +187,34 @@
                 "Short %": null,
                 "Opzioni": "—",
                 "Score": 9,
+                "Stato": "💤 Riposo"
+            },
+            {
+                "Ticker": "MSFT",
+                "Tema": "AI / Data Center",
+                "Prezzo $": 450.0,
+                "Oggi %": -3.66,
+                "vs SMA10 %": -6.5,
+                "Vol 10gg": 0.98,
+                "RSI": 16.2,
+                "DNA Stop": "-12.0%",
+                "Short %": null,
+                "Opzioni": "—",
+                "Score": 8,
+                "Stato": "💤 Riposo"
+            },
+            {
+                "Ticker": "ALAB",
+                "Tema": "AI / Data Center",
+                "Prezzo $": 201.43,
+                "Oggi %": -7.39,
+                "vs SMA10 %": -2.4,
+                "Vol 10gg": 0.94,
+                "RSI": 45.5,
+                "DNA Stop": "-16.9%",
+                "Short %": null,
+                "Opzioni": "—",
+                "Score": 8,
                 "Stato": "💤 Riposo"
             },
             {
@@ -288,6 +344,20 @@
                 "Stato": "💤 Riposo"
             },
             {
+                "Ticker": "SPCX",
+                "Tema": "AI / Data Center",
+                "Prezzo $": 132.01,
+                "Oggi %": -4.85,
+                "vs SMA10 %": -1.0,
+                "Vol 10gg": 0.75,
+                "RSI": 44.0,
+                "DNA Stop": "-14.5%",
+                "Short %": null,
+                "Opzioni": "—",
+                "Score": 6,
+                "Stato": "💤 Riposo"
+            },
+            {
                 "Ticker": "JOBY",
                 "Tema": "Batterie / Next-Gen",
                 "Prezzo $": 3.74,
@@ -386,6 +456,20 @@
                 "Stato": "⚪ Sopra SMA10"
             },
             {
+                "Ticker": "ZS",
+                "Tema": "Batterie / Next-Gen",
+                "Prezzo $": 296.94,
+                "Oggi %": -1.92,
+                "vs SMA10 %": 18.3,
+                "Vol 10gg": 0.44,
+                "RSI": 82.8,
+                "DNA Stop": "-12.0%",
+                "Short %": null,
+                "Opzioni": "—",
+                "Score": 4,
+                "Stato": "⚪ Sopra SMA10"
+            },
+            {
                 "Ticker": "SYM",
                 "Tema": "AI / Data Center",
                 "Prezzo $": 39.3,
@@ -442,6 +526,6 @@
                 "Stato": "⚪ Sopra SMA10"
             }
         ],
-        "aggiornato_il": "05/12/2026 20:55"
+        "aggiornato_il": "06/12/2026 05:21"
     }
 }
