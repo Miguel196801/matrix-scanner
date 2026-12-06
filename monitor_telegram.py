@@ -1300,6 +1300,7 @@ def esegui_palestra_staffetta_eod(bot_token, profili_attivi, forza=False, data_r
         "panchina_pronta": staff_res.get("panchina_pronta") or [],
         "altri_campioni_count": int(staff_res.get("altri_campioni_count") or 0),
         "rampa_lancio": staff_res.get("rampa_lancio") or [],
+        "fortezze_valide": staff_res.get("fortezze_valide") or [],
         "stats": staff_res.get("stats") or {},
         "aggiornato_il": _now_italia().strftime("%d/%m/%Y %H:%M"),
     }

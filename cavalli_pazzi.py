@@ -1199,6 +1199,7 @@ def render_pagina_cavalli_pazzi(
     pull_github_fn=None,
     info_fn=None,
     opt_fn=None,
+    palestra_tickers=None,
 ):
     """Renderizza la pagina completa della Stalla Virtuale 🐎 Cavalli Pazzi € 1.500."""
     # CSS coerente con la Palestra € 1.000 e la Terza Casa V7.0
@@ -1418,6 +1419,7 @@ def render_pagina_cavalli_pazzi(
                             fig_sim,
                             use_container_width=True,
                             config={"scrollZoom": True, "displaylogo": False, "responsive": True, "displayModeBar": False},
+                            key=f"chart_cp_chk_sim_{res_chk['ticker']}",
                         )
                         st.caption("🧪 Scorri con 1 dito, pinch-to-zoom con 2 dita, doppio tap per ripristinare. Usa i tasti 1M / 3M / 6M / 1A / Tutto o Schermo Intero.")
                     else:
@@ -1509,12 +1511,45 @@ def render_pagina_cavalli_pazzi(
     # BOX 3B: 📈 SIMULATORE 12 MESI SINGOLO CAVALLO (STILE PALESTRA — SEMPLICE!)
     # ==========================================================================
     with st.expander("📈 Simulatore 12 Mesi Singolo Cavallo (Grafico Entrata DNA / TP 50% / Trail SMA 20)", expanded=False):
-        scuderia_ordinata = sorted((stato.get("scuderia") or SCUDERIA_DEFAULT).keys())
-        sc_c1, sc_c2, sc_c3 = st.columns([1.4, 1.0, 1.2])
+        scuderia_map = stato.get("scuderia") or SCUDERIA_DEFAULT
+        set_palestra_cp = {str(x).strip().upper() for x in (palestra_tickers or []) if str(x).strip()}
+        if not set_palestra_cp:
+            try:
+                _trk_pal_cp = carica_fn("staffetta_tracker.json", default={})
+                _fv_cp = ((_trk_pal_cp or {}).get("radar_eod") or {}).get("fortezze_valide")
+                if isinstance(_fv_cp, list):
+                    set_palestra_cp = {str(x).strip().upper() for x in _fv_cp if str(x).strip()}
+            except Exception:
+                set_palestra_cp = set()
+
+        solo_cavalli_puri = st.checkbox(
+            "🐎 Mostra solo Cavalli puri (nasconde i titoli presenti anche in Palestra)",
+            value=False,
+            key="chk_cp_sim_solo_puri",
+        )
+
+        def _etichetta_cavallo(tk_c):
+            tema_c = str(scuderia_map.get(tk_c) or "").strip()
+            tema_txt = f" • {tema_c}" if tema_c else ""
+            if tk_c in set_palestra_cp:
+                return 1, f"{tk_c} — 🐎 Cavallo{tema_txt} • anche 🧪 Palestra"
+            return 0, f"{tk_c} — 🐎 Solo Cavallo{tema_txt}"
+
+        tutti_cavalli = sorted(scuderia_map.keys())
+        if solo_cavalli_puri and set_palestra_cp:
+            cavalli_filtrati = [t for t in tutti_cavalli if t not in set_palestra_cp]
+        else:
+            cavalli_filtrati = list(tutti_cavalli)
+        scuderia_ordinata = sorted(cavalli_filtrati, key=lambda t: (_etichetta_cavallo(t)[0], t))
+        if not scuderia_ordinata:
+            scuderia_ordinata = tutti_cavalli
+
+        sc_c1, sc_c2, sc_c3 = st.columns([1.7, 0.9, 1.1])
         with sc_c1:
             tk_sim_cp = st.selectbox(
-                "Scegli un Cavallo della Scuderia:",
+                f"Scegli un Cavallo ({len(scuderia_ordinata)} titoli):",
                 scuderia_ordinata,
+                format_func=lambda t: _etichetta_cavallo(t)[1],
                 key="sel_cp_sim_singolo_tk",
             )
         with sc_c2:
@@ -1578,6 +1613,7 @@ def render_pagina_cavalli_pazzi(
                         fig_sim_c,
                         use_container_width=True,
                         config={"scrollZoom": True, "displaylogo": False, "responsive": True, "displayModeBar": False},
+                        key=f"chart_cp_singolo_sim_{sim_c['ticker']}",
                     )
                 if sim_c.get("trades"):
                     st.dataframe(

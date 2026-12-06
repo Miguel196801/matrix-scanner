@@ -6184,6 +6184,7 @@ def render_vista_simulatore_fullscreen():
             fig_fs,
             use_container_width=True,
             config={"scrollZoom": True, "displaylogo": False, "responsive": True, "displayModeBar": False},
+            key=f"chart_sim_full_{tipo}",
         )
         st.caption("🧪 Scorri con 1 dito, pinch-to-zoom con 2 dita, doppio tap per ripristinare la vista.")
     else:
@@ -10425,7 +10426,78 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
     st.markdown("---")
     with st.expander("📈 Simulatore 12 Mesi Singola Fortezza (T1 / T2 / T3 → Pav +13% + EMA 10)", expanded=False):
         wl_raw_sim = str((impostazioni or {}).get("lista_ticker_default") or "")
-        wl_opts = sorted(list(dict.fromkeys([x.strip().upper() for x in re.split(r"[,;\s\n]+", wl_raw_sim) if x.strip()])))
+        wl_all_sim = sorted(list(dict.fromkeys([x.strip().upper() for x in re.split(r"[,;\s\n]+", wl_raw_sim) if x.strip()])))
+
+        # Ricava a 0 ms la lista dei Cavalli Pazzi (Scuderia) e delle Fortezze valide per la Palestra
+        set_cavalli_sim = set()
+        try:
+            _cp_st_sim = st.session_state.get("cavalli_pazzi_stato")
+            if not isinstance(_cp_st_sim, dict) or not _cp_st_sim.get("scuderia"):
+                _cp_st_sim = carica_json("cavalli_pazzi_tracker.json", default={})
+            if isinstance(_cp_st_sim, dict) and isinstance(_cp_st_sim.get("scuderia"), dict):
+                set_cavalli_sim = {str(k).strip().upper() for k in _cp_st_sim["scuderia"].keys() if str(k).strip()}
+            if not set_cavalli_sim and cavalli_pazzi is not None and hasattr(cavalli_pazzi, "SCUDERIA_DEFAULT"):
+                set_cavalli_sim = {str(k).strip().upper() for k in cavalli_pazzi.SCUDERIA_DEFAULT.keys()}
+        except Exception:
+            set_cavalli_sim = set()
+
+        set_palestra_sim = set()
+        if isinstance(staffetta_res, dict) and isinstance(staffetta_res.get("fortezze_valide"), list):
+            set_palestra_sim = {str(x).strip().upper() for x in staffetta_res["fortezze_valide"] if str(x).strip()}
+        if not set_palestra_sim and isinstance(tracker_pal, dict):
+            _fv_rad = (tracker_pal.get("radar_eod") or {}).get("fortezze_valide")
+            if isinstance(_fv_rad, list):
+                set_palestra_sim = {str(x).strip().upper() for x in _fv_rad if str(x).strip()}
+        # Fallback immediato a 0 ms sui dati già in memoria di sessione se la scansione EOD non ha ancora salvato fortezze_valide
+        if not set_palestra_sim:
+            _df_sc_mem = st.session_state.get("risultati_scansione")
+            if isinstance(_df_sc_mem, pd.DataFrame) and not _df_sc_mem.empty and "Ticker" in _df_sc_mem.columns:
+                for _, _r_sc in _df_sc_mem.iterrows():
+                    _t_sc = str(_r_sc.get("Ticker") or "").strip().upper()
+                    _s_sc_v = _r_sc.get("S_Score", _r_sc.get("S-Score", 0))
+                    try:
+                        _s_sc_n = float(_s_sc_v)
+                    except Exception:
+                        _s_sc_n = 0.0
+                    _tn_ok = bool(_r_sc.get("Scudo_Tom_Nash", _r_sc.get("scudo_tom_nash", False)))
+                    if _t_sc and _s_sc_n >= 70 and _tn_ok:
+                        set_palestra_sim.add(_t_sc)
+        ha_lista_palestra = len(set_palestra_sim) > 0
+
+        solo_palestra_chk = st.checkbox(
+            "🎯 Mostra solo titoli validi per la Palestra (nasconde i Solo Cavalli e titoli lenti)",
+            value=True,
+            key="chk_palestra_sim_solo_valide",
+        )
+
+        def _categoria_sim_palestra(tk_c):
+            in_p = tk_c in set_palestra_sim
+            in_c = tk_c in set_cavalli_sim
+            if ha_lista_palestra:
+                if in_p and not in_c:
+                    return 0, f"{tk_c} — 🧪 Palestra"
+                if in_p and in_c:
+                    return 1, f"{tk_c} — 🧪 Palestra + 🐎 Cavallo"
+                if (not in_p) and in_c:
+                    return 2, f"{tk_c} — 🐎 Solo Cavallo (NO Palestra)"
+                return 3, f"{tk_c} — ⚪ Fuori Palestra (lento / NO Scudo)"
+            # Fallback prima della prima scansione completa: distingue comunque i Cavalli dalla Watchlist Palestra
+            if not in_c:
+                return 0, f"{tk_c} — 🧪 Palestra"
+            return 1, f"{tk_c} — 🐎 Anche nei Cavalli"
+
+        if solo_palestra_chk:
+            if ha_lista_palestra:
+                wl_filtrati = [t for t in wl_all_sim if t in set_palestra_sim]
+            else:
+                wl_filtrati = [t for t in wl_all_sim if t not in set_cavalli_sim]
+        else:
+            wl_filtrati = list(wl_all_sim)
+
+        wl_opts = sorted(wl_filtrati, key=lambda t: (_categoria_sim_palestra(t)[0], t))
+        if not wl_opts:
+            wl_opts = wl_all_sim if wl_all_sim else ["NVDA", "AMD", "PLTR"]
+
         # Pre-seleziona il trade aperto oppure il N.1 in panchina oppure il 1° in avvicinamento
         def_tk_sim = None
         if tr_live and tr_live.get("ticker") in wl_opts:
@@ -10437,9 +10509,15 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
             if cand_r0 in wl_opts:
                 def_tk_sim = cand_r0
         idx_def_sim = wl_opts.index(def_tk_sim) if (def_tk_sim and def_tk_sim in wl_opts) else 0
-        c_sim_a, c_sim_b = st.columns([1.4, 1.0])
+        c_sim_a, c_sim_b = st.columns([1.6, 0.9])
         with c_sim_a:
-            tk_sim = st.selectbox("Scegli una Fortezza della Watchlist:", wl_opts if wl_opts else ["NVDA", "AMD", "PLTR"], index=idx_def_sim, key="sel_palestra_sim_12m")
+            tk_sim = st.selectbox(
+                f"Scegli una Fortezza ({len(wl_opts)} titoli):",
+                wl_opts,
+                index=idx_def_sim,
+                format_func=lambda t: _categoria_sim_palestra(t)[1],
+                key="sel_palestra_sim_12m",
+            )
         with c_sim_b:
             cap_sim = st.number_input("Budget simulazione (€):", min_value=500, max_value=20000, value=int(round(cap_init_lbl)), step=500, key="num_palestra_sim_cap")
         if st.button("🧪 Calcola Simulazione 12 Mesi", type="primary", key="btn_palestra_run_sim"):
@@ -10478,6 +10556,7 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                 fig_p,
                 use_container_width=True,
                 config={"scrollZoom": True, "displaylogo": False, "responsive": True, "displayModeBar": False},
+                key=f"chart_palestra_sim_12m_{_tk_s}",
             )
             righe_sim_clean = []
             tot_netto_sim_p = 0.0
@@ -12061,6 +12140,27 @@ elif st.session_state.get("vista_attiva") == "cavalli_pazzi":
             except Exception:
                 pass
             return None
+        # Passa a 0 ms l'elenco delle Fortezze Palestra (se note) per etichettare il menu dei Cavalli
+        _pal_tks_cp = set()
+        try:
+            _sr_cp = st.session_state.get("staffetta_res")
+            if isinstance(_sr_cp, dict) and isinstance(_sr_cp.get("fortezze_valide"), list):
+                _pal_tks_cp = {str(x).strip().upper() for x in _sr_cp["fortezze_valide"] if str(x).strip()}
+            if not _pal_tks_cp:
+                _trk_p_cp = carica_json("staffetta_tracker.json", default={})
+                _fv_p_cp = ((_trk_p_cp or {}).get("radar_eod") or {}).get("fortezze_valide")
+                if isinstance(_fv_p_cp, list):
+                    _pal_tks_cp = {str(x).strip().upper() for x in _fv_p_cp if str(x).strip()}
+            if not _pal_tks_cp:
+                _wl_raw_cp = str((impostazioni or {}).get("lista_ticker_default") or "")
+                _escl_no_tn = {"APLD", "ONDS", "SMCI", "SOFI", "INTC", "NKE", "SBUX", "DIS", "SHAK", "NBIS", "MP"}
+                _pal_tks_cp = {
+                    x.strip().upper()
+                    for x in re.split(r"[,;\s\n]+", _wl_raw_cp)
+                    if x.strip() and x.strip().upper() not in _escl_no_tn
+                }
+        except Exception:
+            _pal_tks_cp = set()
         cavalli_pazzi.render_pagina_cavalli_pazzi(
             st,
             carica_fn=carica_json,
@@ -12068,6 +12168,7 @@ elif st.session_state.get("vista_attiva") == "cavalli_pazzi":
             pull_github_fn=_pull_cp_gh,
             info_fn=_get_info_cached,
             opt_fn=_analizza_sonar_opzioni_cached,
+            palestra_tickers=_pal_tks_cp,
         )
     else:
         st.error("⚠️ Modulo `cavalli_pazzi.py` non trovato: carica `cavalli_pazzi.py` nel repository GitHub.")

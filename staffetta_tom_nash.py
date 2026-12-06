@@ -360,6 +360,7 @@ def valuta_staffetta_tom_nash(
 
     campioni = []
     in_avvicinamento = []
+    fortezze_valide = []
     visti = set()
 
     for tk_raw in (watchlist_tickers or []):
@@ -416,6 +417,7 @@ def valuta_staffetta_tom_nash(
             continue
         stats_cancelli["passa_cancello1_dna"] += 1
         stats_cancelli["passa_cancello2_sma200"] += 1
+        fortezze_valide.append(tk)
 
         p_now = float(oggi["Close"])
         p_prev = float(ieri["Close"])
@@ -587,6 +589,7 @@ def valuta_staffetta_tom_nash(
         "panchina_pronta": panchina_top3,
         "altri_campioni_count": max(0, len(campioni) - 1),
         "rampa_lancio": rampa_top5,
+        "fortezze_valide": sorted(fortezze_valide),
         "pedina": pedina,
         "stats": stats_cancelli,
     }
