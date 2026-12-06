@@ -13,8 +13,10 @@ Filosofia validata su dati reali 2025–2026 (12/12 staffette chiuse in profitto
     con DNA bloccato tra 7% e 15% (para-urti di sicurezza).
   * Unico Stop Sacro: STOP FONDAMENTALE (se lo Scudo Tom Nash del titolo si spegne,
     le mediazioni T2/T3 vengono bloccate e parte allerta rossa).
-  * Uscita secca al 100% appena il prezzo tocca +15.0% sul PMC (zero trailing),
-    reinvestimento composto automatico e passaggio immediato al N.1 in Panchina Pronta.
+  * Modalità Corsa (Stop Profit a scalini su EMA 10): appena il titolo chiude >= +15.0%
+    sul PMC si attiva la Modalità Corsa con Pavimento Blindato a +13.0% sul PMC; ogni sera
+    successiva lo Stop Profit sale automaticamente con EMA 10 (-1%) senza mai scendere,
+    massimizzando i grandi trend (+30%/+80%) e proteggendo almeno +13% in cassaforte.
 """
 
 import math
@@ -47,7 +49,9 @@ MAX_SOPRA_SMA50_PCT = 10.0               # Filtro anti-pallone: Close <= SMA 50 
 RSI_ENTRY_MIN = 38.0
 RSI_ENTRY_MAX = 62.0
 
-TARGET_STAFFETTA_PCT = 15.0              # Uscita secca +15.0% sul PMC
+TARGET_STAFFETTA_PCT = 15.0              # Chiusura >= +15.0% su PMC attiva la Modalità Corsa
+PAVIMENTO_CORSA_PCT = 13.0               # Pavimento minimo blindato (+13.0% garantiti su PMC)
+MARGINE_STOP_EMA10 = 0.99                # Stop Profit dinamico a scalini su EMA 10 (-1%, solo a salire)
 SOGLIA_PRONTO_CAMBIO_PCT = 10.0          # Avviso "Pronto al Cambio Staffetta" da +10%
 PESI_TRANCHE = (1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0)
 
@@ -857,10 +861,15 @@ def calcola_kpi_palestra(tracker_data, ohlc_map=None, eurusd_rate=1.10):
         valore_totale = round(cassa_ris + incasso_net, 2)
 
         t15_nat = round(pmc_nat * (1.0 + TARGET_STAFFETTA_PCT / 100.0), 2)
+        pav13_nat = round(pmc_nat * (1.0 + PAVIMENTO_CORSA_PCT / 100.0), 2)
         t2_nat = _safe_float(tr.get("livello_t2_nat"), round(primo_nat * (1.0 - dna_cl / 100.0), 2))
         t3_nat = _safe_float(tr.get("livello_t3_nat"), round(primo_nat * (1.0 - 2.0 * dna_cl / 100.0), 2))
         dist_t15 = round(((t15_nat / p_live_nat) - 1.0) * 100.0, 1) if p_live_nat > 0 else 0.0
         drop_da_t1 = round(((p_live_nat / primo_nat) - 1.0) * 100.0, 1) if primo_nat > 0 else 0.0
+        in_corsa_flag = bool(tr.get("in_corsa", False))
+        sp_nat_raw = _safe_float(tr.get("stop_profit_nat"), None)
+        sp_nat = round(max(pav13_nat, sp_nat_raw), 2) if (in_corsa_flag and sp_nat_raw is not None) else (pav13_nat if in_corsa_flag else None)
+        sp_pct = round(((sp_nat / pmc_nat) - 1.0) * 100.0, 1) if (sp_nat and pmc_nat > 0) else None
         pronto_cambio = bool(pnl_pct >= SOGLIA_PRONTO_CAMBIO_PCT)
 
         trade_live = {
@@ -879,6 +888,11 @@ def calcola_kpi_palestra(tracker_data, ohlc_map=None, eurusd_rate=1.10):
             "livello_t3_nat": round(float(t3_nat), 2),
             "target_15_nat": t15_nat,
             "target_15_eur": round(t15_nat / conv, 2),
+            "pavimento_13_nat": pav13_nat,
+            "in_corsa": in_corsa_flag,
+            "stop_profit_nat": sp_nat,
+            "stop_profit_eur": round(sp_nat / conv, 2) if sp_nat else None,
+            "stop_profit_pct": sp_pct,
             "pnl_live_pct": pnl_pct,
             "pnl_live_netto_eur": pnl_net,
             "dist_target15_pct": dist_t15,
@@ -956,8 +970,10 @@ def aggiorna_palestra_virtuale(
             if not df_c.empty:
                 c_s = pd.to_numeric(df_c["Close"], errors="coerce").dropna()
                 h_s = pd.to_numeric(df_c["High"], errors="coerce").dropna() if "High" in df_c.columns else c_s
+                l_s = pd.to_numeric(df_c["Low"], errors="coerce").dropna() if "Low" in df_c.columns else c_s
                 close_now = round(float(c_s.iloc[-1]), 2)
                 high_now = round(float(h_s.iloc[-1]), 2) if not h_s.empty else close_now
+                low_now = round(float(l_s.iloc[-1]), 2) if not l_s.empty else close_now
                 ema10_now = round(float(c_s.ewm(span=10, adjust=False).mean().iloc[-1]), 2)
 
                 cur = str(tr.get("currency") or "USD").upper()
@@ -1002,9 +1018,10 @@ def aggiorna_palestra_virtuale(
                         pass
 
                 stop_fond = bool(tr.get("stop_fondamentale_attivo", False))
+                in_corsa = bool(tr.get("in_corsa", False))
 
-                # Controllo Mediazione T2 (-1x DNA) o T3 (-2x DNA) immediata in chiusura
-                if tranche_n < 3 and (not stop_fond) and str(tr.get("data_ingresso") or "")[:10] < oggi_iso:
+                # Controllo Mediazione T2 (-1x DNA) o T3 (-2x DNA) immediata in chiusura (solo prima della Modalità Corsa)
+                if (not in_corsa) and tranche_n < 3 and (not stop_fond) and str(tr.get("data_ingresso") or "")[:10] < oggi_iso:
                     soglia_drop = -dna_cl if tranche_n == 1 else -(2.0 * dna_cl)
                     drop_pct = ((close_now / primo_nat) - 1.0) * 100.0 if primo_nat > 0 else 0.0
                     tr_target_eur = cap_ciclo * PESI_TRANCHE[tranche_n]
@@ -1069,51 +1086,105 @@ def aggiorna_palestra_virtuale(
                 st["cassa_libera"] = round(cassa_ris, 2)
                 modificato = True
 
-                # Controllo Uscita Secca +15.0% sul PMC (anche intraday -> Take Profit limite)
-                stesso_giorno_in = (str(tr.get("data_ingresso") or "")[:10] == oggi_iso)
-                toccato_target = (close_now >= t15_nat) if stesso_giorno_in else (max(close_now, high_now) >= t15_nat)
-                if toccato_target:
-                    pnl_pct_f, lordo_f, tasse_f, netto_f, incasso_net_f, nuovo_pool = _calcola_netto_chiusura_tranche(
-                        pmc_nat=pmc_nat,
-                        exit_nat=t15_nat,
-                        investito_eur=inv_eur,
-                        comm_entrata_tot=comm_ent,
-                        pool_mv=st["pool_minusvalenze"],
-                    )
-                    nuovo_cap = round(cassa_ris + incasso_net_f, 2)
-                    giorni_d = _giorni_trascorsi(tr.get("data_ingresso"), oggi_iso)
-                    chiuso_rec = {
-                        "ticker": tk,
-                        "segnale": tr.get("segnale", "Rimbalzo da Sconto (A5 DNA)"),
-                        "elite_tn": bool(tr.get("elite_tn")),
-                        "data_ingresso": tr.get("data_ingresso", oggi_iso),
-                        "data_uscita": oggi_iso,
-                        "giorni_durata": giorni_d,
-                        "currency": cur,
-                        "tranche_usate": tranche_n,
-                        "dna_pct": dna_cl,
-                        "entry_nat": round(primo_nat, 2),
-                        "pmc_nat": round(pmc_nat, 2),
-                        "exit_nat": t15_nat,
-                        "investito_eur": round(inv_eur, 2),
-                        "pnl_pct": pnl_pct_f,
-                        "pnl_lordo_eur": lordo_f,
-                        "tasse_eur": tasse_f,
-                        "commissioni_eur": round(comm_ent + COMMISSIONE_TR_ORDINE_EUR, 2),
-                        "pnl_netto_eur": netto_f,
-                        "capitale_dopo": nuovo_cap,
-                        "esito": "TARGET_15",
-                        "motivo_uscita": f"Target secco +15.0% raggiunto su PMC ({t15_nat:.2f} | {tranche_n}/3 tranche)",
-                    }
-                    st["storico"].insert(0, chiuso_rec)
-                    st["capitale_attuale"] = nuovo_cap
-                    st["cassa_libera"] = nuovo_cap
-                    st["pool_minusvalenze"] = nuovo_pool
-                    st["trade_attivo"] = None
-                    tr = None
+                # Gestione Uscita / Modalità Corsa (Pavimento +13% + Stop Profit a scalini su EMA 10)
+                pav13_nat = round(pmc_nat * (1.0 + PAVIMENTO_CORSA_PCT / 100.0), 2)
+                stesso_giorno_corsa = (str(tr.get("data_inizio_corsa") or "")[:10] == oggi_iso)
+                if in_corsa:
+                    sp_curr = round(max(pav13_nat, _safe_float(tr.get("stop_profit_nat"), pav13_nat) or pav13_nat), 2)
+                    # Verifica eventuale chiusura automatica sul pavimento / stop profit a scalini
+                    if (not stesso_giorno_corsa) and low_now <= sp_curr:
+                        exit_p = sp_curr
+                        pnl_pct_f, lordo_f, tasse_f, netto_f, incasso_net_f, nuovo_pool = _calcola_netto_chiusura_tranche(
+                            pmc_nat=pmc_nat,
+                            exit_nat=exit_p,
+                            investito_eur=inv_eur,
+                            comm_entrata_tot=comm_ent,
+                            pool_mv=st["pool_minusvalenze"],
+                        )
+                        nuovo_cap = round(cassa_ris + incasso_net_f, 2)
+                        giorni_d = _giorni_trascorsi(tr.get("data_ingresso"), oggi_iso)
+                        esito_code = "TRAILING_EMA10" if pnl_pct_f > (PAVIMENTO_CORSA_PCT + 1.5) else "TARGET_15"
+                        mot_lbl = (
+                            f"Stop Profit EMA 10 eseguito ({exit_p:.2f} | {pnl_pct_f:+.1f}% su PMC • {tranche_n}/3 tranche)"
+                            if esito_code == "TRAILING_EMA10"
+                            else f"Pavimento Blindato +13% eseguito ({exit_p:.2f} | {pnl_pct_f:+.1f}% su PMC • {tranche_n}/3 tranche)"
+                        )
+                        chiuso_rec = {
+                            "ticker": tk,
+                            "segnale": tr.get("segnale", "Rimbalzo da Sconto (A5 DNA)"),
+                            "elite_tn": bool(tr.get("elite_tn")),
+                            "data_ingresso": tr.get("data_ingresso", oggi_iso),
+                            "data_uscita": oggi_iso,
+                            "giorni_durata": giorni_d,
+                            "currency": cur,
+                            "tranche_usate": tranche_n,
+                            "dna_pct": dna_cl,
+                            "entry_nat": round(primo_nat, 2),
+                            "pmc_nat": round(pmc_nat, 2),
+                            "exit_nat": exit_p,
+                            "investito_eur": round(inv_eur, 2),
+                            "pnl_pct": pnl_pct_f,
+                            "pnl_lordo_eur": lordo_f,
+                            "tasse_eur": tasse_f,
+                            "commissioni_eur": round(comm_ent + COMMISSIONE_TR_ORDINE_EUR, 2),
+                            "pnl_netto_eur": netto_f,
+                            "capitale_dopo": nuovo_cap,
+                            "esito": esito_code,
+                            "motivo_uscita": mot_lbl,
+                        }
+                        st["storico"].insert(0, chiuso_rec)
+                        st["capitale_attuale"] = nuovo_cap
+                        st["cassa_libera"] = nuovo_cap
+                        st["pool_minusvalenze"] = nuovo_pool
+                        st["trade_attivo"] = None
+                        tr = None
+                        eventi.append({
+                            "tipo": "CHIUSURA_TRAILING_EMA10" if esito_code == "TRAILING_EMA10" else "CHIUSURA_TARGET_15",
+                            **chiuso_rec,
+                        })
+                    else:
+                        # Resta in corsa: alza lo Stop Profit a scalini dietro EMA 10 (-1%, solo a salire!)
+                        sp_nuovo = round(max(sp_curr, ema10_now * MARGINE_STOP_EMA10), 2)
+                        tr["stop_profit_nat"] = sp_nuovo
+                        tr["stop_profit_eur"] = round(sp_nuovo / conv, 2)
+                        ult_not = _safe_float(tr.get("ultimo_sp_notificato"), sp_curr) or sp_curr
+                        if sp_nuovo >= round(ult_not * 1.01, 2):
+                            tr["ultimo_sp_notificato"] = sp_nuovo
+                            sp_gain_pct = round(((sp_nuovo / pmc_nat) - 1.0) * 100.0, 1) if pmc_nat > 0 else PAVIMENTO_CORSA_PCT
+                            eventi.append({
+                                "tipo": "ALZA_STOP_PROFIT",
+                                "ticker": tk,
+                                "data": oggi_iso,
+                                "prezzo_nat": close_now,
+                                "pmc_nat": round(pmc_nat, 2),
+                                "stop_profit_nat": sp_nuovo,
+                                "stop_profit_pct": sp_gain_pct,
+                                "ema10_nat": ema10_now,
+                                "pnl_pct": pnl_pct_now,
+                                "currency": cur,
+                            })
+                elif close_now >= t15_nat:
+                    # Chiusura >= +15% su PMC: accende Modalità Corsa con Pavimento +13% blindato!
+                    sp_init = round(max(pav13_nat, ema10_now * MARGINE_STOP_EMA10), 2)
+                    sp_gain_pct = round(((sp_init / pmc_nat) - 1.0) * 100.0, 1) if pmc_nat > 0 else PAVIMENTO_CORSA_PCT
+                    tr["in_corsa"] = True
+                    tr["data_inizio_corsa"] = oggi_iso
+                    tr["stop_profit_nat"] = sp_init
+                    tr["stop_profit_eur"] = round(sp_init / conv, 2)
+                    tr["ultimo_sp_notificato"] = sp_init
+                    tr["fase"] = "CORSA_EMA10"
                     eventi.append({
-                        "tipo": "CHIUSURA_TARGET_15",
-                        **chiuso_rec,
+                        "tipo": "ATTIVA_CORSA_15",
+                        "ticker": tk,
+                        "data": oggi_iso,
+                        "prezzo_nat": close_now,
+                        "pmc_nat": round(pmc_nat, 2),
+                        "stop_profit_nat": sp_init,
+                        "stop_profit_pct": sp_gain_pct,
+                        "ema10_nat": ema10_now,
+                        "pnl_pct": pnl_pct_now,
+                        "pnl_netto_eur": netto_now,
+                        "currency": cur,
                     })
                 elif pnl_pct_now >= SOGLIA_PRONTO_CAMBIO_PCT and not bool(tr.get("avviso_vicino_target_inviato")):
                     tr["avviso_vicino_target_inviato"] = True
@@ -1195,6 +1266,9 @@ def aggiorna_palestra_virtuale(
                     "max_price_nat": en_nat,
                     "scudo_attivo_live": True,
                     "stop_fondamentale_attivo": False,
+                    "in_corsa": False,
+                    "stop_profit_nat": None,
+                    "ultimo_sp_notificato": None,
                     "avviso_vicino_target_inviato": False,
                     "dettaglio": str(camp.get("dettaglio") or ""),
                     "fase": "TRANCHE_1",
@@ -1223,7 +1297,8 @@ def simula_12m_fortezza_palestra(df_ohlc, capitale_iniziale=CAPITALE_DEFAULT_PAL
     Simula gli ultimi ~12 mesi (252 sedute) del Modello A5 DNA su una singola Fortezza:
     - T1 su Rimbalzo da Sconto + Anti-Pallone + Candela Verde sopra EMA 10 + RSI 38..62 ↑
     - Mediazione T2 (-1x DNA) e T3 (-2x DNA) immediata in chiusura
-    - Uscita secca +15.0% sul PMC (reinvestimento composto, € 1 TR, 26% tasse)
+    - Modalità Corsa: appena chiude >= +15% su PMC, attiva Pavimento Blindato +13%
+      e alza lo Stop Profit ogni sera su EMA 10 (-1%, solo a salire!) fino all'esecuzione.
     Restituisce dict completo per grafico Plotly + metriche.
     """
     d = _calcola_indicatori_a5(df_ohlc)
@@ -1241,6 +1316,7 @@ def simula_12m_fortezza_palestra(df_ohlc, capitale_iniziale=CAPITALE_DEFAULT_PAL
     punti_t1 = []
     punti_t2 = []
     punti_t3 = []
+    punti_corsa = []
     punti_exit = []
 
     for i in range(start_idx, len(d)):
@@ -1248,48 +1324,66 @@ def simula_12m_fortezza_palestra(df_ohlc, capitale_iniziale=CAPITALE_DEFAULT_PAL
         dt_iso = dt.strftime("%Y-%m-%d")
         r = d.iloc[i]
         prev_r = d.iloc[i - 1]
-        c, hi = float(r["Close"]), float(r["High"])
+        c, lo = float(r["Close"]), float(r["Low"])
+        ema10 = float(r["EMA_10"]) if pd.notna(r["EMA_10"]) else c
 
         if pos is not None:
             pos["cur"] = c
-            # Mediazione T2 / T3
-            if pos["tr"] < 3:
-                soglia = -pos["dna"] if pos["tr"] == 1 else -(2.0 * pos["dna"])
-                drop_pct = ((c / pos["primo_in"]) - 1.0) * 100.0
-                if drop_pct <= soglia:
-                    tr_t = pos["cap_ciclo"] * PESI_TRANCHE[pos["tr"]]
-                    agg = round(min(tr_t - COMMISSIONE_TR_ORDINE_EUR, cassa - COMMISSIONE_TR_ORDINE_EUR), 2)
-                    if agg >= 50.0:
-                        cassa -= (agg + COMMISSIONE_TR_ORDINE_EUR)
-                        pos["comm"] += COMMISSIONE_TR_ORDINE_EUR
-                        pos["qty"] += agg / c
-                        pos["inv"] += agg
-                        pos["pmc"] = pos["inv"] / pos["qty"]
-                        pos["tr"] += 1
-                        pt = {"dt": dt, "dt_iso": dt_iso, "prezzo": round(c, 2), "pmc": round(pos["pmc"], 2), "tr": pos["tr"]}
-                        if pos["tr"] == 2:
-                            punti_t2.append(pt)
-                        else:
-                            punti_t3.append(pt)
+            if pos["in_corsa"]:
+                # Verifica esecuzione Stop Profit blindato (+13% o scalino EMA 10 salito)
+                if lo <= pos["stop_profit"]:
+                    exit_p = round(pos["stop_profit"], 2)
+                    pnl_p, _, _, netto, inc_net, pool_mv = _calcola_netto_chiusura_tranche(
+                        pmc_nat=pos["pmc"], exit_nat=exit_p, investito_eur=pos["inv"],
+                        comm_entrata_tot=pos["comm"], pool_mv=pool_mv,
+                    )
+                    cassa = round(cassa + inc_net, 2)
+                    dur = (dt - pos["ts_in"]).days
+                    es_lbl = f"🔥 EMA10 ({pnl_p:+.1f}%)" if pnl_p > (PAVIMENTO_CORSA_PCT + 1.5) else f"🛡️ Pav ({pnl_p:+.1f}%)"
+                    chiusi.append({
+                        "in": pos["in_dt"], "out": dt_iso, "gg": dur, "tr": pos["tr"],
+                        "pmc": round(pos["pmc"], 2), "exit": exit_p, "pnl_pct": pnl_p,
+                        "esito": es_lbl, "netto": netto,
+                    })
+                    punti_exit.append({
+                        "dt": dt, "dt_iso": dt_iso, "prezzo": exit_p,
+                        "netto": netto, "pnl_pct": pnl_p, "tr": pos["tr"], "gg": dur, "esito": es_lbl,
+                    })
+                    pos = None
+                else:
+                    # Resta in corsa: lo Stop Profit sale ogni sera con EMA 10 (-1%, non scende mai)
+                    pos["stop_profit"] = max(pos["stop_profit"], ema10 * MARGINE_STOP_EMA10)
+            else:
+                # Mediazione T2 / T3 (solo prima della Modalità Corsa)
+                if pos["tr"] < 3:
+                    soglia = -pos["dna"] if pos["tr"] == 1 else -(2.0 * pos["dna"])
+                    drop_pct = ((c / pos["primo_in"]) - 1.0) * 100.0
+                    if drop_pct <= soglia:
+                        tr_t = pos["cap_ciclo"] * PESI_TRANCHE[pos["tr"]]
+                        agg = round(min(tr_t - COMMISSIONE_TR_ORDINE_EUR, cassa - COMMISSIONE_TR_ORDINE_EUR), 2)
+                        if agg >= 50.0:
+                            cassa -= (agg + COMMISSIONE_TR_ORDINE_EUR)
+                            pos["comm"] += COMMISSIONE_TR_ORDINE_EUR
+                            pos["qty"] += agg / c
+                            pos["inv"] += agg
+                            pos["pmc"] = pos["inv"] / pos["qty"]
+                            pos["tr"] += 1
+                            pt = {"dt": dt, "dt_iso": dt_iso, "prezzo": round(c, 2), "pmc": round(pos["pmc"], 2), "tr": pos["tr"]}
+                            if pos["tr"] == 2:
+                                punti_t2.append(pt)
+                            else:
+                                punti_t3.append(pt)
 
-            # Uscita secca +15%
-            target_p = pos["pmc"] * (1.0 + TARGET_STAFFETTA_PCT / 100.0)
-            if hi >= target_p:
-                pnl_p, _, _, netto, inc_net, pool_mv = _calcola_netto_chiusura_tranche(
-                    pmc_nat=pos["pmc"], exit_nat=target_p, investito_eur=pos["inv"],
-                    comm_entrata_tot=pos["comm"], pool_mv=pool_mv,
-                )
-                cassa = round(cassa + inc_net, 2)
-                dur = (dt - pos["ts_in"]).days
-                chiusi.append({
-                    "in": pos["in_dt"], "out": dt_iso, "gg": dur, "tr": pos["tr"],
-                    "pmc": round(pos["pmc"], 2), "exit": round(target_p, 2), "netto": netto,
-                })
-                punti_exit.append({
-                    "dt": dt, "dt_iso": dt_iso, "prezzo": round(target_p, 2),
-                    "netto": netto, "tr": pos["tr"], "gg": dur,
-                })
-                pos = None
+                # Attivazione Modalità Corsa su chiusura >= +15% su PMC -> Pavimento blindato +13%
+                target_p = pos["pmc"] * (1.0 + TARGET_STAFFETTA_PCT / 100.0)
+                if c >= target_p:
+                    pav_p = pos["pmc"] * (1.0 + PAVIMENTO_CORSA_PCT / 100.0)
+                    pos["in_corsa"] = True
+                    pos["stop_profit"] = max(pav_p, ema10 * MARGINE_STOP_EMA10)
+                    punti_corsa.append({
+                        "dt": dt, "dt_iso": dt_iso, "prezzo": round(c, 2),
+                        "stop_profit": round(pos["stop_profit"], 2),
+                    })
 
         if pos is None and cassa >= 300.0:
             ev = _valuta_riga_trigger_a5(r, prev_r)
@@ -1301,7 +1395,7 @@ def simula_12m_fortezza_palestra(df_ohlc, capitale_iniziale=CAPITALE_DEFAULT_PAL
                 pos = {
                     "in_dt": dt_iso, "ts_in": dt, "primo_in": c, "pmc": c, "cur": c,
                     "qty": inv1 / c, "inv": inv1, "cap_ciclo": cap_c, "comm": COMMISSIONE_TR_ORDINE_EUR,
-                    "tr": 1, "dna": dna_c,
+                    "tr": 1, "dna": dna_c, "in_corsa": False, "stop_profit": 0.0,
                 }
                 punti_t1.append({"dt": dt, "dt_iso": dt_iso, "prezzo": round(c, 2), "dna": dna_c})
 
@@ -1316,6 +1410,8 @@ def simula_12m_fortezza_palestra(df_ohlc, capitale_iniziale=CAPITALE_DEFAULT_PAL
         pos_aperta = {
             "in": pos["in_dt"], "tr": pos["tr"], "pmc": round(pos["pmc"], 2),
             "cur": round(pos["cur"], 2), "pnl_pct": pnl_ap, "netto": net_ap,
+            "in_corsa": bool(pos.get("in_corsa")),
+            "stop_profit": round(pos["stop_profit"], 2) if pos.get("in_corsa") else None,
         }
 
     eq_fin = round(cassa + val_ap, 2)
@@ -1338,5 +1434,6 @@ def simula_12m_fortezza_palestra(df_ohlc, capitale_iniziale=CAPITALE_DEFAULT_PAL
         "punti_t1": punti_t1,
         "punti_t2": punti_t2,
         "punti_t3": punti_t3,
+        "punti_corsa": punti_corsa,
         "punti_exit": punti_exit,
     }

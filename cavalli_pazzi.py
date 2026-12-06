@@ -1042,10 +1042,39 @@ def calcola_valore_totale_stalla(stato):
 # INTERFACCIA STREAMLIT STILE PALESTRA BLU-NOTTE ("🐎 CAVALLI PAZZI € 1.500")
 # ==============================================================================
 
-def _genera_grafico_simulazione_12m(res_chk):
+def _costruisci_tabella_cavalli_con_totale(trades):
+    """Costruisce DataFrame delle corse con riga finale '🏁 TOTALE GAIN' sotto Netto $."""
+    righe = []
+    tot_netto = 0.0
+    for t in (trades or []):
+        net_val = float(t.get("Netto $", t.get("Netto €", 0.0)) or 0.0)
+        tot_netto += net_val
+        p_in = t.get("Prezzo In $")
+        p_out = t.get("Prezzo Out $")
+        righe.append({
+            "Entrata": str(t.get("Entrata", "")),
+            "Prezzo In $": f"{float(p_in):.2f}" if p_in is not None else "",
+            "Uscita": str(t.get("Uscita", "")),
+            "Prezzo Out $": f"{float(p_out):.2f}" if p_out is not None else "",
+            "Esito": str(t.get("Esito", "")),
+            "Netto $": f"$ {net_val:+,.2f}",
+        })
+    if righe:
+        righe.append({
+            "Entrata": "🏁 TOTALE GAIN",
+            "Prezzo In $": "",
+            "Uscita": f"{len(trades)} corse",
+            "Prezzo Out $": "",
+            "Esito": "✅ Gain Netto" if tot_netto >= 0 else "🔻 Perdita Netta",
+            "Netto $": f"$ {tot_netto:+,.2f}",
+        })
+    return pd.DataFrame(righe)
+
+
+def _genera_grafico_simulazione_12m(res_chk, height=490):
     """
-    Crea un grafico Plotly interattivo isolato (solo per la simulazione 12 mesi sulla carta,
-    senza toccare i grafici reali del portafoglio): Prezzo Close + SMA 10 + marker BUY / TP50 / Uscite.
+    Crea un grafico Plotly interattivo isolato (allineato allo stile e allo zoom di MATRIX):
+    Prezzo Close + SMA 10 + SMA 20 + marker BUY / TP50 / Uscite, pan fluido, selettori 1M/3M/6M/1A/Tutto.
     """
     try:
         import plotly.graph_objects as go
@@ -1126,16 +1155,40 @@ def _genera_grafico_simulazione_12m(res_chk):
         title=dict(
             text=f"🧪 Simulazione 12 Mesi — {res_chk['ticker']}{dna_tit} ($ {cap_in:,.0f} → $ {cap_f:,.2f} | {pnl_f:+.2f}$ / {pct_f:+.1f}%)",
             font=dict(size=13, color="#F8FAFC"),
+            y=0.97,
         ),
-        height=470,
+        height=int(height or 490),
         template="plotly_dark",
         paper_bgcolor="#131722",
         plot_bgcolor="#0B0E11",
+        dragmode="pan",
         hovermode="x unified",
-        margin=dict(l=14, r=14, t=48, b=95),
-        yaxis_title="Prezzo ($)",
-        legend=dict(orientation="h", yanchor="top", y=-0.16, xanchor="center", x=0.5, font=dict(size=11)),
+        margin=dict(l=14, r=14, t=72, b=95),
+        legend=dict(orientation="h", yanchor="top", y=-0.15, xanchor="center", x=0.5, font=dict(size=11)),
     )
+    fig.update_xaxes(
+        gridcolor="#1E222D",
+        zerolinecolor="#2A2E39",
+        rangebreaks=[dict(bounds=["sat", "mon"])],
+        fixedrange=False,
+        rangeselector=dict(
+            bgcolor="#1E293B",
+            activecolor="#2962FF",
+            font=dict(color="#F8FAFC", size=10),
+            x=0.0,
+            y=1.015,
+            xanchor="left",
+            yanchor="bottom",
+            buttons=[
+                dict(count=1, label="1M", step="month", stepmode="backward"),
+                dict(count=3, label="3M", step="month", stepmode="backward"),
+                dict(count=6, label="6M", step="month", stepmode="backward"),
+                dict(count=1, label="1A", step="year", stepmode="backward"),
+                dict(step="all", label="Tutto"),
+            ],
+        ),
+    )
+    fig.update_yaxes(gridcolor="#1E222D", zerolinecolor="#2A2E39", side="right", fixedrange=False, title="Prezzo ($)")
     return fig
 
 
@@ -1343,23 +1396,30 @@ def render_pagina_cavalli_pazzi(
                     unsafe_allow_html=True,
                 )
                 if res_chk["trades"]:
-                    df_tr_chk = pd.DataFrame(res_chk["trades"])
-                    col_netto_chk = "Netto $" if "Netto $" in df_tr_chk.columns else "Netto €"
                     st.dataframe(
-                        df_tr_chk.style.format({
-                            "Prezzo In $": "{:.2f}",
-                            "Prezzo Out $": "{:.2f}",
-                            col_netto_chk: "{:+.2f}",
-                        }),
+                        _costruisci_tabella_cavalli_con_totale(res_chk["trades"]),
                         use_container_width=True,
                         hide_index=True,
                     )
-                # Grafico interattivo isolato della simulazione sulla carta (zero impatto sui grafici reali!)
+                # Grafico interattivo isolato della simulazione sulla carta (zoom e schermo intero allineati a MATRIX)
                 with st.expander(f"📈 Grafico Simulazione 12 Mesi — {res_chk['ticker']} (Acquisti & Vendite sulla carta)", expanded=False):
                     fig_sim = _genera_grafico_simulazione_12m(res_chk)
                     if fig_sim is not None:
-                        st.plotly_chart(fig_sim, use_container_width=True, config={"displayModeBar": False, "scrollZoom": True})
-                        st.caption("🧪 Grafico isolato della sola simulazione 12 mesi (non modifica i tuoi grafici né il portafoglio reale). Passa col mouse sui triangoli per leggere data, motivo e netto $.")
+                        if st.button("⛶ Schermo Intero", key=f"btn_cp_chk_full_{res_chk['ticker']}"):
+                            st.session_state["sim_full_cfg"] = {
+                                "tipo": "cavalli",
+                                "res": res_chk,
+                                "titolo": f"🐎 Simulazione 12 Mesi — {res_chk['ticker']}",
+                                "ritorno": "cavalli_pazzi",
+                            }
+                            st.session_state["vista_attiva"] = "sim_full"
+                            st.rerun()
+                        st.plotly_chart(
+                            fig_sim,
+                            use_container_width=True,
+                            config={"scrollZoom": True, "displaylogo": False, "responsive": True, "displayModeBar": False},
+                        )
+                        st.caption("🧪 Scorri con 1 dito, pinch-to-zoom con 2 dita, doppio tap per ripristinare. Usa i tasti 1M / 3M / 6M / 1A / Tutto o Schermo Intero.")
                     else:
                         st.info("Grafico simulazione non disponibile per questo titolo.")
                 tk_r = res_chk["ticker"]
@@ -1495,23 +1555,33 @@ def render_pagina_cavalli_pazzi(
                 s_c = float(dna_c.get("s_pct") or 15.0)
                 en_c = float(dna_c.get("entry_pct") or round(s_c * DNA_MOLT_ENTRY, 1))
                 comm_c = float(sim_c.get("commissione_sim") or COMMISSIONE_ORDINE_USD)
-                st.markdown(
-                    f"**{sim_c['ticker']}** (🧬 **DNA attuale {s_c:.1f}%** • Entrata `+{en_c:.1f}%` • Comm. `${comm_c:.2f}`): "
-                    f"`$ {cap_in_c:,.0f} → $ {cap_fin_c:,.2f}` (**$ {pnl_c:+,.2f} / {pct_c:+.1f}%**) • "
-                    f"Corse: **{sim_c['n_trades']}** • Win Rate: **{sim_c['win_rate']:.0f}%**"
-                )
+                c_hd1, c_hd2 = st.columns([3.2, 1.0])
+                with c_hd1:
+                    st.markdown(
+                        f"**{sim_c['ticker']}** (🧬 **DNA attuale {s_c:.1f}%** • Entrata `+{en_c:.1f}%` • Comm. `${comm_c:.2f}`): "
+                        f"`$ {cap_in_c:,.0f} → $ {cap_fin_c:,.2f}` (**$ {pnl_c:+,.2f} / {pct_c:+.1f}%**) • "
+                        f"Corse: **{sim_c['n_trades']}** • Win Rate: **{sim_c['win_rate']:.0f}%**"
+                    )
+                with c_hd2:
+                    if st.button("⛶ Schermo Intero", use_container_width=True, key="btn_cp_sim_singolo_full"):
+                        st.session_state["sim_full_cfg"] = {
+                            "tipo": "cavalli",
+                            "res": sim_c,
+                            "titolo": f"🐎 Simulazione 12 Mesi — {sim_c['ticker']}",
+                            "ritorno": "cavalli_pazzi",
+                        }
+                        st.session_state["vista_attiva"] = "sim_full"
+                        st.rerun()
                 fig_sim_c = _genera_grafico_simulazione_12m(sim_c)
                 if fig_sim_c is not None:
-                    st.plotly_chart(fig_sim_c, use_container_width=True, config={"displayModeBar": True, "scrollZoom": True})
+                    st.plotly_chart(
+                        fig_sim_c,
+                        use_container_width=True,
+                        config={"scrollZoom": True, "displaylogo": False, "responsive": True, "displayModeBar": False},
+                    )
                 if sim_c.get("trades"):
-                    df_tr_sim_c = pd.DataFrame(sim_c["trades"])
-                    col_net_c = "Netto $" if "Netto $" in df_tr_sim_c.columns else "Netto €"
                     st.dataframe(
-                        df_tr_sim_c.style.format({
-                            "Prezzo In $": "{:.2f}",
-                            "Prezzo Out $": "{:.2f}",
-                            col_net_c: "{:+.2f}",
-                        }),
+                        _costruisci_tabella_cavalli_con_totale(sim_c["trades"]),
                         use_container_width=True,
                         hide_index=True,
                     )

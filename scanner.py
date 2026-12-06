@@ -6050,6 +6050,146 @@ def render_vista_grafico_fullscreen():
         st.warning(f"Impossibile generare il grafico per {tk_d} sul timeframe selezionato.")
 
 
+def _costruisci_fig_simulatore_palestra(tk_s, rs, height=490):
+    """
+    Costruisce il grafico Plotly 12 mesi della Palestra (Modello A5 DNA + Pavimento +13% + EMA 10)
+    allineato a zoom, pan fluido, selettori 1M/3M/6M/1A/Tutto e schermo intero di MATRIX.
+    """
+    df_g = rs["df_sim"]
+    fig_p = go.Figure()
+    fig_p.add_trace(go.Scatter(x=df_g.index, y=df_g["Close"], mode="lines", name=f"{tk_s} Close", line=dict(color="#38BDF8", width=2)))
+    fig_p.add_trace(go.Scatter(x=df_g.index, y=df_g["EMA_10"], mode="lines", name="EMA 10 (Svolta & Stop Corsa)", line=dict(color="#F59E0B", width=1.3, dash="dot")))
+    fig_p.add_trace(go.Scatter(x=df_g.index, y=df_g["SMA_50"], mode="lines", name="SMA 50 (Anti-Pallone)", line=dict(color="#A78BFA", width=1.2, dash="dash")))
+    if rs.get("punti_t1"):
+        fig_p.add_trace(go.Scatter(
+            x=[p["dt"] for p in rs["punti_t1"]], y=[p["prezzo"] for p in rs["punti_t1"]],
+            mode="markers", name="🟢 Entrata T1 (33%)",
+            marker=dict(symbol="triangle-up", size=12, color="#10B981", line=dict(color="#064E3B", width=1)),
+            hovertext=[f"T1 {p['dt_iso']} @ {p['prezzo']:.2f} (DNA {p['dna']:.1f}%)" for p in rs["punti_t1"]], hoverinfo="text",
+        ))
+    if rs.get("punti_t2"):
+        fig_p.add_trace(go.Scatter(
+            x=[p["dt"] for p in rs["punti_t2"]], y=[p["prezzo"] for p in rs["punti_t2"]],
+            mode="markers", name="🔵 Mediazione T2 (-1×DNA)",
+            marker=dict(symbol="triangle-up", size=12, color="#38BDF8", line=dict(color="#0C4A6E", width=1)),
+            hovertext=[f"T2 {p['dt_iso']} @ {p['prezzo']:.2f} | Nuovo PMC {p['pmc']:.2f}" for p in rs["punti_t2"]], hoverinfo="text",
+        ))
+    if rs.get("punti_t3"):
+        fig_p.add_trace(go.Scatter(
+            x=[p["dt"] for p in rs["punti_t3"]], y=[p["prezzo"] for p in rs["punti_t3"]],
+            mode="markers", name="🟣 Mediazione T3 (-2×DNA)",
+            marker=dict(symbol="triangle-up", size=12, color="#C084FC", line=dict(color="#581C87", width=1)),
+            hovertext=[f"T3 {p['dt_iso']} @ {p['prezzo']:.2f} | Nuovo PMC {p['pmc']:.2f}" for p in rs["punti_t3"]], hoverinfo="text",
+        ))
+    if rs.get("punti_corsa"):
+        fig_p.add_trace(go.Scatter(
+            x=[p["dt"] for p in rs["punti_corsa"]], y=[p["prezzo"] for p in rs["punti_corsa"]],
+            mode="markers", name="🚀 Attiva Corsa (+15% → Pav +13%)",
+            marker=dict(symbol="star", size=13, color="#22C55E", line=dict(color="#052E16", width=1)),
+            hovertext=[f"CORSA ATTIVA {p['dt_iso']} @ {p['prezzo']:.2f} | Stop Profit {p['stop_profit']:.2f}" for p in rs["punti_corsa"]], hoverinfo="text",
+        ))
+    if rs.get("punti_exit"):
+        fig_p.add_trace(go.Scatter(
+            x=[p["dt"] for p in rs["punti_exit"]], y=[p["prezzo"] for p in rs["punti_exit"]],
+            mode="markers", name="🏆 Incasso Stop Profit",
+            marker=dict(symbol="diamond", size=12, color="#FACC15", line=dict(color="#713F12", width=1)),
+            hovertext=[
+                f"EXIT {p.get('esito', '+13%+')} {p['dt_iso']} @ {p['prezzo']:.2f} (T{p['tr']}/3, {p['gg']}g, € {p['netto']:+.2f})"
+                for p in rs["punti_exit"]
+            ],
+            hoverinfo="text",
+        ))
+    fig_p.update_layout(
+        title=dict(
+            text=f"🧪 Simulazione Palestra 12 Mesi — {tk_s} (🧬 DNA {rs['dna_attuale_pct']:.1f}% • € {rs['capitale_iniziale']:,.0f} → € {rs['capitale_finale']:,.2f} | € {rs['netto_eur']:+,.2f} / {rs['netto_pct']:+.1f}%)",
+            font=dict(size=13, color="#F8FAFC"),
+            y=0.97,
+        ),
+        template="plotly_dark",
+        paper_bgcolor="#131722",
+        plot_bgcolor="#0B0E11",
+        dragmode="pan",
+        hovermode="x unified",
+        height=int(height or 490),
+        margin=dict(l=14, r=14, t=72, b=95),
+        legend=dict(orientation="h", yanchor="top", y=-0.15, xanchor="center", x=0.5, font=dict(size=11)),
+    )
+    fig_p.update_xaxes(
+        gridcolor="#1E222D",
+        zerolinecolor="#2A2E39",
+        rangebreaks=[dict(bounds=["sat", "mon"])],
+        fixedrange=False,
+        rangeselector=dict(
+            bgcolor="#1E293B",
+            activecolor="#2962FF",
+            font=dict(color="#F8FAFC", size=10),
+            x=0.0,
+            y=1.015,
+            xanchor="left",
+            yanchor="bottom",
+            buttons=[
+                dict(count=1, label="1M", step="month", stepmode="backward"),
+                dict(count=3, label="3M", step="month", stepmode="backward"),
+                dict(count=6, label="6M", step="month", stepmode="backward"),
+                dict(count=1, label="1A", step="year", stepmode="backward"),
+                dict(step="all", label="Tutto"),
+            ],
+        ),
+    )
+    fig_p.update_yaxes(gridcolor="#1E222D", zerolinecolor="#2A2E39", side="right", fixedrange=False, title="Prezzo")
+    return fig_p
+
+
+def render_vista_simulatore_fullscreen():
+    """
+    Schermata dedicata a 100% schermo intero (da bordo a bordo, senza sidebar)
+    per i grafici di simulazione 12 mesi (Palestra & Cavalli Pazzi).
+    """
+    cfg = st.session_state.get("sim_full_cfg") or {}
+    tipo = str(cfg.get("tipo") or "")
+    ritorno = str(cfg.get("ritorno") or "palestra_staffetta")
+    titolo = str(cfg.get("titolo") or "📈 Simulazione 12 Mesi")
+    if not tipo:
+        st.session_state["vista_attiva"] = ritorno
+        st.rerun()
+
+    st.markdown(
+        "<style>"
+        "section[data-testid='stSidebar'], button[data-testid='collapsedControl'] { display: none !important; }"
+        "[data-testid='stMainBlockContainer'], .block-container { max-width: 100% !important; width: 100% !important; padding: 3.0rem 1.25rem 1.0rem 1.25rem !important; }"
+        "</style>",
+        unsafe_allow_html=True,
+    )
+    fc1, fc2 = st.columns([4.0, 1.2])
+    with fc1:
+        st.markdown(f"### {titolo} — Schermo Intero")
+    with fc2:
+        if st.button("✖️ Chiudi Schermo Intero", type="primary", use_container_width=True, key="btn_close_sim_full"):
+            st.session_state["vista_attiva"] = ritorno
+            st.rerun()
+
+    fig_fs = None
+    if tipo == "palestra":
+        tk_fs = cfg.get("ticker")
+        rs_fs = cfg.get("res")
+        if tk_fs and isinstance(rs_fs, dict):
+            fig_fs = _costruisci_fig_simulatore_palestra(tk_fs, rs_fs, height=740)
+    elif tipo == "cavalli" and cavalli_pazzi is not None and hasattr(cavalli_pazzi, "_genera_grafico_simulazione_12m"):
+        res_fs = cfg.get("res")
+        if isinstance(res_fs, dict):
+            fig_fs = cavalli_pazzi._genera_grafico_simulazione_12m(res_fs, height=740)
+
+    if fig_fs is not None:
+        st.plotly_chart(
+            fig_fs,
+            use_container_width=True,
+            config={"scrollZoom": True, "displaylogo": False, "responsive": True, "displayModeBar": False},
+        )
+        st.caption("🧪 Scorri con 1 dito, pinch-to-zoom con 2 dita, doppio tap per ripristinare la vista.")
+    else:
+        st.warning("Grafico simulazione non disponibile.")
+
+
 def genera_grafico_baleine(ticker, period, sma_short, sma_long, prezzo_medio_eur=None, timeframe='1d', interval='1d', eurusd_rate=1.12, height=640, pattern_info=None):
     tk_u = str(ticker or "").strip().upper()
     df_raw = _scarica_ohlc_grafico_cached(tk_u, period, interval)
@@ -10077,9 +10217,13 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
             stato_ped_lbl = f"🚨 STOP FONDAMENTALE ({tr_live['ticker']})"
             stato_ped_sub = "Scudo Tom Nash SPENTO — mediazioni T2/T3 bloccate"
             col_ped = "#EF4444"
+        elif tr_live.get("in_corsa") and tr_live.get("stop_profit_nat"):
+            stato_ped_lbl = f"🔥 MODALITÀ CORSA ({tr_live['ticker']})"
+            stato_ped_sub = f"Stop Profit EMA 10 blindato: +{tr_live.get('stop_profit_pct', 13.0):.1f}% (P&L {tr_live['pnl_live_pct']:+.1f}%)"
+            col_ped = "#22C55E"
         elif tr_live.get("pronto_cambio"):
-            stato_ped_lbl = f"🏃‍♂️ PRONTO AL CAMBIO ({tr_live['ticker']})"
-            stato_ped_sub = f"T{trn_l}/3 • P&L {tr_live['pnl_live_pct']:+.1f}% (vicino al +15%!)"
+            stato_ped_lbl = f"🏃‍♂️ VICINO A CORSA ({tr_live['ticker']})"
+            stato_ped_sub = f"T{trn_l}/3 • P&L {tr_live['pnl_live_pct']:+.1f}% (a +15% parte Stop Profit +13%!)"
             col_ped = "#38BDF8"
         else:
             stato_ped_lbl = f"🚀 IN CORSO T{trn_l}/3 ({tr_live['ticker']})"
@@ -10131,14 +10275,32 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
         t2_stato = "✅ Eseguita" if trn_n >= 2 else f"🎯 {simb_t}{tr_live['livello_t2_nat']:.2f} (-{tr_live['dna_pct']:.1f}% da T1)"
         t3_stato = "✅ Eseguita" if trn_n >= 3 else f"🎯 {simb_t}{tr_live['livello_t3_nat']:.2f} (-{tr_live['dna_pct']*2:.1f}% da T1)"
         banner_cambio = ""
-        if tr_live.get("pronto_cambio"):
-            n1_txt = panchina_top3[0]["ticker"] if panchina_top3 else "nessun candidato oggi (attesa in cassa)"
-            banner_cambio = (
-                "<div style='background:#0F2436; border:1px solid #38BDF8; border-radius:8px; "
-                "padding:0.55rem 0.85rem; margin-top:0.55rem; color:#E0F2FE; font-size:0.87rem;'>"
-                f"🏃‍♂️ <b>MODALITÀ CAMBIO STAFFETTA (+{tr_live['pnl_live_pct']:.1f}%):</b> vicino al target +15%! "
-                f"Prossimo N.1 in panchina oggi: <b style='color:#4ADE80;'>{n1_txt}</b>.</div>"
+        if tr_live.get("in_corsa") and tr_live.get("stop_profit_nat"):
+            riga_target_html = (
+                f"🔥 <b>MODALITÀ CORSA ATTIVA — Stop Profit Blindato (EMA 10):</b> "
+                f"<b style='color:#4ADE80;'>{simb_t}{tr_live['stop_profit_nat']:.2f}</b> "
+                f"(<b>+{tr_live.get('stop_profit_pct', 13.0):.1f}% garantiti</b> • EMA 10 live {simb_t}{tr_live.get('ema10_live_nat') or tr_live['prezzo_live_nat']:.2f})<br>"
             )
+            banner_cambio = (
+                "<div style='background:#052E16; border:1px solid #22C55E; border-radius:8px; "
+                "padding:0.55rem 0.85rem; margin-top:0.55rem; color:#DCFCE7; font-size:0.87rem;'>"
+                f"🛡️ <b>STOP PROFIT IN CASSAFORTE ({simb_t}{tr_live['stop_profit_nat']:.2f} = +{tr_live.get('stop_profit_pct', 13.0):.1f}%):</b> "
+                f"lascia correre finché sale e alza lo stop ogni sera quando MATRIX segnala EMA 10 più alta!</div>"
+            )
+        else:
+            riga_target_html = (
+                f"🏁 <b>Soglia Attivazione Corsa (+15% in chiusura → Pavimento +13% + EMA 10):</b> "
+                f"<b style='color:#4ADE80;'>{simb_t}{tr_live['target_15_nat']:.2f}</b> "
+                f"(€ {tr_live['target_15_eur']:.2f} • manca {tr_live['dist_target15_pct']:+.1f}%)<br>"
+            )
+            if tr_live.get("pronto_cambio"):
+                n1_txt = panchina_top3[0]["ticker"] if panchina_top3 else "nessun candidato oggi (attesa in cassa)"
+                banner_cambio = (
+                    "<div style='background:#0F2436; border:1px solid #38BDF8; border-radius:8px; "
+                    "padding:0.55rem 0.85rem; margin-top:0.55rem; color:#E0F2FE; font-size:0.87rem;'>"
+                    f"🏃‍♂️ <b>QUASI IN MODALITÀ CORSA (+{tr_live['pnl_live_pct']:.1f}%):</b> appena chiude sopra +15% blindiamo il Pavimento +13% + EMA 10! "
+                    f"Prossimo N.1 in panchina oggi: <b style='color:#4ADE80;'>{n1_txt}</b>.</div>"
+                )
         card_tr = "".join([
             f"<div style='background:#0B0E11; border:1px solid {col_ped}; border-left:5px solid {col_ped}; "
             "border-radius:10px; padding:1.0rem 1.2rem; margin-bottom:1rem; color:#F8FAFC;'>",
@@ -10153,8 +10315,7 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
             "<div style='background:#131722; border:1px solid #334155; border-radius:8px; padding:0.70rem 0.90rem; font-size:0.89rem; line-height:1.70;'>",
             f"📥 <b>PMC Attuale:</b> {simb_t}{tr_live['pmc_nat']:.2f} (1ª entrata {simb_t}{tr_live['primo_entry_nat']:.2f}) &nbsp;|&nbsp; "
             f"📍 <b>Prezzo Live:</b> {simb_t}{tr_live['prezzo_live_nat']:.2f} ({tr_live['drop_da_t1_pct']:+.1f}% da T1)<br>",
-            f"🏁 <b>Target Uscita Secca (+15% su PMC):</b> <b style='color:#4ADE80;'>{simb_t}{tr_live['target_15_nat']:.2f}</b> "
-            f"(€ {tr_live['target_15_eur']:.2f} • manca {tr_live['dist_target15_pct']:+.1f}%)<br>",
+            riga_target_html,
             f"🔵 <b>2ª Munizione (T2 -1×DNA):</b> {t2_stato} &nbsp;|&nbsp; "
             f"🟣 <b>3ª Munizione (T3 -2×DNA):</b> {t3_stato}",
             f"</div>{banner_cambio}</div>",
@@ -10260,9 +10421,9 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
     else:
         st.info("ℹ️ Apri prima la Home Reale o clicca '🔄 Aggiorna (0,3s)' per popolare la Panchina Pronta.")
 
-    # 4) Simulatore 12 Mesi Singola Fortezza (Grafico T1 / T2 / T3 -> +15%)
+    # 4) Simulatore 12 Mesi Singola Fortezza (T1 / T2 / T3 -> Pavimento +13% + EMA 10)
     st.markdown("---")
-    with st.expander("📈 Simulatore 12 Mesi Singola Fortezza (Grafico T1 / T2 / T3 → +15%)", expanded=False):
+    with st.expander("📈 Simulatore 12 Mesi Singola Fortezza (T1 / T2 / T3 → Pav +13% + EMA 10)", expanded=False):
         wl_raw_sim = str((impostazioni or {}).get("lista_ticker_default") or "")
         wl_opts = sorted(list(dict.fromkeys([x.strip().upper() for x in re.split(r"[,;\s\n]+", wl_raw_sim) if x.strip()])))
         # Pre-seleziona il trade aperto oppure il N.1 in panchina oppure il 1° in avvicinamento
@@ -10282,7 +10443,7 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
         with c_sim_b:
             cap_sim = st.number_input("Budget simulazione (€):", min_value=500, max_value=20000, value=int(round(cap_init_lbl)), step=500, key="num_palestra_sim_cap")
         if st.button("🧪 Calcola Simulazione 12 Mesi", type="primary", key="btn_palestra_run_sim"):
-            with st.spinner(f"Simulo 12 mesi Modello A5 DNA su {tk_sim}..."):
+            with st.spinner(f"Simulo 12 mesi Modello A5 DNA (Pav +13% + EMA 10) su {tk_sim}..."):
                 try:
                     df_s18 = _get_single_ohlc_cached(tk_sim, period="2y")
                     res_s12 = staffetta_tom_nash.simula_12m_fortezza_palestra(df_s18, capitale_iniziale=float(cap_sim)) if (staffetta_tom_nash and df_s18 is not None) else None
@@ -10293,64 +10454,73 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
         _sim_cached = st.session_state.get("palestra_sim_12m_res")
         if isinstance(_sim_cached, tuple) and len(_sim_cached) == 2 and _sim_cached[1] is not None:
             _tk_s, _rs = _sim_cached
-            st.markdown(
-                f"**{_tk_s} (🧬 DNA attuale {_rs['dna_attuale_pct']:.1f}%)**: "
-                f"`€ {_rs['capitale_iniziale']:,.0f} → € {_rs['capitale_finale']:,.2f}` "
-                f"(**€ {_rs['netto_eur']:+,.2f} / {_rs['netto_pct']:+.1f}%**) • "
-                f"Staffette `+15%` chiuse: **{_rs['n_chiusi']}** • Durata media: **{_rs['durata_media_gg']:.0f} gg**"
-            )
-            df_g = _rs["df_sim"]
-            fig_p = go.Figure()
-            fig_p.add_trace(go.Scatter(x=df_g.index, y=df_g["Close"], mode="lines", name=f"{_tk_s} Close", line=dict(color="#38BDF8", width=2)))
-            fig_p.add_trace(go.Scatter(x=df_g.index, y=df_g["EMA_10"], mode="lines", name="EMA 10 (Svolta)", line=dict(color="#F59E0B", width=1.2, dash="dot")))
-            fig_p.add_trace(go.Scatter(x=df_g.index, y=df_g["SMA_50"], mode="lines", name="SMA 50 (Anti-Pallone)", line=dict(color="#A78BFA", width=1.2, dash="dash")))
-            if _rs["punti_t1"]:
-                fig_p.add_trace(go.Scatter(
-                    x=[p["dt"] for p in _rs["punti_t1"]], y=[p["prezzo"] for p in _rs["punti_t1"]],
-                    mode="markers", name="🟢 Entrata T1 (33%)",
-                    marker=dict(symbol="triangle-up", size=12, color="#10B981", line=dict(color="#064E3B", width=1)),
-                    hovertext=[f"T1 {p['dt_iso']} @ {p['prezzo']:.2f} (DNA {p['dna']:.1f}%)" for p in _rs["punti_t1"]], hoverinfo="text",
-                ))
-            if _rs["punti_t2"]:
-                fig_p.add_trace(go.Scatter(
-                    x=[p["dt"] for p in _rs["punti_t2"]], y=[p["prezzo"] for p in _rs["punti_t2"]],
-                    mode="markers", name="🔵 Mediazione T2 (-1×DNA)",
-                    marker=dict(symbol="triangle-up", size=12, color="#38BDF8", line=dict(color="#0C4A6E", width=1)),
-                    hovertext=[f"T2 {p['dt_iso']} @ {p['prezzo']:.2f} | Nuovo PMC {p['pmc']:.2f}" for p in _rs["punti_t2"]], hoverinfo="text",
-                ))
-            if _rs["punti_t3"]:
-                fig_p.add_trace(go.Scatter(
-                    x=[p["dt"] for p in _rs["punti_t3"]], y=[p["prezzo"] for p in _rs["punti_t3"]],
-                    mode="markers", name="🟣 Mediazione T3 (-2×DNA)",
-                    marker=dict(symbol="triangle-up", size=12, color="#C084FC", line=dict(color="#581C87", width=1)),
-                    hovertext=[f"T3 {p['dt_iso']} @ {p['prezzo']:.2f} | Nuovo PMC {p['pmc']:.2f}" for p in _rs["punti_t3"]], hoverinfo="text",
-                ))
-            if _rs["punti_exit"]:
-                fig_p.add_trace(go.Scatter(
-                    x=[p["dt"] for p in _rs["punti_exit"]], y=[p["prezzo"] for p in _rs["punti_exit"]],
-                    mode="markers", name="🏆 Incasso +15%",
-                    marker=dict(symbol="diamond", size=12, color="#FACC15", line=dict(color="#713F12", width=1)),
-                    hovertext=[f"EXIT +15% {p['dt_iso']} @ {p['prezzo']:.2f} (T{p['tr']}/3, {p['gg']}g, € {p['netto']:+.2f})" for p in _rs["punti_exit"]], hoverinfo="text",
-                ))
-            fig_p.update_layout(
-                template="plotly_dark", paper_bgcolor="#0B0E11", plot_bgcolor="#0B0E11",
-                height=460, margin=dict(l=45, r=20, t=30, b=95),
-                legend=dict(orientation="h", yanchor="top", y=-0.16, xanchor="center", x=0.5, font=dict(size=11)),
-                xaxis=dict(showgrid=False), yaxis=dict(gridcolor="#1E293B", title="Prezzo"),
-            )
-            st.plotly_chart(fig_p, use_container_width=True)
-            if _rs["chiusi"]:
-                st.dataframe(pd.DataFrame([
-                    {
-                        "Ingresso": x["in"], "Uscita": x["out"], "Giorni": x["gg"],
-                        "Tranche": f"T{x['tr']}/3", "PMC": f"{x['pmc']:.2f}",
-                        "Uscita +15%": f"{x['exit']:.2f}", "Netto €": f"€ {x['netto']:+,.2f}",
+            _hd_p1, _hd_p2 = st.columns([3.2, 1.0])
+            with _hd_p1:
+                st.markdown(
+                    f"**{_tk_s} (🧬 DNA attuale {_rs['dna_attuale_pct']:.1f}%)**: "
+                    f"`€ {_rs['capitale_iniziale']:,.0f} → € {_rs['capitale_finale']:,.2f}` "
+                    f"(**€ {_rs['netto_eur']:+,.2f} / {_rs['netto_pct']:+.1f}%**) • "
+                    f"Staffette chiuse: **{_rs['n_chiusi']}** • Durata media: **{_rs['durata_media_gg']:.0f} gg**"
+                )
+            with _hd_p2:
+                if st.button("⛶ Schermo Intero", use_container_width=True, key="btn_palestra_sim_full"):
+                    st.session_state["sim_full_cfg"] = {
+                        "tipo": "palestra",
+                        "ticker": _tk_s,
+                        "res": _rs,
+                        "titolo": f"🧪 Simulazione Palestra 12 Mesi — {_tk_s}",
+                        "ritorno": "palestra_staffetta",
                     }
-                    for x in _rs["chiusi"]
-                ]), use_container_width=True, hide_index=True)
+                    st.session_state["vista_attiva"] = "sim_full"
+                    st.rerun()
+            fig_p = _costruisci_fig_simulatore_palestra(_tk_s, _rs, height=490)
+            st.plotly_chart(
+                fig_p,
+                use_container_width=True,
+                config={"scrollZoom": True, "displaylogo": False, "responsive": True, "displayModeBar": False},
+            )
+            righe_sim_clean = []
+            tot_netto_sim_p = 0.0
+            for x in (_rs.get("chiusi") or []):
+                n_val = float(x.get("netto") or 0.0)
+                tot_netto_sim_p += n_val
+                righe_sim_clean.append({
+                    "Ingresso": x["in"],
+                    "Data Uscita": x["out"],
+                    "Giorni": str(x["gg"]),
+                    "Tranche": f"T{x['tr']}/3",
+                    "PMC": f"{x['pmc']:.2f}",
+                    "Prezzo Uscita": f"{x['exit']:.2f}",
+                    "Esito": str(x.get("esito") or "+15%"),
+                    "Netto €": f"€ {n_val:+,.2f}",
+                })
             if _rs.get("pos_aperta"):
                 pa = _rs["pos_aperta"]
-                st.caption(f"📌 Posizione ancora aperta a fine simulazione: dal {pa['in']} (T{pa['tr']}/3, PMC {pa['pmc']:.2f} vs oggi {pa['cur']:.2f} = {pa['pnl_pct']:+.1f}%).")
+                n_ap = float(pa.get("netto") or 0.0)
+                tot_netto_sim_p += n_ap
+                es_ap = f"🔥 Corsa (SP {pa['stop_profit']:.2f})" if pa.get("in_corsa") and pa.get("stop_profit") else f"📌 Aperto ({pa['pnl_pct']:+.1f}%)"
+                righe_sim_clean.append({
+                    "Ingresso": pa["in"],
+                    "Data Uscita": "APERTO",
+                    "Giorni": "-",
+                    "Tranche": f"T{pa['tr']}/3",
+                    "PMC": f"{pa['pmc']:.2f}",
+                    "Prezzo Uscita": f"{pa['cur']:.2f}",
+                    "Esito": es_ap,
+                    "Netto €": f"€ {n_ap:+,.2f}",
+                })
+            if righe_sim_clean:
+                righe_sim_clean.append({
+                    "Ingresso": "🏁 TOTALE GAIN",
+                    "Data Uscita": f"{len(_rs.get('chiusi') or [])} chiuse",
+                    "Giorni": "",
+                    "Tranche": "",
+                    "PMC": "",
+                    "Prezzo Uscita": "",
+                    "Esito": "✅ Gain Netto" if tot_netto_sim_p >= 0 else "🔻 Perdita Netta",
+                    "Netto €": f"€ {tot_netto_sim_p:+,.2f}",
+                })
+                st.dataframe(pd.DataFrame(righe_sim_clean), use_container_width=True, hide_index=True)
 
     # 5) Storico Staffette Chiuse + Impostazione Budget Libero
     st.markdown("---")
@@ -11907,6 +12077,9 @@ elif st.session_state.get("vista_attiva") == "tabella_salute_full":
     st.stop()
 elif st.session_state.get("vista_attiva") == "grafico_full":
     render_vista_grafico_fullscreen()
+    st.stop()
+elif st.session_state.get("vista_attiva") == "sim_full":
+    render_vista_simulatore_fullscreen()
     st.stop()
 
 # ==============================================================================

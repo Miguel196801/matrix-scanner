@@ -1111,12 +1111,28 @@ def _formatta_msg_palestra_telegram(ev, capitale_att):
             f"🏁 Nuovo Target Secco (+15%): <b>{simb}{float(ev.get('target_15_nat') or 0):.2f}</b>\n"
             f"💰 Cassa riserva residua: <b>€ {_eur_it(ev.get('cassa_riserva_eur') or 0)}</b>."
         )
+    if tipo == "ATTIVA_CORSA_15":
+        return (
+            f"🧪 <b>NUOVA PALESTRA A5 DNA — 🚀 MODALITÀ CORSA ATTIVA (+15%+)</b>\n"
+            f"🔥 <b>{tk}</b> ha chiuso a <b>{simb}{float(ev.get('prezzo_nat') or 0):.2f}</b> "
+            f"(<b>{float(ev.get('pnl_pct') or 0):+.1f}%</b> | netto stimato <b>€ {float(ev.get('pnl_netto_eur') or 0):+,.2f}</b>)\n"
+            f"🛡️ <b>IMPOSTA STOP PROFIT BLINDATO A {simb}{float(ev.get('stop_profit_nat') or 0):.2f} "
+            f"(+{float(ev.get('stop_profit_pct') or 13.0):.1f}% garantiti!)</b>\n"
+            f"📈 Da domani lo Stop Profit salirà automaticamente con <b>EMA 10 (-1%)</b> senza mai scendere!"
+        )
+    if tipo == "ALZA_STOP_PROFIT":
+        return (
+            f"🧪 <b>NUOVA PALESTRA A5 DNA — 🔼 ALZA STOP PROFIT (EMA 10)</b>\n"
+            f"🚀 <b>{tk}</b> in corsa a <b>{simb}{float(ev.get('prezzo_nat') or 0):.2f}</b> (<b>{float(ev.get('pnl_pct') or 0):+.1f}%</b> su PMC)\n"
+            f"🛡️ <b>ALZA LO STOP PROFIT A {simb}{float(ev.get('stop_profit_nat') or 0):.2f}</b> "
+            f"(blindati <b>+{float(ev.get('stop_profit_pct') or 13.0):.1f}%</b> • EMA 10: {simb}{float(ev.get('ema10_nat') or 0):.2f})"
+        )
     if tipo == "VICINO_TARGET_15":
         return (
-            f"🧪 <b>NUOVA PALESTRA A5 DNA — 🏃‍♂️ PRONTO AL CAMBIO (+10%+)</b>\n"
+            f"🧪 <b>NUOVA PALESTRA A5 DNA — 🏃‍♂️ QUASI IN MODALITÀ CORSA (+10%+)</b>\n"
             f"📈 <b>{tk}</b> a <b>{simb}{float(ev.get('prezzo_nat') or 0):.2f}</b> "
             f"(<b>{float(ev.get('pnl_pct') or 0):+.1f}%</b> | netto stimato <b>€ {float(ev.get('pnl_netto_eur') or 0):+,.2f}</b>)\n"
-            f"🏁 Target +15% vicino: <b>{simb}{float(ev.get('target_15_nat') or 0):.2f}</b>\n"
+            f"🏁 Soglia Attivazione Corsa (+15%): <b>{simb}{float(ev.get('target_15_nat') or 0):.2f}</b>\n"
             f"🪑 Prossimo N.1 in Panchina oggi: <b>{ev.get('n1_panchina', 'N/D')}</b>."
         )
     if tipo == "STOP_FONDAMENTALE":
@@ -1128,8 +1144,9 @@ def _formatta_msg_palestra_telegram(ev, capitale_att):
         )
     if tipo in ("CHIUSURA_TARGET_15", "CHIUSURA_STOP", "CHIUSURA_TRAILING_EMA10"):
         tr_us = int(ev.get("tranche_usate") or 1)
+        tit_ch = "🔥 INCASSO STOP PROFIT EMA 10!" if tipo == "CHIUSURA_TRAILING_EMA10" else "🏆 INCASSO PAVIMENTO BLINDATO!"
         return (
-            f"🧪 <b>NUOVA PALESTRA A5 DNA — 🏆 INCASSO +15% COMPLETATO!</b>\n"
+            f"🧪 <b>NUOVA PALESTRA A5 DNA — {tit_ch}</b>\n"
             f"📌 <b>{tk}</b> chiuso a <b>{simb}{float(ev.get('exit_nat') or 0):.2f}</b> "
             f"(PMC {simb}{float(ev.get('pmc_nat') or ev.get('entry_nat') or 0):.2f} • T{tr_us}/3 in {int(ev.get('giorni_durata') or 0)} gg)\n"
             f"📊 Esito: <b>{float(ev.get('pnl_pct') or 0):+.2f}%</b> | "
