@@ -55,7 +55,7 @@ COMMISSIONE_TR_EUR = COMMISSIONE_ORDINE_USD  # Alias retrocompatibile
 ALIQUOTA_TASSE = 0.26
 MAX_CORSE_ANNO_CAVALLO = 2          # Max 2 operazioni chiuse/anno sullo stesso cavallo (evita 3ª entrata stanca)
 
-# Parametri strutturali 🧬 Stop & Gain DNA (120 sedute a bocce ferme — record backtest 2026)
+# Parametri strutturali 🧬 DNA Totale (120 sedute a bocce ferme — record backtest 2025+2026)
 DNA_FINESTRA_GG = 120
 DNA_MIN_GG = 40
 DNA_QUANTILE = 0.95
@@ -63,6 +63,7 @@ DNA_CUSCINETTO = 0.02
 DNA_MIN_S = 0.12
 DNA_MAX_S = 0.20
 DNA_DEFAULT_S = 0.15
+DNA_MOLT_ENTRY = 0.55  # Strappo d'ingresso personalizzato = +0.55 × S (+6.6% .. +11.0%)
 DNA_MOLT_BE = 1.20     # Pareggio a +1.2 × S
 DNA_MOLT_TP50 = 2.00   # Incasso 50% a +2.0 × S
 DNA_MOLT_TRAIL = 1.10  # Trailing in chiusura a -1.1 × S dal max Close
@@ -76,7 +77,7 @@ TEMI_DISPONIBILI = [
     "Batterie / Next-Gen",
 ]
 
-# Scuderia iniziale pulita (28 cavalli validati 2026: tolti SMCI/NBIS, aggiunti gli 8 nuovi 🟢 VERDI!)
+# Scuderia iniziale pulita (33 cavalli validati 2025-2026: 100% verdi, senza SMCI/NBIS/UUUU!)
 SCUDERIA_DEFAULT = {
     "LAES": "Quantum",
     "IONQ": "Quantum",
@@ -93,6 +94,7 @@ SCUDERIA_DEFAULT = {
     "KTOS": "Droni / Spazio",
     "RDW":  "Droni / Spazio",
     "MRCY": "Droni / Spazio",
+    "SPCX": "Droni / Spazio",
     "SAIL": "AI / Data Center",
     "MRVL": "AI / Data Center",
     "AAOI": "AI / Data Center",
@@ -102,10 +104,14 @@ SCUDERIA_DEFAULT = {
     "CRDO": "AI / Data Center",
     "SOUN": "AI / Data Center",
     "BBAI": "AI / Data Center",
+    "MSFT": "AI / Data Center",
+    "ORCL": "AI / Data Center",
+    "ALAB": "AI / Data Center",
     "EOSE": "Batterie / Next-Gen",
     "PAYS": "Batterie / Next-Gen",
     "HIMS": "Batterie / Next-Gen",
     "JOBY": "Batterie / Next-Gen",
+    "ZS":   "Batterie / Next-Gen",
 }
 
 
@@ -169,7 +175,7 @@ def normalizza_stato_stalla(raw):
 
 
 def _calcola_indicatori_cavallo(df_in):
-    """Calcola SMA 10, Vol Ratio 10gg precedenti, Chg %, RSI 14 e RSI 3gg fa su un DataFrame OHLCV."""
+    """Calcola SMA 10, SMA 20, Vol Ratio 10gg precedenti, Chg %, RSI 14, RSI 3gg fa e DNA 120gg."""
     if df_in is None or df_in.empty or len(df_in) < 20:
         return None
     df = df_in.dropna(subset=["Open", "High", "Low", "Close", "Volume"]).copy()
@@ -178,6 +184,7 @@ def _calcola_indicatori_cavallo(df_in):
     if getattr(df.index, "tz", None) is not None:
         df.index = df.index.tz_localize(None)
     df["SMA10"] = df["Close"].rolling(10).mean()
+    df["SMA20"] = df["Close"].rolling(20).mean()
     # Media volumi dei 10 giorni PRECEDENTI (shift 1) per misurare il vero picco del giorno stesso
     df["VOL10_PREV"] = df["Volume"].shift(1).rolling(10).mean()
     df["VOL_RATIO"] = df["Volume"] / df["VOL10_PREV"].replace(0, np.nan)
@@ -217,10 +224,16 @@ def _estrai_dna_riga(row):
     )
 
 
+def _soglia_entrata_dna_pct(row):
+    """Restituisce lo strappo giornaliero minimo personalizzato 🧬 (+0.55 × DNA_S, range +6.6%..+11.0%)."""
+    s_dna, _, _, _ = _estrai_dna_riga(row)
+    return round(s_dna * DNA_MOLT_ENTRY * 100.0, 2)
+
+
 def _verifica_trigger_riga(row):
     """
-    Regola esatta V5 Super-Spark (validata 2026):
-      Close > SMA10  AND  Oggi >= +8.0%  AND  Vol >= 2.20x (10gg)
+    Regola V5 Super-Spark + 🧬 Entrata DNA (validata 2025 + 2026):
+      Close > SMA10  AND  Oggi >= +0.55×DNA (+6.6%..+11.0%)  AND  Vol >= 2.20x (10gg)
       AND  40 <= RSI14 <= 75  AND  RSI14 > RSI_3G_FA
     """
     try:
@@ -232,9 +245,10 @@ def _verifica_trigger_riga(row):
             or pd.isna(row["CHG_PCT"])
         ):
             return False
+        soglia_in = _soglia_entrata_dna_pct(row)
         return (
             float(row["Close"]) > float(row["SMA10"])
-            and float(row["CHG_PCT"]) >= 8.0
+            and float(row["CHG_PCT"]) >= soglia_in
             and float(row["VOL_RATIO"]) >= 2.20
             and 40.0 <= float(row["RSI14"]) <= 75.0
             and float(row["RSI14"]) > float(row["RSI_3G_FA"])
@@ -428,6 +442,7 @@ def valuta_semaforo_cavallo_12m(ticker, info_fn=None, opt_fn=None):
     for dt, row in sub.iterrows():
         c, hi, lo = float(row["Close"]), float(row["High"]), float(row["Low"])
         sma10 = float(row["SMA10"]) if pd.notna(row["SMA10"]) else c
+        sma20 = float(row["SMA20"]) if ("SMA20" in row and pd.notna(row["SMA20"])) else sma10
         dt_iso = dt.strftime("%Y-%m-%d")
         anno_dt = dt.year
         if pos is None:
@@ -485,10 +500,11 @@ def valuta_semaforo_cavallo_12m(ticker, info_fn=None, opt_fn=None):
                             "testo": f"TP 50% (+{pos['tp50_trig']*100:.1f}% DNA) ${tp_p:.2f} • Incassati $ {pos['half_netto']:+.2f}",
                         })
             else:
+                # 2ª metà libera: Trailing SOLO IN CHIUSURA su SMA 20 oppure -1.1×S dal max Close (Salva-ALAB!)
                 trail_c = max(pos["entry_p"] * 1.01, pos["max_close"] * (1.0 - pos["trail_pct"]))
-                if c < sma10 or c <= trail_c:
+                if c < sma20 or c <= trail_c:
                     exit_p = c
-                    motivo = "TP+SMA10" if c < sma10 else f"TP+Trail -{pos['trail_pct']*100:.1f}%"
+                    motivo = "TP+SMA20" if c < sma20 else f"TP+Trail -{pos['trail_pct']*100:.1f}%"
                     chiusa = True
 
             if chiusa:
@@ -541,6 +557,7 @@ def valuta_semaforo_cavallo_12m(ticker, info_fn=None, opt_fn=None):
     trig_oggi = _verifica_trigger_riga(last_r)
     s_cur, be_cur, tp50_cur, trail_cur = _estrai_dna_riga(last_r)
     dna_cur = {
+        "entry_pct": round(s_cur * DNA_MOLT_ENTRY * 100.0, 1),
         "s_pct": round(s_cur * 100.0, 1),
         "be_pct": round(be_cur * 100.0, 1),
         "tp50_pct": round(tp50_cur * 100.0, 1),
@@ -566,7 +583,7 @@ def valuta_semaforo_cavallo_12m(ticker, info_fn=None, opt_fn=None):
     elif n_tr == 0:
         sem = "GIALLO"
         badge = "🟡 SEMAFORO GIALLO — Nessun Super-Spark (12m)"
-        motivo = "Negli ultimi 12 mesi non ha mai acceso la fiammata (+8% e Vol >= 2.2x): titolo probabilmente troppo calmo per questa Stalla."
+        motivo = f"Negli ultimi 12 mesi non ha mai acceso la fiammata DNA (+{dna_cur['entry_pct']:.1f}% e Vol >= 2.2x): titolo probabilmente troppo calmo per questa Stalla."
     elif pnl_12m >= -130.0 and n_win >= 1:
         sem = "GIALLO"
         badge = "🟡 SEMAFORO GIALLO — Da Osservare"
@@ -584,6 +601,7 @@ def valuta_semaforo_cavallo_12m(ticker, info_fn=None, opt_fn=None):
         "date": [d.strftime("%Y-%m-%d") for d in sub.index],
         "close": [round(float(x), 3) for x in sub["Close"]],
         "sma10": [round(float(x), 3) if pd.notna(x) else None for x in sub["SMA10"]],
+        "sma20": [round(float(x), 3) if pd.notna(x) else None for x in sub["SMA20"]],
     }
     capitale_finale_sim = round(TAGLIA_SLOT_USD + pnl_12m, 2)
     rendimento_sim_pct = round((pnl_12m / TAGLIA_SLOT_USD) * 100.0, 1) if TAGLIA_SLOT_USD > 0 else 0.0
@@ -723,8 +741,10 @@ def esegui_giro_stalla_eod(stato_raw, data_rif_iso=None, forza=False, info_fn=No
         hi = float(last_r["High"])
         lo = float(last_r["Low"])
         sma10 = float(last_r["SMA10"]) if pd.notna(last_r["SMA10"]) else c
+        sma20 = float(last_r["SMA20"]) if ("SMA20" in last_r and pd.notna(last_r["SMA20"])) else sma10
         p["prezzo_attuale"] = round(c, 2)
         p["sma10_attuale"] = round(sma10, 2)
+        p["sma20_attuale"] = round(sma20, 2)
         if c > float(p.get("max_close") or 0.0):
             p["max_close"] = round(c, 4)
 
@@ -789,12 +809,12 @@ def esegui_giro_stalla_eod(stato_raw, data_rif_iso=None, forza=False, info_fn=No
                         })
                         modificato = True
             else:
-                # Fase 2 (2ª metà): Trailing SOLO IN CHIUSURA (Close < SMA 10 oppure -1.1×S dal max Close)
+                # Fase 2 (2ª metà): Trailing SOLO IN CHIUSURA (Close < SMA 20 oppure -1.1×S dal max Close)
                 trail_c = round(max(entry_p * 1.01, float(p["max_close"]) * (1.0 - trail_pct)), 4)
                 p["stop_price"] = trail_c
-                if c < sma10 or c <= trail_c:
+                if c < sma20 or c <= trail_c:
                     exit_p = c
-                    motivo = "Trailing Chiusura (< SMA 10)" if c < sma10 else f"Trailing Chiusura (-{trail_pct*100:.1f}% DNA)"
+                    motivo = "Trailing Chiusura (< SMA 20)" if c < sma20 else f"Trailing Chiusura (-{trail_pct*100:.1f}% DNA)"
                     chiusa = True
 
             if chiusa:
@@ -862,6 +882,7 @@ def esegui_giro_stalla_eod(stato_raw, data_rif_iso=None, forza=False, info_fn=No
         rsi = round(float(r["RSI14"]), 1) if pd.notna(r["RSI14"]) else 50.0
         rsi_3g = round(float(r["RSI_3G_FA"]), 1) if pd.notna(r["RSI_3G_FA"]) else 50.0
         s_dna_r, be_r, tp50_r, trail_r = _estrai_dna_riga(r)
+        entry_dna_r = round(s_dna_r * DNA_MOLT_ENTRY * 100.0, 1)
         trig = _verifica_trigger_riga(r)
         pausa_anno = corse_anno_map.get(tk, 0) >= MAX_CORSE_ANNO_CAVALLO
 
@@ -894,6 +915,7 @@ def esegui_giro_stalla_eod(stato_raw, data_rif_iso=None, forza=False, info_fn=No
             "Tema": tema,
             "Prezzo $": round(c, 2),
             "Oggi %": chg,
+            "Trigger DNA": f"+{entry_dna_r:.1f}%",
             "vs SMA10 %": dist_sma10,
             "Vol 10gg": vol_r,
             "RSI": rsi,
@@ -1016,6 +1038,7 @@ def _genera_grafico_simulazione_12m(res_chk):
     dates = sg.get("date") or []
     closes = sg.get("close") or []
     sma10 = sg.get("sma10") or []
+    sma20 = sg.get("sma20") or []
     if not dates or not closes:
         return None
 
@@ -1035,11 +1058,22 @@ def _genera_grafico_simulazione_12m(res_chk):
             x=dates,
             y=sma10,
             mode="lines",
-            name="SMA 10",
-            line=dict(color="#F59E0B", width=1.4, dash="dot"),
+            name="SMA 10 (Ingresso)",
+            line=dict(color="#F59E0B", width=1.2, dash="dot"),
             hovertemplate="SMA 10: $%{y:.2f}<extra></extra>",
         )
     )
+    if sma20:
+        fig.add_trace(
+            go.Scatter(
+                x=dates,
+                y=sma20,
+                mode="lines",
+                name="SMA 20 (Trailing 2ª metà)",
+                line=dict(color="#A78BFA", width=1.5, dash="dash"),
+                hovertemplate="SMA 20: $%{y:.2f}<extra></extra>",
+            )
+        )
 
     evs = res_chk.get("eventi_grafico") or []
     gruppi = [
@@ -1175,7 +1209,7 @@ def render_pagina_cavalli_pazzi(
         f"border-radius:12px; padding:1.0rem 1.25rem; margin:0.55rem 0 0.85rem 0;'>"
         f"<div style='font-size:1.30rem; font-weight:800; color:#F8FAFC;'>🐎 Stalla Virtuale — Cavalli Pazzi $ 3.000 (Fineco USD)</div>"
         f"<div style='font-size:0.84rem; color:#CBD5E1; margin-top:4px;'>"
-        f"Regola <b>V5 Super-Spark + 🧬 Stop &amp; Gain DNA (120gg)</b> (3 × $ 1.000 • comm. Fineco $ 2,95 • max 1/tema • max 2 corse/anno • Stop -S / BE +1.2S / TP 50% +2.0S + Trail Chiusura) "
+        f"Regola <b>V5 Super-Spark + 🧬 DNA Totale (120gg)</b> (3 × $ 1.000 • Fineco $ 2,95 • max 1/tema • max 2 corse/anno • Entrata +0.55S / Stop -S / BE +1.2S / TP 50% +2.0S + Trail SMA20) "
         f"&nbsp;|&nbsp; SPY: <b>{spy_s}</b> &nbsp;|&nbsp; 🕒 <b>{agg_s}</b></div></div>",
         unsafe_allow_html=True,
     )
@@ -1258,7 +1292,8 @@ def render_pagina_cavalli_pazzi(
                 pct_s = float(res_chk.get("rendimento_sim_pct") or ((pnl_s / cap_in_s) * 100.0))
                 col_cap_s = "#4ADE80" if pnl_s > 0 else ("#F87171" if pnl_s < 0 else "#E2E8F0")
                 esito_tasca_lbl = "in tasca" if pnl_s >= 0 else "rimasti"
-                dna_i = res_chk.get("dna") or {"s_pct": 15.0, "be_pct": 18.0, "tp50_pct": 30.0, "trail_pct": 16.5}
+                dna_i = res_chk.get("dna") or {"entry_pct": 8.2, "s_pct": 15.0, "be_pct": 18.0, "tp50_pct": 30.0, "trail_pct": 16.5}
+                en_dna_p = float(dna_i.get("entry_pct") or round(float(dna_i.get("s_pct") or 15.0) * DNA_MOLT_ENTRY, 1))
                 wtn = res_chk.get("watchlist_tn") or {}
                 w_sem = str(wtn.get("semaforo") or "GIALLO").upper()
                 w_bg = "#052E16" if w_sem == "VERDE" else ("#422006" if w_sem == "GIALLO" else "#450A0A")
@@ -1274,10 +1309,10 @@ def render_pagina_cavalli_pazzi(
                     f"(Netto $ {pnl_s:+,.2f} | {pct_s:+.1f}%)</div>"
                     f"<div style='font-size:0.83rem; color:#E0F2FE; margin-top:7px; background:rgba(15,23,42,0.50); "
                     f"padding:5px 10px; border-radius:8px; border:1px solid #334155;'>"
-                    f"🧬 <b>DNA 120gg (a bocce ferme)</b>: Stop <b>-{dna_i['s_pct']:.1f}%</b> &nbsp;•&nbsp; "
+                    f"🧬 <b>DNA Totale 120gg</b>: Entrata <b>+{en_dna_p:.1f}%</b> &nbsp;•&nbsp; Stop <b>-{dna_i['s_pct']:.1f}%</b> &nbsp;•&nbsp; "
                     f"Pareggio <b>+{dna_i['be_pct']:.1f}%</b> &nbsp;•&nbsp; "
                     f"Incasso 50% <b>+{dna_i['tp50_pct']:.1f}%</b> &nbsp;•&nbsp; "
-                    f"Trail Chiusura <b>-{dna_i['trail_pct']:.1f}%</b></div>"
+                    f"Trail <b>SMA20 / -{dna_i['trail_pct']:.1f}%</b></div>"
                     f"<div style='font-size:0.86rem; color:#F8FAFC; margin-top:6px;'>{res_chk['motivo']}</div>"
                     f"<div style='font-size:0.82rem; color:#CBD5E1; margin-top:5px;'>"
                     f"Oggi ({og['data']}): <b>${og['close']:.2f}</b> ({og['chg_pct']:+.1f}%) • SMA10: <b>${og['sma10'] or 0:.2f}</b> • "
@@ -1344,7 +1379,7 @@ def render_pagina_cavalli_pazzi(
                 pnl_eur_a = float(pa.get("half_netto_eur") or 0.0) + (val_a - float(pa["investito_eur"]))
                 col_a = "#4ADE80" if pnl_eur_a >= 0 else "#F87171"
                 fase_tag = (
-                    "🚀 FASE 2 (50% incassato • Trailing Chiusura DNA)"
+                    "🚀 FASE 2 (50% incassato • Trailing Chiusura SMA20 / DNA)"
                     if pa.get("half_done")
                     else (
                         "🛡️ Pareggio attivo (+1%)"
@@ -1366,7 +1401,7 @@ def render_pagina_cavalli_pazzi(
                     unsafe_allow_html=True,
                 )
     else:
-        st.info("🐴 Nessun cavallo in corsa oggi: cassa al 100% pronta ad agganciare il prossimo Super-Spark (+8% e Vol ≥ 2.2×)!")
+        st.info("🐴 Nessun cavallo in corsa oggi: cassa al 100% pronta ad agganciare il prossimo Super-Spark DNA (+0.55×DNA e Vol ≥ 2.2×)!")
 
     # ==========================================================================
     # BOX 3: 🚀 RAMPA DI LANCIO SCUDERIA (IN EXPANDER APRIBILE/CHIUDIBILE)
