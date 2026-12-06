@@ -409,11 +409,20 @@ def calcola_punteggio_cavallo(vol_ratio, chg_pct, short_pct=None, opt_stato="N/D
     return int(round(min(100.0, pts_vol + pts_chg + pts_short + pts_opt)))
 
 
-def valuta_semaforo_cavallo_12m(ticker, info_fn=None, opt_fn=None):
+def valuta_semaforo_cavallo_12m(
+    ticker,
+    info_fn=None,
+    opt_fn=None,
+    budget_sim=None,
+    commissione_sim=None,
+    aliquota_tasse_sim=None,
+    salta_fondamentali=False,
+):
     """
-    Check Doppio Semaforo 12 Mesi per qualificare un titolo prima di aggiungerlo alla Scuderia.
+    Check Doppio Semaforo 12 Mesi e Simulatore Singolo Cavallo.
     Simula fedelmente la regola V5 Super-Spark + 🧬 Stop & Gain DNA (120gg a bocce ferme,
-    slot $ 1.000, comm. $ 2,95 Fineco, tasse 26%, max 2 corse/anno) sugli ultimi 12 mesi reali:
+    slot configurabile default $ 1.000, comm. configurabile default $ 2,95 Fineco,
+    tasse 26% + minusvalenze, max 2 corse/anno) sugli ultimi 12 mesi reali:
       - semaforo: 'VERDE' | 'GIALLO' | 'ROSSO' (Cavalli Pazzi)
       - watchlist_tn: dict del 2° semaforo (📋 Watchlist Tom Nash, calcolato a 0 ms)
       - dna: dict con soglie personalizzate odierne (Stop, BE, TP50, Trail)
@@ -422,6 +431,9 @@ def valuta_semaforo_cavallo_12m(ticker, info_fn=None, opt_fn=None):
     tk_u = str(ticker or "").strip().upper()
     if not tk_u:
         return {"ok": False, "errore": "Inserisci un ticker valido."}
+    cap_slot = float(budget_sim) if (budget_sim is not None and float(budget_sim) > 0) else float(TAGLIA_SLOT_USD)
+    comm_ord = float(commissione_sim) if (commissione_sim is not None and float(commissione_sim) >= 0) else float(COMMISSIONE_ORDINE_USD)
+    aliq_tax = float(aliquota_tasse_sim) if (aliquota_tasse_sim is not None and float(aliquota_tasse_sim) >= 0) else float(ALIQUOTA_TASSE)
     # Scarichiamo 2 anni così anche i segnali di 12 mesi fa hanno già 120 sedute pregresse per il DNA!
     df = _scarica_ohlc_singolo(tk_u, period="2y")
     if df is None or len(df) < 40:
@@ -451,7 +463,7 @@ def valuta_semaforo_cavallo_12m(ticker, info_fn=None, opt_fn=None):
                 pos = {
                     "entry_dt": dt, "entry_p": c, "max_close": c,
                     "stop_p": c * (1.0 - s_dna), "be_done": False, "half_done": False,
-                    "half_netto": 0.0, "qty": TAGLIA_SLOT_USD / c, "inv": TAGLIA_SLOT_USD,
+                    "half_netto": 0.0, "qty": cap_slot / c, "inv": cap_slot,
                     "dna_s": s_dna, "be_trig": be_trig, "tp50_trig": tp50_trig, "trail_pct": trail_pct,
                 }
                 eventi_grafico.append({
@@ -481,12 +493,12 @@ def valuta_semaforo_cavallo_12m(ticker, info_fn=None, opt_fn=None):
                     if hi >= pos["entry_p"] * (1.0 + pos["tp50_trig"]):
                         tp_p = pos["entry_p"] * (1.0 + pos["tp50_trig"])
                         q_h = pos["qty"] * 0.5
-                        gain_l = (q_h * tp_p) - (pos["inv"] * 0.5) - COMMISSIONE_ORDINE_USD
+                        gain_l = (q_h * tp_p) - (pos["inv"] * 0.5) - comm_ord
                         tasse = 0.0
                         if gain_l > 0:
                             usa_mv = min(pool_mv, gain_l)
                             pool_mv -= usa_mv
-                            tasse = (gain_l - usa_mv) * ALIQUOTA_TASSE
+                            tasse = (gain_l - usa_mv) * aliq_tax
                         pos["half_netto"] = gain_l - tasse
                         pos["qty"] -= q_h
                         pos["inv"] *= 0.5
@@ -508,12 +520,12 @@ def valuta_semaforo_cavallo_12m(ticker, info_fn=None, opt_fn=None):
                     chiusa = True
 
             if chiusa:
-                gain_l = (pos["qty"] * exit_p) - pos["inv"] - (COMMISSIONE_ORDINE_USD * (1 if pos["half_done"] else 2))
+                gain_l = (pos["qty"] * exit_p) - pos["inv"] - (comm_ord * (1 if pos["half_done"] else 2))
                 tasse = 0.0
                 if gain_l > 0:
                     usa_mv = min(pool_mv, gain_l)
                     pool_mv -= usa_mv
-                    tasse = (gain_l - usa_mv) * ALIQUOTA_TASSE
+                    tasse = (gain_l - usa_mv) * aliq_tax
                 elif gain_l < 0:
                     pool_mv += abs(gain_l)
                 pnl_tot = round(pos["half_netto"] + (gain_l - tasse), 2)
@@ -536,7 +548,7 @@ def valuta_semaforo_cavallo_12m(ticker, info_fn=None, opt_fn=None):
 
     if pos is not None:
         last_c = float(sub["Close"].iloc[-1])
-        pnl_op = round(pos["half_netto"] + ((pos["qty"] * last_c) - pos["inv"] - COMMISSIONE_ORDINE_USD), 2)
+        pnl_op = round(pos["half_netto"] + ((pos["qty"] * last_c) - pos["inv"] - comm_ord), 2)
         trades.append({
             "Entrata": pos["entry_dt"].strftime("%Y-%m-%d"),
             "Prezzo In $": round(pos["entry_p"], 2),
@@ -563,10 +575,14 @@ def valuta_semaforo_cavallo_12m(ticker, info_fn=None, opt_fn=None):
         "tp50_pct": round(tp50_cur * 100.0, 1),
         "trail_pct": round(trail_cur * 100.0, 1),
     }
-    short_pct, opt_ratio, opt_stato, inf_dict = _scarica_short_e_opzioni_light(
-        tk_u, info_fn=info_fn, opt_fn=opt_fn, return_info=True
-    )
-    watchlist_tn = valuta_semaforo_watchlist_tom_nash(inf_dict)
+    if salta_fondamentali:
+        short_pct, opt_ratio, opt_stato, inf_dict = None, None, "N/D", {}
+        watchlist_tn = {}
+    else:
+        short_pct, opt_ratio, opt_stato, inf_dict = _scarica_short_e_opzioni_light(
+            tk_u, info_fn=info_fn, opt_fn=opt_fn, return_info=True
+        )
+        watchlist_tn = valuta_semaforo_watchlist_tom_nash(inf_dict)
 
     # Verdetto Semaforo 1 — Compatibilità Cavalli Pazzi 12 Mesi (V5 + Stop & Gain DNA, slot $ 1.000)
     if dv_20 < 3_000_000:
@@ -603,8 +619,8 @@ def valuta_semaforo_cavallo_12m(ticker, info_fn=None, opt_fn=None):
         "sma10": [round(float(x), 3) if pd.notna(x) else None for x in sub["SMA10"]],
         "sma20": [round(float(x), 3) if pd.notna(x) else None for x in sub["SMA20"]],
     }
-    capitale_finale_sim = round(TAGLIA_SLOT_USD + pnl_12m, 2)
-    rendimento_sim_pct = round((pnl_12m / TAGLIA_SLOT_USD) * 100.0, 1) if TAGLIA_SLOT_USD > 0 else 0.0
+    capitale_finale_sim = round(cap_slot + pnl_12m, 2)
+    rendimento_sim_pct = round((pnl_12m / cap_slot) * 100.0, 1) if cap_slot > 0 else 0.0
 
     return {
         "ok": True,
@@ -618,9 +634,10 @@ def valuta_semaforo_cavallo_12m(ticker, info_fn=None, opt_fn=None):
         "n_win": n_win,
         "win_rate": win_rate,
         "pnl_12m_eur": pnl_12m,
-        "capitale_iniziale_sim": TAGLIA_SLOT_USD,
+        "capitale_iniziale_sim": cap_slot,
         "capitale_finale_sim": capitale_finale_sim,
         "rendimento_sim_pct": rendimento_sim_pct,
+        "commissione_sim": comm_ord,
         "best_trade_eur": round(best_tr, 2),
         "colpi_35": colpi_35,
         "dollar_vol_20g": round(dv_20, 0),
@@ -1099,14 +1116,15 @@ def _genera_grafico_simulazione_12m(res_chk):
             )
         )
 
-    cap_f = float(res_chk.get("capitale_finale_sim") or (TAGLIA_SLOT_USD + float(res_chk.get("pnl_12m_eur") or 0.0)))
+    cap_in = float(res_chk.get("capitale_iniziale_sim") or TAGLIA_SLOT_USD)
+    cap_f = float(res_chk.get("capitale_finale_sim") or (cap_in + float(res_chk.get("pnl_12m_eur") or 0.0)))
     pnl_f = float(res_chk.get("pnl_12m_eur") or 0.0)
     pct_f = float(res_chk.get("rendimento_sim_pct") or 0.0)
     dna_d = res_chk.get("dna") or {}
     dna_tit = f" • 🧬 DNA -{dna_d['s_pct']:.1f}%" if dna_d.get("s_pct") else ""
     fig.update_layout(
         title=dict(
-            text=f"🧪 Simulazione 12 Mesi — {res_chk['ticker']}{dna_tit} ($ 1.000 → $ {cap_f:,.2f} | {pnl_f:+.2f}$ / {pct_f:+.1f}%)",
+            text=f"🧪 Simulazione 12 Mesi — {res_chk['ticker']}{dna_tit} ($ {cap_in:,.0f} → $ {cap_f:,.2f} | {pnl_f:+.2f}$ / {pct_f:+.1f}%)",
             font=dict(size=13, color="#F8FAFC"),
         ),
         height=470,
@@ -1426,6 +1444,79 @@ def render_pagina_cavalli_pazzi(
             )
         else:
             st.info("Clicca **⚡ Scansiona Stalla Ora** in alto a destra per popolare subito la Rampa di Lancio live!")
+
+    # ==========================================================================
+    # BOX 3B: 📈 SIMULATORE 12 MESI SINGOLO CAVALLO (STILE PALESTRA — SEMPLICE!)
+    # ==========================================================================
+    with st.expander("📈 Simulatore 12 Mesi Singolo Cavallo (Grafico Entrata DNA / TP 50% / Trail SMA 20)", expanded=False):
+        scuderia_ordinata = sorted((stato.get("scuderia") or SCUDERIA_DEFAULT).keys())
+        sc_c1, sc_c2, sc_c3 = st.columns([1.4, 1.0, 1.2])
+        with sc_c1:
+            tk_sim_cp = st.selectbox(
+                "Scegli un Cavallo della Scuderia:",
+                scuderia_ordinata,
+                key="sel_cp_sim_singolo_tk",
+            )
+        with sc_c2:
+            bud_sim_cp = st.number_input(
+                "Budget simulazione ($):",
+                min_value=200.0,
+                max_value=50000.0,
+                value=float(TAGLIA_SLOT_USD),
+                step=250.0,
+                key="inp_cp_sim_singolo_budget",
+            )
+        with sc_c3:
+            comm_sim_cp = st.selectbox(
+                "Commissione Fineco ($):",
+                options=[2.95, 12.95],
+                format_func=lambda x: "$ 2,95 (Conto Trading)" if x < 5.0 else "$ 12,95 (Conto Corrente)",
+                key="sel_cp_sim_singolo_comm",
+            )
+        if st.button("🚀 Calcola Simulazione 12 Mesi", type="primary", key="btn_cp_sim_singolo_run"):
+            with st.spinner(f"Simulo gli ultimi 12 mesi di {tk_sim_cp} (V5 Super-Spark + 🧬 DNA)..."):
+                st.session_state["_cp_last_sim_singolo"] = valuta_semaforo_cavallo_12m(
+                    tk_sim_cp,
+                    budget_sim=bud_sim_cp,
+                    commissione_sim=comm_sim_cp,
+                    salta_fondamentali=True,
+                )
+
+        sim_c = st.session_state.get("_cp_last_sim_singolo")
+        if isinstance(sim_c, dict):
+            if not sim_c.get("ok"):
+                st.error(f"⚠️ {sim_c.get('errore')}")
+            else:
+                cap_in_c = float(sim_c.get("capitale_iniziale_sim") or TAGLIA_SLOT_USD)
+                cap_fin_c = float(sim_c.get("capitale_finale_sim") or cap_in_c)
+                pnl_c = float(sim_c.get("pnl_12m_eur") or 0.0)
+                pct_c = float(sim_c.get("rendimento_sim_pct") or 0.0)
+                dna_c = sim_c.get("dna") or {}
+                s_c = float(dna_c.get("s_pct") or 15.0)
+                en_c = float(dna_c.get("entry_pct") or round(s_c * DNA_MOLT_ENTRY, 1))
+                comm_c = float(sim_c.get("commissione_sim") or COMMISSIONE_ORDINE_USD)
+                st.markdown(
+                    f"**{sim_c['ticker']}** (🧬 **DNA attuale {s_c:.1f}%** • Entrata `+{en_c:.1f}%` • Comm. `${comm_c:.2f}`): "
+                    f"`$ {cap_in_c:,.0f} → $ {cap_fin_c:,.2f}` (**$ {pnl_c:+,.2f} / {pct_c:+.1f}%**) • "
+                    f"Corse: **{sim_c['n_trades']}** • Win Rate: **{sim_c['win_rate']:.0f}%**"
+                )
+                fig_sim_c = _genera_grafico_simulazione_12m(sim_c)
+                if fig_sim_c is not None:
+                    st.plotly_chart(fig_sim_c, use_container_width=True, config={"displayModeBar": True, "scrollZoom": True})
+                if sim_c.get("trades"):
+                    df_tr_sim_c = pd.DataFrame(sim_c["trades"])
+                    col_net_c = "Netto $" if "Netto $" in df_tr_sim_c.columns else "Netto €"
+                    st.dataframe(
+                        df_tr_sim_c.style.format({
+                            "Prezzo In $": "{:.2f}",
+                            "Prezzo Out $": "{:.2f}",
+                            col_net_c: "{:+.2f}",
+                        }),
+                        use_container_width=True,
+                        hide_index=True,
+                    )
+                else:
+                    st.info(f"ℹ️ Negli ultimi 12 mesi **{sim_c['ticker']}** non ha acceso nessun Super-Spark DNA (+{en_c:.1f}% e Vol ≥ 2.2×).")
 
     # ==========================================================================
     # BOX 4 & 5: STORICO OPERAZIONI + GESTIONE SCUDERIA / RESET
