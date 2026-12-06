@@ -9809,7 +9809,7 @@ def _esegui_cascata_home_cached(
                 liq_libera=liq_reale_alloc,
                 esclusioni=escl_staff,
                 cooldown_tickers=cd_staff,
-                target_pedina_eur=1000.0,
+                target_pedina_eur=3000.0,
             )
     except Exception:
         staffetta_snap = None
@@ -9975,10 +9975,14 @@ def _carica_staffetta_tracker_ro():
 
 def render_vista_palestra_staffetta(impostazioni, semaforo_header):
     """
-    Vista dedicata a schermo intero (Opzione B 'Smart'):
-    '🧪 Palestra Virtuale € 1.000 — Staffetta Grafica Tom Nash (+15%)'
-    Totalmente separata dalla Home Reale e condivisa in sola lettura su Fabio, Lisi e Alessia.
+    Vista dedicata a schermo intero:
+    '🧪 Palestra Virtuale € 3.000 — Staffetta Tom Nash (+15% • Modello A5 DNA)'
+    1 Solo Slot in 3 munizioni (33/33/34%), ZERO stop sul prezzo (solo Stop Fondamentale),
+    mediazione DNA -1x / -2x immediata, uscita secca +15% sul PMC e Panchina Pronta Top 3.
     """
+    tracker_pal = _carica_staffetta_tracker_ro()
+    cap_init_lbl = float(tracker_pal.get("capitale_iniziale") or 3000.0)
+
     # Barra superiore compatta con pulsanti di aggiornamento rapido da GitHub (0,3s) e rientro alla Home Reale
     c_top_l, c_top_upd, c_top_r = st.columns([2.55, 0.95, 1.00])
     with c_top_l:
@@ -9986,10 +9990,10 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
             "<div style='background:#131722; border:1px solid #334155; border-left:5px solid #38BDF8; "
             "border-radius:12px; padding:0.95rem 1.25rem; margin-bottom:0.75rem;'>"
             "<div style='font-size:1.30rem; font-weight:800; color:#F8FAFC;'>"
-            "🧪 Palestra Virtuale € 1.000 — Staffetta Grafica Tom Nash (+15%)</div>"
+            f"🧪 Palestra Virtuale € {cap_init_lbl:,.0f} — Staffetta Tom Nash (+15% • 🧬 A5 DNA)</div>"
             "<div style='font-size:0.86rem; color:#CBD5E1; margin-top:4px;'>"
-            "Simulazione pura 100% automatica (post 26% tasse e € 2 commissioni TR) • "
-            "Aggiornata ogni sera a chiusura Wall Street — zero impatto sui portafogli reali.</div></div>",
+            "1 Slot in 3 colpi (33/33/34%) • Mediazione DNA -1×/-2× • ZERO stop prezzo (solo Stop Fondamentale) • "
+            "Uscita secca +15% su PMC (post 26% tasse e € 1/ord TR).</div></div>",
             unsafe_allow_html=True,
         )
     with c_top_upd:
@@ -10010,7 +10014,6 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                     _pull_ok = True
             except Exception:
                 _pull_ok = False
-            # Svuota anche eventuale radar live di sessione vuoto così mostra subito lo snapshot EOD fresco di GitHub
             st.session_state.pop(f"_gh_pulled_{STAFFETTA_TRACKER_FILE}", None)
             if _pull_ok:
                 st.toast("⚡ Palestra aggiornata da GitHub!", icon="🧪")
@@ -10023,34 +10026,17 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
             st.session_state["vista_attiva"] = "home"
             st.rerun()
 
-    # Carica stato Palestra e calcola KPI live (riusa eventuale prezzo live solo per il trade aperto)
-    tracker_pal = _carica_staffetta_tracker_ro()
+    # Riusa radar live di sessione o fallback automatico sullo snapshot Radar EOD salvato in staffetta_tracker.json
     staffetta_res = st.session_state.get("staffetta_tom_nash")
-    # Fallback automatico anti-rate-limit Cloud: se il radar live è vuoto o a 0 (Yahoo limita .info su Cloud),
-    # usa lo snapshot Radar EOD calcolato da GitHub Actions e salvato in staffetta_tracker.json
     fonte_radar_eod = None
     _live_c1 = int(((staffetta_res or {}).get("stats") or {}).get("passa_cancello1_fondamentali") or 0) if isinstance(staffetta_res, dict) else 0
+    _live_mod = str((staffetta_res or {}).get("modello") or "") if isinstance(staffetta_res, dict) else ""
     _rad_eod = tracker_pal.get("radar_eod") if isinstance(tracker_pal, dict) else None
     _eod_c1 = int(((_rad_eod or {}).get("stats") or {}).get("passa_cancello1_fondamentali") or 0) if isinstance(_rad_eod, dict) else 0
-    if _live_c1 == 0 and isinstance(_rad_eod, dict) and _eod_c1 > 0:
+    if (_live_c1 == 0 or _live_mod != "v2_a5_dna") and isinstance(_rad_eod, dict) and _eod_c1 > 0:
         staffetta_res = dict(_rad_eod)
         fonte_radar_eod = str(_rad_eod.get("aggiornato_il") or tracker_pal.get("ultimo_check_data") or "EOD")
-        # Se presente un campione attivo nello snapshot EOD, calcola la Pedina read-only sul portafoglio dell'utente loggato
-        if staffetta_res.get("campione") and staffetta_tom_nash is not None and hasattr(staffetta_tom_nash, "calcola_piano_pedina_staffetta"):
-            try:
-                _port_pal = st.session_state.get("portafoglio") or []
-                _sal_pal = st.session_state.get("home_salute_portafoglio") or {}
-                _liq_pal = float(st.session_state.get("liquidita_totale_alloc") or 0.0)
-                staffetta_res["pedina"] = staffetta_tom_nash.calcola_piano_pedina_staffetta(
-                    portafoglio=_port_pal,
-                    salute_map=_sal_pal,
-                    liq_libera=_liq_pal,
-                    esclusioni=_get_esclusioni_switch_attive(),
-                    target_eur=1000.0,
-                    campione_attivo=staffetta_res.get("campione"),
-                )
-            except Exception:
-                pass
+
     eurusd_live = get_live_eurusd()
     ohlc_trade = {}
     tr_att = tracker_pal.get("trade_attivo")
@@ -10067,9 +10053,10 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
         kpi = staffetta_tom_nash.calcola_kpi_palestra(tracker_pal, ohlc_map=ohlc_trade, eurusd_rate=eurusd_live)
     else:
         kpi = {
-            "capitale_iniziale": 1000.0,
-            "capitale_realizzato": float(tracker_pal.get("capitale_attuale") or 1000.0),
-            "valore_totale_live": float(tracker_pal.get("capitale_attuale") or 1000.0),
+            "capitale_iniziale": 3000.0,
+            "capitale_realizzato": float(tracker_pal.get("capitale_attuale") or 3000.0),
+            "cassa_libera": float(tracker_pal.get("cassa_libera") or 3000.0),
+            "valore_totale_live": float(tracker_pal.get("capitale_attuale") or 3000.0),
             "pnl_tot_eur": 0.0,
             "pnl_tot_pct": 0.0,
             "n_chiusi": 0,
@@ -10081,162 +10068,151 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
             "ultimo_check_data": str(tracker_pal.get("ultimo_check_data") or ""),
         }
 
-    # 1) 4 KPI principali della Palestra Virtuale € 1.000
+    # 1) 4 KPI principali della Nuova Palestra Modello A5 DNA
     col_pnl = "#4ADE80" if kpi["pnl_tot_eur"] >= 0 else "#F87171"
     tr_live = kpi.get("trade_live")
     if tr_live:
-        fase_l = str(tr_live.get("fase") or "ATTIVO").upper()
-        stato_ped_lbl = f"🔥 TRAILING EMA 10 ({tr_live['ticker']})" if fase_l == "TRAILING_EMA10" else f"🚀 IN CORSO ({tr_live['ticker']})"
-        stato_ped_sub = f"Ingresso {tr_live.get('data_ingresso', '')} • P&L {tr_live['pnl_live_pct']:+.1f}%"
-        col_ped = "#38BDF8" if fase_l == "TRAILING_EMA10" else "#10B981"
+        trn_l = int(tr_live.get("tranche_corrente") or 1)
+        if tr_live.get("stop_fondamentale_attivo"):
+            stato_ped_lbl = f"🚨 STOP FONDAMENTALE ({tr_live['ticker']})"
+            stato_ped_sub = "Scudo Tom Nash SPENTO — mediazioni T2/T3 bloccate"
+            col_ped = "#EF4444"
+        elif tr_live.get("pronto_cambio"):
+            stato_ped_lbl = f"🏃‍♂️ PRONTO AL CAMBIO ({tr_live['ticker']})"
+            stato_ped_sub = f"T{trn_l}/3 • P&L {tr_live['pnl_live_pct']:+.1f}% (vicino al +15%!)"
+            col_ped = "#38BDF8"
+        else:
+            stato_ped_lbl = f"🚀 IN CORSO T{trn_l}/3 ({tr_live['ticker']})"
+            stato_ped_sub = f"Ingresso {tr_live.get('data_ingresso', '')} • P&L {tr_live['pnl_live_pct']:+.1f}%"
+            col_ped = "#10B981"
     else:
-        stato_ped_lbl = "🟢 PEDINA LIBERA"
-        stato_ped_sub = "Pronta a entrare sul prossimo Super Segnale"
+        stato_ped_lbl = "🟢 SLOT LIBERO (3/3 pronte)"
+        stato_ped_sub = f"Pronto per N.1 in Panchina (T1 € {kpi['capitale_realizzato']/3.0:,.0f})"
         col_ped = "#F59E0B"
 
     ult_chk = kpi.get("ultimo_check_data") or "In attesa primo check EOD"
     kpi_grid = "".join([
         "<div style='display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:10px; margin-bottom:1rem;'>",
         "<div style='background:#131722; border:1px solid #334155; border-top:3px solid #38BDF8; border-radius:10px; padding:0.90rem 1.05rem;'>",
-        "<div style='font-size:0.78rem; font-weight:700; color:#CBD5E1; text-transform:uppercase;'>💰 Capitale Virtuale</div>",
+        "<div style='font-size:0.78rem; font-weight:700; color:#CBD5E1; text-transform:uppercase;'>💰 Capitale Virtuale (Compound)</div>",
         f"<div style='font-family:JetBrains Mono, monospace; font-size:1.55rem; font-weight:800; color:#F8FAFC; margin-top:4px;'>€ {kpi['valore_totale_live']:,.2f}</div>",
-        f"<div style='font-size:0.78rem; color:#94A3B8; margin-top:3px;'>Partenza € {kpi['capitale_iniziale']:,.2f} • Realizzato € {kpi['capitale_realizzato']:,.2f}</div>",
+        f"<div style='font-size:0.78rem; color:#94A3B8; margin-top:3px;'>Partenza € {kpi['capitale_iniziale']:,.0f} • Cassa riserva € {kpi['cassa_libera']:,.2f}</div>",
         "</div>",
         f"<div style='background:#131722; border:1px solid #334155; border-top:3px solid {col_pnl}; border-radius:10px; padding:0.90rem 1.05rem;'>",
-        "<div style='font-size:0.78rem; font-weight:700; color:#CBD5E1; text-transform:uppercase;'>📈 P&L Netto (post 26% + €2 TR)</div>",
+        "<div style='font-size:0.78rem; font-weight:700; color:#CBD5E1; text-transform:uppercase;'>📈 P&L Netto (post 26% + € 1/ord)</div>",
         f"<div style='font-family:JetBrains Mono, monospace; font-size:1.55rem; font-weight:800; color:{col_pnl}; margin-top:4px;'>€ {kpi['pnl_tot_eur']:+,.2f} ({kpi['pnl_tot_pct']:+.1f}%)</div>",
         f"<div style='font-size:0.78rem; color:#94A3B8; margin-top:3px;'>Ultimo check EOD: {ult_chk}</div>",
         "</div>",
         "<div style='background:#131722; border:1px solid #334155; border-top:3px solid #10B981; border-radius:10px; padding:0.90rem 1.05rem;'>",
-        "<div style='font-size:0.78rem; font-weight:700; color:#CBD5E1; text-transform:uppercase;'>🏆 Win Rate & Durata</div>",
+        "<div style='font-size:0.78rem; font-weight:700; color:#CBD5E1; text-transform:uppercase;'>🏆 Staffette +15% & Durata</div>",
         f"<div style='font-family:JetBrains Mono, monospace; font-size:1.55rem; font-weight:800; color:#F8FAFC; margin-top:4px;'>{kpi['win_rate_pct']:.0f}% ({kpi['n_vinti']}/{kpi['n_chiusi']})</div>",
         f"<div style='font-size:0.78rem; color:#94A3B8; margin-top:3px;'>Durata media: {kpi['durata_media_gg']:.1f} gg per staffetta</div>",
         "</div>",
         f"<div style='background:#131722; border:1px solid #334155; border-top:3px solid {col_ped}; border-radius:10px; padding:0.90rem 1.05rem;'>",
-        "<div style='font-size:0.78rem; font-weight:700; color:#CBD5E1; text-transform:uppercase;'>⚡ Stato Pedina</div>",
+        "<div style='font-size:0.78rem; font-weight:700; color:#CBD5E1; text-transform:uppercase;'>⚡ Stato Slot (3 Munizioni)</div>",
         f"<div style='font-size:1.05rem; font-weight:800; color:{col_ped}; margin-top:6px;'>{stato_ped_lbl}</div>",
         f"<div style='font-size:0.78rem; color:#94A3B8; margin-top:4px;'>{stato_ped_sub}</div>",
         "</div></div>",
     ])
     st.markdown(kpi_grid, unsafe_allow_html=True)
 
-    # 2) Trade Virtuale in Corso (se presente)
+    # 2) Trade Virtuale in Corso (3 Tranche + Livelli DNA T2/T3 + Target +15% + Stop Fondamentale)
+    panchina_top3 = (staffetta_res.get("panchina_pronta") or []) if isinstance(staffetta_res, dict) else []
     if tr_live:
         simb_t = "$" if str(tr_live.get("currency", "USD")).upper() == "USD" else "€"
         col_tl = "#4ADE80" if tr_live["pnl_live_pct"] >= 0 else "#F87171"
-        fase_l = str(tr_live.get("fase") or "ATTIVO").upper()
-        badge_f = "🔥 TRAILING EMA 10 ATTIVO (Target +15% superato!)" if fase_l == "TRAILING_EMA10" else "🚀 FASE ATTIVA (Obiettivo +15% → Trailing EMA 10)"
+        trn_n = int(tr_live.get("tranche_corrente") or 1)
         el_t = " • 💎 ELITE TN" if tr_live.get("elite_tn") else ""
+        scudo_tag = (
+            "<span style='background:#7F1D1D; color:#FCA5A5; padding:2px 8px; border-radius:6px; font-weight:800;'>🚨 STOP FONDAMENTALE (Scudo OFF)</span>"
+            if tr_live.get("stop_fondamentale_attivo")
+            else "<span style='background:#064E3B; color:#6EE7B7; padding:2px 8px; border-radius:6px; font-weight:700;'>🛡️ Scudo Tom Nash ATTIVO</span>"
+        )
+        t2_stato = "✅ Eseguita" if trn_n >= 2 else f"🎯 {simb_t}{tr_live['livello_t2_nat']:.2f} (-{tr_live['dna_pct']:.1f}% da T1)"
+        t3_stato = "✅ Eseguita" if trn_n >= 3 else f"🎯 {simb_t}{tr_live['livello_t3_nat']:.2f} (-{tr_live['dna_pct']*2:.1f}% da T1)"
+        banner_cambio = ""
+        if tr_live.get("pronto_cambio"):
+            n1_txt = panchina_top3[0]["ticker"] if panchina_top3 else "nessun candidato oggi (attesa in cassa)"
+            banner_cambio = (
+                "<div style='background:#0F2436; border:1px solid #38BDF8; border-radius:8px; "
+                "padding:0.55rem 0.85rem; margin-top:0.55rem; color:#E0F2FE; font-size:0.87rem;'>"
+                f"🏃‍♂️ <b>MODALITÀ CAMBIO STAFFETTA (+{tr_live['pnl_live_pct']:.1f}%):</b> vicino al target +15%! "
+                f"Prossimo N.1 in panchina oggi: <b style='color:#4ADE80;'>{n1_txt}</b>.</div>"
+            )
         card_tr = "".join([
             f"<div style='background:#0B0E11; border:1px solid {col_ped}; border-left:5px solid {col_ped}; "
             "border-radius:10px; padding:1.0rem 1.2rem; margin-bottom:1rem; color:#F8FAFC;'>",
-            f"<div style='font-size:1.05rem; font-weight:800; margin-bottom:0.40rem;'>"
-            f"🎯 TRADE VIRTUALE IN CORSO: <span style='color:#38BDF8;'>{tr_live['ticker']}</span>{el_t} "
-            f"&nbsp;|&nbsp; <span style='color:{col_tl};'>{tr_live['pnl_live_pct']:+.2f}% (€ {tr_live['pnl_live_netto_eur']:+,.2f} netti)</span></div>",
-            f"<div style='font-size:0.88rem; color:#CBD5E1; margin-bottom:0.50rem;'>"
-            f"<b>Stato:</b> {badge_f} &nbsp;|&nbsp; <b>Segnale ingresso:</b> {tr_live.get('segnale', '')} ({tr_live.get('data_ingresso', '')})</div>",
-            "<div style='background:#131722; border:1px solid #334155; border-radius:8px; padding:0.70rem 0.90rem; font-size:0.89rem; line-height:1.65;'>",
-            f"📥 <b>Entry:</b> {simb_t}{tr_live['entry_nat']:.2f} &nbsp;|&nbsp; "
-            f"📍 <b>Prezzo Live:</b> {simb_t}{tr_live['prezzo_live_nat']:.2f} &nbsp;|&nbsp; "
-            f"🛑 <b>Stop:</b> {simb_t}{tr_live['stop_nat']:.2f}<br>",
-            f"🏁 <b>Target +15%:</b> {simb_t}{tr_live['target_15_nat']:.2f} (distanza {tr_live['dist_target15_pct']:+.1f}%) &nbsp;|&nbsp; "
-            f"📈 <b>EMA 10 Live:</b> {simb_t}{tr_live['ema10_live_nat']:.2f} (prezzo {tr_live['dist_ema10_pct']:+.1f}% vs EMA 10) &nbsp;|&nbsp; "
-            f"💼 <b>Taglia Virtuale:</b> € {float(tr_live.get('taglia_eur') or 1000.0):,.2f}",
-            "</div></div>",
+            f"<div style='font-size:1.06rem; font-weight:800; margin-bottom:0.45rem;'>"
+            f"🎯 POSIZIONE PALESTRA IN CORSO: <span style='color:#38BDF8;'>{tr_live['ticker']}</span>{el_t} "
+            f"&nbsp;|&nbsp; <span style='color:{col_tl};'>{tr_live['pnl_live_pct']:+.2f}% (€ {tr_live['pnl_live_netto_eur']:+,.2f} netti)</span>"
+            f" &nbsp;&nbsp;{scudo_tag}</div>",
+            f"<div style='font-size:0.86rem; color:#CBD5E1; margin-bottom:0.50rem;'>"
+            f"<b>Munizioni usate:</b> T{trn_n}/3 • <b>Investito:</b> € {tr_live['investito_eur']:,.2f} • "
+            f"<b>Riserva pronta:</b> € {tr_live['cassa_riserva_eur']:,.2f} • <b>🧬 DNA congelato:</b> {tr_live['dna_pct']:.1f}% • "
+            f"<b>Ingresso:</b> {tr_live.get('data_ingresso', '')}</div>",
+            "<div style='background:#131722; border:1px solid #334155; border-radius:8px; padding:0.70rem 0.90rem; font-size:0.89rem; line-height:1.70;'>",
+            f"📥 <b>PMC Attuale:</b> {simb_t}{tr_live['pmc_nat']:.2f} (1ª entrata {simb_t}{tr_live['primo_entry_nat']:.2f}) &nbsp;|&nbsp; "
+            f"📍 <b>Prezzo Live:</b> {simb_t}{tr_live['prezzo_live_nat']:.2f} ({tr_live['drop_da_t1_pct']:+.1f}% da T1)<br>",
+            f"🏁 <b>Target Uscita Secca (+15% su PMC):</b> <b style='color:#4ADE80;'>{simb_t}{tr_live['target_15_nat']:.2f}</b> "
+            f"(€ {tr_live['target_15_eur']:.2f} • manca {tr_live['dist_target15_pct']:+.1f}%)<br>",
+            f"🔵 <b>2ª Munizione (T2 -1×DNA):</b> {t2_stato} &nbsp;|&nbsp; "
+            f"🟣 <b>3ª Munizione (T3 -2×DNA):</b> {t3_stato}",
+            f"</div>{banner_cambio}</div>",
         ])
         st.markdown(card_tr, unsafe_allow_html=True)
 
-    # 3) Radar Giornaliero Staffetta: Campione Prontissimo + 3 in Rampa di Lancio
-    st.markdown("### ⚡ Radar Staffetta di Oggi (Solo Scudo Tom Nash v2)")
+    # 3) Panchina Pronta (Top 3 pronti oggi per BUY T1) + In Avvicinamento (già in sconto reale)
+    st.markdown("### 🪑 Panchina Pronta & Radar Sconti di Oggi (Modello A5 DNA)")
     if isinstance(staffetta_res, dict):
         campione = staffetta_res.get("campione")
         rampa = staffetta_res.get("rampa_lancio") or []
-        pedina = staffetta_res.get("pedina") or {}
         stats_c = staffetta_res.get("stats") or {}
-        nascondi_eur = bool(st.session_state.get("nascondi_saldi", False))
 
-        if campione:
-            simb = "$" if str(campione.get("currency", "USD")).upper() == "USD" else "€"
-            elite_pill = (
-                " &nbsp;<span style='background:#0EA5E9; color:#0B0E11; font-weight:800; padding:1px 7px; "
-                "border-radius:6px; font-size:0.78rem;'>💎 ELITE TN</span>"
-                if campione.get("elite_tn") else ""
-            )
-            seg_str = " + ".join(campione.get("tutti_segnali") or [campione.get("segnale_principale", "")])
-            rs20_s = f"{float(campione.get('rs_20g_pct', 0.0)):+.1f}%"
-            card_c = "".join([
-                "<div style='background:#0B0E11; border:1px solid #10B981; border-left:5px solid #10B981; "
-                "border-radius:10px; padding:1.0rem 1.15rem; margin-bottom:0.75rem; color:#F8FAFC;'>",
-                f"<div style='font-size:1.05rem; font-weight:800; margin-bottom:0.45rem;'>"
-                f"🚀 CAMPIONE STAFFETTA PRONTO: <span style='color:#4ADE80;'>{campione['ticker']}</span>{elite_pill} "
-                f"• Staffetta-Score <b>{campione['staffetta_score']}/100</b></div>",
-                f"<div style='font-size:0.90rem; color:#E2E8F0; margin-bottom:0.55rem;'>"
-                f"<b>Segnale:</b> {seg_str} — {campione.get('dettaglio', '')}</div>",
-                "<div style='background:#131722; border:1px solid #334155; border-radius:8px; padding:0.70rem 0.90rem; "
-                "font-size:0.90rem; line-height:1.65; margin-bottom:0.55rem;'>",
-                f"🎯 <b>Ingresso Max (+3%):</b> {simb}{campione['max_entry_nat']:.2f} "
-                f"(oggi {simb}{campione['prezzo_nat']:.2f}) &nbsp;|&nbsp; "
-                f"🛑 <b>Stop Stretto:</b> {simb}{campione['stop_nat']:.2f} ({campione['stop_pct']:.1f}%) &nbsp;|&nbsp; "
-                f"⚖️ <b>R/R:</b> 1:{campione['rr']:.2f}<br>",
-                f"🏁 <b>Target Staffetta (+15%):</b> {simb}{campione['target_nat']:.2f} &nbsp;→&nbsp; "
-                f"<span style='color:#38BDF8;'><b>Regola Uscita Trailing EMA 10 ({simb}{campione['ema10_nat']:.2f}):</b></span> "
-                f"raggiunto +15% non tagliare se accelera — mantieni finché non chiude sotto EMA 10.",
-                "</div>",
-                f"<div style='font-size:0.82rem; color:#94A3B8;'>"
-                f"📊 S-Score <b>{campione['s_score']}/100</b> • RS 20gg vs SPY: <b>{rs20_s}</b> • "
-                f"Closing Range: <b>{campione['closing_range_pct']}%</b> • "
-                f"Up/Down Vol 20gg: <b>{campione['up_down_vol']:.2f}x</b> • "
-                f"Vol oggi: <b>{campione['vol_ratio']:.2f}x</b> • SMA200: <b>{campione['dist_sma200_pct']:+.1f}%</b>"
-                f"</div></div>",
-            ])
-            st.markdown(card_c, unsafe_allow_html=True)
-
-            # Box Pedina € 1.000 (se NON_ATTIVABILE su Lisi/Alessia mostra SOLO l'etichetta pulita Modalità Vetrina)
-            if isinstance(pedina, dict) and pedina.get("attiva"):
-                stato_ped = str(pedina.get("stato") or "NON_ATTIVABILE")
-                if stato_ped == "NON_ATTIVABILE":
-                    st.info(str(pedina.get("messaggio") or "🎓 Modalità Vetrina / Simulazione (nessuna vendita richiesta)."))
-                else:
-                    fonti_p = pedina.get("fonti") or []
-                    tot_p = float(pedina.get("totale_disponibile_eur") or 0.0)
-                    str_tot_p = "€ ••••" if nascondi_eur else f"€ {tot_p:,.2f}"
-                    righe_fonti = []
-                    for fn in fonti_p:
-                        str_n = "€ ••••" if nascondi_eur else f"€ {float(fn.get('netto_eur') or 0.0):,.2f}"
-                        if fn.get("ticker") == "EUR":
-                            righe_fonti.append(f"• <b>Cassa Libera:</b> {str_n}")
-                        else:
-                            str_tx = "€ ••••" if nascondi_eur else f"€ {float(fn.get('tasse_eur') or 0.0):,.2f}"
-                            righe_fonti.append(
-                                f"• <b>{fn['ticker']}</b> ({fn['pct_vendita']}% Spot — {fn['nota']}): "
-                                f"libera ~<b>{str_n} netti</b> (dopo {str_tx} tasse 26% e € 2 commissioni TR)"
-                            )
-                    html_fonti = "<br>".join(righe_fonti)
-                    msg_p = str(pedina.get("messaggio") or "")
-                    if nascondi_eur:
-                        msg_p = re.sub(r"€\s*[0-9\.,]+", "€ ••••", msg_p)
-                    card_ped = "".join([
-                        "<div style='background:#0F2436; border:1px solid #38BDF8; border-left:4px solid #38BDF8; "
-                        "border-radius:8px; padding:0.80rem 1.0rem; margin-bottom:0.75rem; color:#E0F2FE; font-size:0.88rem; line-height:1.55;'>",
-                        f"<div style='font-weight:800; color:#F8FAFC; margin-bottom:4px;'>"
-                        f"💰 Eventuale Pedina Reale € 1.000 (Solo spunto read-only • Disponibili: {str_tot_p})</div>",
-                        f"{html_fonti}<div style='margin-top:6px; color:#BAE6FD; font-size:0.84rem;'>{msg_p}</div>",
-                        "</div>",
-                    ])
-                    st.markdown(card_ped, unsafe_allow_html=True)
+        if panchina_top3:
+            for idx_p, cand in enumerate(panchina_top3, start=1):
+                simb = "$" if str(cand.get("currency", "USD")).upper() == "USD" else "€"
+                is_n1 = (idx_p == 1)
+                brd_c = "#10B981" if is_n1 else "#334155"
+                bg_c = "#0B0E11" if is_n1 else "#131722"
+                badge_rank = (
+                    "<span style='background:#10B981; color:#0B0E11; font-weight:800; padding:2px 8px; border-radius:6px; font-size:0.78rem;'>🥇 N.1 PRONTO BUY T1</span>"
+                    if is_n1
+                    else f"<span style='background:#334155; color:#F8FAFC; font-weight:700; padding:2px 8px; border-radius:6px; font-size:0.78rem;'>🪑 N.{idx_p} IN CODA</span>"
+                )
+                elite_pill = (
+                    " &nbsp;<span style='background:#0EA5E9; color:#0B0E11; font-weight:800; padding:1px 7px; "
+                    "border-radius:6px; font-size:0.76rem;'>💎 ELITE TN</span>"
+                    if cand.get("elite_tn") else ""
+                )
+                tr1_eur_st = kpi["capitale_realizzato"] / 3.0
+                card_p = "".join([
+                    f"<div style='background:{bg_c}; border:1px solid {brd_c}; border-left:5px solid {brd_c}; "
+                    "border-radius:10px; padding:0.90rem 1.15rem; margin-bottom:0.65rem; color:#F8FAFC;'>",
+                    f"<div style='font-size:1.02rem; font-weight:800; margin-bottom:0.35rem;'>"
+                    f"{badge_rank} &nbsp;<span style='color:#4ADE80; font-size:1.10rem;'>{cand['ticker']}</span>{elite_pill} "
+                    f"• Score <b>{cand.get('staffetta_score', 75)}/100</b> • 🧬 DNA <b>{float(cand.get('dna_pct') or 10.0):.1f}%</b></div>",
+                    f"<div style='font-size:0.86rem; color:#CBD5E1; margin-bottom:0.45rem;'>{cand.get('dettaglio', '')}</div>",
+                    "<div style='background:#131722; border:1px solid #2A2E39; border-radius:8px; padding:0.60rem 0.85rem; font-size:0.87rem; line-height:1.65;'>",
+                    f"🟢 <b>T1 (33% ≈ € {tr1_eur_st:,.0f}):</b> {simb}{float(cand.get('prezzo_nat') or 0):.2f} &nbsp;|&nbsp; "
+                    f"🏁 <b>Target Secco (+15%):</b> <b style='color:#4ADE80;'>{simb}{float(cand.get('target_nat') or 0):.2f}</b><br>",
+                    f"🔵 <b>T2 (-1×DNA):</b> {simb}{float(cand.get('t2_nat') or 0):.2f} ({float(cand.get('t2_pct') or -10.0):.1f}%) &nbsp;|&nbsp; "
+                    f"🟣 <b>T3 (-2×DNA):</b> {simb}{float(cand.get('t3_nat') or 0):.2f} ({float(cand.get('t3_pct') or -20.0):.1f}%) &nbsp;|&nbsp; "
+                    f"📊 S-Score <b>{cand.get('s_score', 70)}</b> • Sconto 60g <b>{float(cand.get('dd60_pct') or 0):+.1f}%</b> • RSI <b>{float(cand.get('rsi') or 50):.0f}</b>",
+                    "</div></div>",
+                ])
+                st.markdown(card_p, unsafe_allow_html=True)
         else:
-            mot_b = str(staffetta_res.get("motivo_box") or "Nessun Super Segnale Staffetta attivo oggi.")
+            mot_b = str(staffetta_res.get("motivo_box") or "Nessuna Fortezza pronta all'ingresso T1 oggi.")
             box_att = "".join([
                 "<div style='background:#131722; border:1px solid #334155; border-left:4px solid #F59E0B; "
                 "border-radius:8px; padding:0.80rem 1.0rem; margin-bottom:0.85rem; color:#F8FAFC; font-size:0.90rem; line-height:1.55;'>",
-                f"⏸️ <b>0 SEGNALI ATTIVI OGGI — ATTENDI:</b> {mot_b}",
+                f"⏸️ <b>PANCHINA VUOTA OGGI — ATTENDI IN CASSA:</b> {mot_b}",
                 "</div>",
             ])
             st.markdown(box_att, unsafe_allow_html=True)
 
         if rampa:
-            st.markdown("**⏳ In Rampa di Lancio (max 3 — a 2–3 giorni dal trigger):**")
-            # Mini-refresh live (cache 2 min) sui soli 3 titoli della Rampa per prezzo attuale, % vs ieri e RSI live
+            st.markdown("**⏳ In Avvicinamento (Fortezze GIÀ in Sconto reale — in attesa di candela verde sopra EMA 10):**")
             _tks_rampa = tuple(str(r.get("ticker", "")).strip().upper() for r in rampa if r.get("ticker"))
             _live_rampa_map = _scarica_live_rampa_palestra(_tks_rampa) if _tks_rampa else {}
             righe_r = []
@@ -10248,67 +10224,154 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                 p_r_live = float(_lv_r.get("prezzo_nat") if _lv_r.get("prezzo_nat") is not None else r.get("prezzo_nat", 0.0))
                 var_r = _lv_r.get("var_oggi_pct") if _lv_r.get("var_oggi_pct") is not None else r.get("var_oggi_pct")
                 rsi_r = _lv_r.get("rsi") if _lv_r.get("rsi") is not None else r.get("rsi")
+                _var_html_r = ""
                 if var_r is not None:
                     _vf_r = float(var_r)
                     _col_vr = "#4ADE80" if _vf_r > 0 else ("#F87171" if _vf_r < 0 else "#94A3B8")
                     _sym_vr = "▲" if _vf_r > 0 else ("▼" if _vf_r < 0 else "●")
                     _var_html_r = f" <span style='color:{_col_vr}; font-weight:700;'>{_sym_vr} {_vf_r:+.2f}%</span>"
-                else:
-                    _var_html_r = ""
-                if rsi_r is not None:
-                    _rf_r = float(rsi_r)
-                    _col_rr = "#F59E0B" if _rf_r >= 68.0 else ("#4ADE80" if 40.0 <= _rf_r < 68.0 else "#CBD5E1")
-                    _rsi_html_r = f" • RSI: <b style='color:{_col_rr};'>{_rf_r:.0f}</b>"
-                else:
-                    _rsi_html_r = ""
-                # Ricalcola al volo la distanza live dal trigger_watch se presente, più tag sintetico volumi OK / mancanti
-                _trig_w = float(r.get("trigger_watch") or 0.0)
-                _mot_r = str(r.get("motivo") or "")
-                if _trig_w > 0 and p_r_live > 0 and "breakout 20gg" in _mot_r.lower():
-                    _dist_live_t = ((p_r_live / _trig_w) - 1.0) * 100.0
-                    _mot_r = f"A {_dist_live_t:+.1f}% dal breakout 20gg ({simb_r}{_trig_w:.2f})"
-                _ud_v = float(r.get("up_down_vol") or 0.0)
-                _tag_manca_r = (
-                    " &nbsp;•&nbsp; <span style='color:#4ADE80; font-weight:700;'>✅ Solo prezzo</span>"
-                    if _ud_v >= 1.20
-                    else " &nbsp;•&nbsp; <span style='color:#FBBF24; font-weight:700;'>⚠️ Serve anche U/D Vol ≥ 1.20x</span>"
-                )
+                _rsi_html_r = f" • RSI: <b>{float(rsi_r):.0f}</b>" if rsi_r is not None else ""
+                _dd60_r = float(r.get("dd60_pct") or 0.0)
+                _dna_r = float(r.get("dna_pct") or 10.0)
+                _mot_r = str(r.get("motivo") or "In sconto reale — attende svolta sopra EMA 10")
                 righe_r.append(
                     f"<div style='background:#0B0E11; border:1px solid #2A2E39; border-radius:7px; "
                     f"padding:0.55rem 0.85rem; margin-bottom:0.40rem; font-size:0.86rem; color:#E2E8F0;'>"
                     f"<b>{_tk_r}</b>{el_r} (<b>{simb_r}{p_r_live:.2f}</b>{_var_html_r}){_rsi_html_r} • "
-                    f"S-Score <b>{r['s_score']}</b> • RS 20gg: <b>{r['rs_20g_pct']:+.1f}%</b> • "
-                    f"U/D Vol: <b>{_ud_v:.2f}x</b> • SMA200: <b>{r['dist_sma200_pct']:+.1f}%</b><br>"
-                    f"<span style='color:#94A3B8;'>↳ {_mot_r}</span>{_tag_manca_r}</div>"
+                    f"Sconto 60g: <b style='color:#FBBF24;'>{_dd60_r:+.1f}%</b> • 🧬 DNA: <b>{_dna_r:.1f}%</b> • "
+                    f"S-Score <b>{r.get('s_score', 70)}</b> • SMA 50: <b>{float(r.get('dist_sma50_pct') or 0):+.1f}%</b><br>"
+                    f"<span style='color:#94A3B8;'>↳ {_mot_r}</span></div>"
                 )
             st.markdown("".join(righe_r), unsafe_allow_html=True)
 
         if stats_c:
             _nota_src_rad = f" • 📡 Fonte: Radar EOD GitHub Actions ({fonte_radar_eod})" if fonte_radar_eod else ""
+            _c1_dna = stats_c.get("passa_cancello1_dna", stats_c.get("passa_cancello2_sma200", 0))
+            _c2_sc = stats_c.get("passa_cancello2_sconto", stats_c.get("passa_cancello2_qualita_candela", 0))
+            _escl_u = int(stats_c.get("esclusi_trimestrali") or 0)
+            _u_txt = f" • Bloccati utili ≤10g: **{_escl_u}**" if _escl_u > 0 else ""
             st.caption(
-                f"🔎 Filtro 3 Cancelli su {stats_c.get('totale_analizzati', 0)} titoli Watchlist: "
-                f"Tom Nash v2 + S≥70: **{stats_c.get('passa_cancello1_fondamentali', 0)}** → "
-                f"Sopra SMA 200: **{stats_c.get('passa_cancello2_sma200', 0)}** → "
-                f"Qualità Candela & Volumi: **{stats_c.get('passa_cancello2_qualita_candela', 0)}** → "
-                f"Super Segnali: **{stats_c.get('super_segnali_trovati', 0)}**{_nota_src_rad}"
+                f"🔎 Imbuto Modello A5 DNA su {stats_c.get('totale_analizzati', 0)} titoli Watchlist: "
+                f"Fortezze Tom Nash + S≥70: **{stats_c.get('passa_cancello1_fondamentali', 0)}** → "
+                f"Veloci DNA ≥ 7%: **{_c1_dna}** → "
+                f"In Sconto reale (≤SMA50+10%): **{_c2_sc}** → "
+                f"Pronti BUY T1: **{stats_c.get('super_segnali_trovati', 0)}**{_u_txt}{_nota_src_rad}"
             )
     else:
-        st.info("ℹ️ Apri prima la Home Reale o clicca '🔄 Aggiorna Analisi' per popolare il radar giornaliero della Staffetta.")
+        st.info("ℹ️ Apri prima la Home Reale o clicca '🔄 Aggiorna (0,3s)' per popolare la Panchina Pronta.")
 
-    # 4) Storico Staffette Chiuse
+    # 4) Simulatore 12 Mesi Singola Fortezza (Grafico T1 / T2 / T3 -> +15%)
+    st.markdown("---")
+    with st.expander("📈 Simulatore 12 Mesi Singola Fortezza (Grafico T1 / T2 / T3 → +15%)", expanded=False):
+        wl_raw_sim = str((impostazioni or {}).get("lista_ticker_default") or "")
+        wl_opts = sorted(list(dict.fromkeys([x.strip().upper() for x in re.split(r"[,;\s\n]+", wl_raw_sim) if x.strip()])))
+        # Pre-seleziona il trade aperto oppure il N.1 in panchina oppure il 1° in avvicinamento
+        def_tk_sim = None
+        if tr_live and tr_live.get("ticker") in wl_opts:
+            def_tk_sim = tr_live["ticker"]
+        elif panchina_top3 and panchina_top3[0].get("ticker") in wl_opts:
+            def_tk_sim = panchina_top3[0]["ticker"]
+        elif isinstance(staffetta_res, dict) and (staffetta_res.get("rampa_lancio") or []):
+            cand_r0 = staffetta_res["rampa_lancio"][0].get("ticker")
+            if cand_r0 in wl_opts:
+                def_tk_sim = cand_r0
+        idx_def_sim = wl_opts.index(def_tk_sim) if (def_tk_sim and def_tk_sim in wl_opts) else 0
+        c_sim_a, c_sim_b = st.columns([1.4, 1.0])
+        with c_sim_a:
+            tk_sim = st.selectbox("Scegli una Fortezza della Watchlist:", wl_opts if wl_opts else ["NVDA", "AMD", "PLTR"], index=idx_def_sim, key="sel_palestra_sim_12m")
+        with c_sim_b:
+            cap_sim = st.number_input("Budget simulazione (€):", min_value=500, max_value=20000, value=int(round(cap_init_lbl)), step=500, key="num_palestra_sim_cap")
+        if st.button("🧪 Calcola Simulazione 12 Mesi", type="primary", key="btn_palestra_run_sim"):
+            with st.spinner(f"Simulo 12 mesi Modello A5 DNA su {tk_sim}..."):
+                try:
+                    df_s18 = _get_single_ohlc_cached(tk_sim, period="2y")
+                    res_s12 = staffetta_tom_nash.simula_12m_fortezza_palestra(df_s18, capitale_iniziale=float(cap_sim)) if (staffetta_tom_nash and df_s18 is not None) else None
+                    st.session_state["palestra_sim_12m_res"] = (tk_sim, res_s12)
+                except Exception:
+                    st.session_state["palestra_sim_12m_res"] = (tk_sim, None)
+
+        _sim_cached = st.session_state.get("palestra_sim_12m_res")
+        if isinstance(_sim_cached, tuple) and len(_sim_cached) == 2 and _sim_cached[1] is not None:
+            _tk_s, _rs = _sim_cached
+            st.markdown(
+                f"**{_tk_s} (🧬 DNA attuale {_rs['dna_attuale_pct']:.1f}%)**: "
+                f"`€ {_rs['capitale_iniziale']:,.0f} → € {_rs['capitale_finale']:,.2f}` "
+                f"(**€ {_rs['netto_eur']:+,.2f} / {_rs['netto_pct']:+.1f}%**) • "
+                f"Staffette `+15%` chiuse: **{_rs['n_chiusi']}** • Durata media: **{_rs['durata_media_gg']:.0f} gg**"
+            )
+            df_g = _rs["df_sim"]
+            fig_p = go.Figure()
+            fig_p.add_trace(go.Scatter(x=df_g.index, y=df_g["Close"], mode="lines", name=f"{_tk_s} Close", line=dict(color="#38BDF8", width=2)))
+            fig_p.add_trace(go.Scatter(x=df_g.index, y=df_g["EMA_10"], mode="lines", name="EMA 10 (Svolta)", line=dict(color="#F59E0B", width=1.2, dash="dot")))
+            fig_p.add_trace(go.Scatter(x=df_g.index, y=df_g["SMA_50"], mode="lines", name="SMA 50 (Anti-Pallone)", line=dict(color="#A78BFA", width=1.2, dash="dash")))
+            if _rs["punti_t1"]:
+                fig_p.add_trace(go.Scatter(
+                    x=[p["dt"] for p in _rs["punti_t1"]], y=[p["prezzo"] for p in _rs["punti_t1"]],
+                    mode="markers", name="🟢 Entrata T1 (33%)",
+                    marker=dict(symbol="triangle-up", size=12, color="#10B981", line=dict(color="#064E3B", width=1)),
+                    hovertext=[f"T1 {p['dt_iso']} @ {p['prezzo']:.2f} (DNA {p['dna']:.1f}%)" for p in _rs["punti_t1"]], hoverinfo="text",
+                ))
+            if _rs["punti_t2"]:
+                fig_p.add_trace(go.Scatter(
+                    x=[p["dt"] for p in _rs["punti_t2"]], y=[p["prezzo"] for p in _rs["punti_t2"]],
+                    mode="markers", name="🔵 Mediazione T2 (-1×DNA)",
+                    marker=dict(symbol="triangle-up", size=12, color="#38BDF8", line=dict(color="#0C4A6E", width=1)),
+                    hovertext=[f"T2 {p['dt_iso']} @ {p['prezzo']:.2f} | Nuovo PMC {p['pmc']:.2f}" for p in _rs["punti_t2"]], hoverinfo="text",
+                ))
+            if _rs["punti_t3"]:
+                fig_p.add_trace(go.Scatter(
+                    x=[p["dt"] for p in _rs["punti_t3"]], y=[p["prezzo"] for p in _rs["punti_t3"]],
+                    mode="markers", name="🟣 Mediazione T3 (-2×DNA)",
+                    marker=dict(symbol="triangle-up", size=12, color="#C084FC", line=dict(color="#581C87", width=1)),
+                    hovertext=[f"T3 {p['dt_iso']} @ {p['prezzo']:.2f} | Nuovo PMC {p['pmc']:.2f}" for p in _rs["punti_t3"]], hoverinfo="text",
+                ))
+            if _rs["punti_exit"]:
+                fig_p.add_trace(go.Scatter(
+                    x=[p["dt"] for p in _rs["punti_exit"]], y=[p["prezzo"] for p in _rs["punti_exit"]],
+                    mode="markers", name="🏆 Incasso +15%",
+                    marker=dict(symbol="diamond", size=12, color="#FACC15", line=dict(color="#713F12", width=1)),
+                    hovertext=[f"EXIT +15% {p['dt_iso']} @ {p['prezzo']:.2f} (T{p['tr']}/3, {p['gg']}g, € {p['netto']:+.2f})" for p in _rs["punti_exit"]], hoverinfo="text",
+                ))
+            fig_p.update_layout(
+                template="plotly_dark", paper_bgcolor="#0B0E11", plot_bgcolor="#0B0E11",
+                height=460, margin=dict(l=45, r=20, t=30, b=95),
+                legend=dict(orientation="h", yanchor="top", y=-0.16, xanchor="center", x=0.5, font=dict(size=11)),
+                xaxis=dict(showgrid=False), yaxis=dict(gridcolor="#1E293B", title="Prezzo"),
+            )
+            st.plotly_chart(fig_p, use_container_width=True)
+            if _rs["chiusi"]:
+                st.dataframe(pd.DataFrame([
+                    {
+                        "Ingresso": x["in"], "Uscita": x["out"], "Giorni": x["gg"],
+                        "Tranche": f"T{x['tr']}/3", "PMC": f"{x['pmc']:.2f}",
+                        "Uscita +15%": f"{x['exit']:.2f}", "Netto €": f"€ {x['netto']:+,.2f}",
+                    }
+                    for x in _rs["chiusi"]
+                ]), use_container_width=True, hide_index=True)
+            if _rs.get("pos_aperta"):
+                pa = _rs["pos_aperta"]
+                st.caption(f"📌 Posizione ancora aperta a fine simulazione: dal {pa['in']} (T{pa['tr']}/3, PMC {pa['pmc']:.2f} vs oggi {pa['cur']:.2f} = {pa['pnl_pct']:+.1f}%).")
+
+    # 5) Storico Staffette Chiuse + Impostazione Budget Libero
     st.markdown("---")
     st.markdown("### 📜 Storico Staffette Virtuali Chiuse")
     storico_p = kpi.get("storico") or []
     if storico_p:
         righe_st = []
         for s in storico_p:
-            es_lbl = "🔥 Trailing EMA 10" if str(s.get("esito")) == "TRAILING_EMA10" else "🛑 Stop Loss"
+            es_code = str(s.get("esito") or "")
+            if es_code == "TARGET_15":
+                es_lbl = "🏆 Target +15%"
+            elif es_code == "TRAILING_EMA10":
+                es_lbl = "🔥 Trailing EMA 10"
+            else:
+                es_lbl = "🛑 Stop"
             righe_st.append({
                 "Ingresso": s.get("data_ingresso", ""),
                 "Uscita": s.get("data_uscita", ""),
                 "Giorni": int(s.get("giorni_durata") or 0),
                 "Ticker": f"{s.get('ticker', '')}{' 💎' if s.get('elite_tn') else ''}",
-                "Segnale": s.get("segnale", ""),
+                "Tranche": f"T{int(s.get('tranche_usate') or 1)}/3",
                 "Esito": es_lbl,
                 "P&L %": f"{float(s.get('pnl_pct') or 0.0):+.2f}%",
                 "Netto €": f"€ {float(s.get('pnl_netto_eur') or 0.0):+,.2f}",
@@ -10316,10 +10379,26 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
             })
         st.dataframe(pd.DataFrame(righe_st), use_container_width=True, hide_index=True)
     else:
-        st.info("📭 Nessuna staffetta ancora chiusa: la pedina virtuale da € 1.000 partirà automaticamente al primo Super Segnale di chiusura Wall Street!")
+        st.info(f"📭 Nessuna staffetta ancora chiusa: lo slot da € {cap_init_lbl:,.0f} (3 × € {cap_init_lbl/3.0:,.0f}) partirà automaticamente al primo segnale N.1 in chiusura Wall Street!")
+
+    with st.expander("⚙️ Configura Budget Palestra (es. € 1.500 / € 2.000 / € 3.000)", expanded=False):
+        st.caption("Modifica il capitale di partenza della Palestra Virtuale (re-imposta la simulazione pulita sul nuovo budget scelto).")
+        c_bg1, c_bg2 = st.columns([1.4, 1.0])
+        with c_bg1:
+            nuovo_bg = st.number_input("Nuovo Budget Palestra (€):", min_value=600, max_value=25000, value=int(round(cap_init_lbl)), step=500, key="num_palestra_budget_cfg")
+        with c_bg2:
+            st.markdown("<div style='height:26px;'></div>", unsafe_allow_html=True)
+            if st.button("💾 Applica Nuovo Budget", use_container_width=True, key="btn_palestra_applica_budget"):
+                if staffetta_tom_nash is not None and hasattr(staffetta_tom_nash, "stato_iniziale_palestra"):
+                    nuovo_trk_b = staffetta_tom_nash.stato_iniziale_palestra(float(nuovo_bg))
+                    if isinstance(tracker_pal.get("radar_eod"), dict):
+                        nuovo_trk_b["radar_eod"] = tracker_pal["radar_eod"]
+                    salva_json(STAFFETTA_TRACKER_FILE, nuovo_trk_b)
+                    st.toast(f"✅ Budget Palestra aggiornato a € {nuovo_bg:,.0f}!", icon="🧪")
+                    st.rerun()
 
     st.caption(
-        "🤖 Palestra Virtuale condivisa in sola lettura (Fabio, Lisi, Alessia). "
+        "🤖 Nuova Palestra Modello A5 DNA condivisa in sola lettura (Fabio, Lisi, Alessia). "
         "Aggiornamento automatico End-of-Day su GitHub Actions (21:37 italiane via cron-job.org, Lun–Ven)."
     )
 
@@ -10775,7 +10854,7 @@ def render_home_pilota_automatico(impostazioni, semaforo_header):
         (isinstance(_st_pal_h, dict) and _st_pal_h.get("campione"))
         or (isinstance(_trk_pal_h, dict) and _trk_pal_h.get("trade_attivo"))
     )
-    lbl_pal_btn = "🟢 🧪 Palestra € 1.000" if _pal_attiva else "🧪 Palestra € 1.000"
+    lbl_pal_btn = "🟢 🧪 Palestra € 3.000" if _pal_attiva else "🧪 Palestra € 3.000"
     _cp_ap_cnt = 0
     try:
         _cp_raw_h = carica_json("cavalli_pazzi_tracker.json", default={})
@@ -10806,7 +10885,7 @@ def render_home_pilota_automatico(impostazioni, semaforo_header):
             lbl_pal_btn,
             use_container_width=True,
             key="btn_home_apri_palestra",
-            help="Apri la vista dedicata Palestra Virtuale € 1.000 (Staffetta Tom Nash +15%, zero impatto sui soldi reali).",
+            help="Apri la vista dedicata Palestra Virtuale € 3.000 (Modello A5 DNA • 3 tranche • +15% secco).",
         ):
             st.session_state["vista_attiva"] = "palestra_staffetta"
             st.rerun()
@@ -11763,7 +11842,7 @@ if st.session_state.get("vista_attiva", "home") == "home":
     if st.sidebar.button("🔬 Passa al Terminale Completo", type="primary", use_container_width=True, key="btn_vai_terminale_sidebar"):
         st.session_state["vista_attiva"] = "terminale"
         st.rerun()
-    if st.sidebar.button("🧪 Palestra Virtuale € 1.000", use_container_width=True, key="btn_vai_palestra_sidebar"):
+    if st.sidebar.button("🧪 Palestra Virtuale € 3.000", use_container_width=True, key="btn_vai_palestra_sidebar"):
         st.session_state["vista_attiva"] = "palestra_staffetta"
         st.rerun()
     if st.sidebar.button("🐎 Cavalli Pazzi $ 3.000", use_container_width=True, key="btn_vai_cavalli_sidebar"):
@@ -11796,7 +11875,7 @@ elif st.session_state.get("vista_attiva") == "cavalli_pazzi":
     if st.sidebar.button("🔬 Passa al Terminale Completo", use_container_width=True, key="btn_cavalli_term_sidebar"):
         st.session_state["vista_attiva"] = "terminale"
         st.rerun()
-    if st.sidebar.button("🧪 Palestra € 1.000", use_container_width=True, key="btn_cavalli_pal_sidebar"):
+    if st.sidebar.button("🧪 Palestra € 3.000", use_container_width=True, key="btn_cavalli_pal_sidebar"):
         st.session_state["vista_attiva"] = "palestra_staffetta"
         st.rerun()
     render_box_account_sidebar()
@@ -12021,14 +12100,14 @@ if 'nascondi_saldi' not in st.session_state:
     except Exception:
         st.session_state.nascondi_saldi = False
 
-# Mini-barra rapida Stile Palestra: Home • Palestra € 1.000 • Cavalli $ 3.000 • Prezzi Live (1s) • Occhiolino Privacy
+# Mini-barra rapida Stile Palestra: Home • Palestra € 3.000 • Cavalli $ 3.000 • Prezzi Live (1s) • Occhiolino Privacy
 _bar1, _bar2, _bar_cp, _bar3, _bar4 = st.columns([0.95, 1.05, 1.05, 1.00, 0.85])
 with _bar1:
     if st.button("🏠 Home Pilota", use_container_width=True, key="btn_v3_torna_home"):
         st.session_state["vista_attiva"] = "home"
         st.rerun()
 with _bar2:
-    if st.button("🧪 Palestra € 1.000", use_container_width=True, key="btn_v3_apri_palestra"):
+    if st.button("🧪 Palestra € 3.000", use_container_width=True, key="btn_v3_apri_palestra"):
         st.session_state["vista_attiva"] = "palestra_staffetta"
         st.rerun()
 with _bar_cp:

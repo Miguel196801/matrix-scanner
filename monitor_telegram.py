@@ -1082,43 +1082,59 @@ def _salva_staffetta_tracker(data_dict):
 
 
 def _formatta_msg_palestra_telegram(ev, capitale_att):
-    """Costruisce il messaggio Telegram compatto per gli eventi della Palestra Virtuale (solo Fabio)."""
+    """Costruisce il messaggio Telegram compatto per gli eventi della Nuova Palestra Modello A5 DNA (solo Fabio)."""
     tipo = str(ev.get("tipo") or "")
     tk = str(ev.get("ticker") or "")
     cur = str(ev.get("currency") or "USD").upper()
     simb = "$" if cur == "USD" else "€"
 
-    if tipo == "APERTURA":
+    if tipo in ("APERTURA_T1", "APERTURA"):
         el_tag = " 💎 ELITE TN" if ev.get("elite_tn") else ""
+        dna_v = float(ev.get("dna_pct") or 10.0)
         return (
-            f"🧪 <b>PALESTRA VIRTUALE € 1.000 — NUOVO INGRESSO</b>\n"
-            f"🚀 <b>{tk}</b>{el_tag} ({ev.get('segnale', 'Super Segnale')})\n"
-            f"📥 Entry: <b>{simb}{float(ev.get('entry_nat') or 0):.2f}</b> | "
-            f"🛑 Stop: <b>{simb}{float(ev.get('stop_nat') or 0):.2f}</b> ({float(ev.get('stop_pct') or 0):.1f}%)\n"
-            f"🏁 Target +15%: <b>{simb}{float(ev.get('target_15_nat') or 0):.2f}</b> → Trailing EMA 10\n"
-            f"💼 Taglia virtuale: <b>€ {_eur_it(ev.get('taglia_eur') or capitale_att)}</b> • "
-            f"Score <b>{ev.get('staffetta_score', 0)}/100</b> • RS 20gg <b>{float(ev.get('rs_20g_pct') or 0):+.1f}%</b>\n"
+            f"🧪 <b>NUOVA PALESTRA A5 DNA — 🟢 ENTRATA T1 (1/3)</b>\n"
+            f"🚀 <b>{tk}</b>{el_tag} (🧬 DNA {dna_v:.1f}% • Sconto {float(ev.get('dd60_pct') or 0):+.1f}%)\n"
+            f"📥 T1: <b>{simb}{float(ev.get('entry_nat') or 0):.2f}</b> (€ {_eur_it(ev.get('investito_eur') or 0)}) | "
+            f"🏁 Target +15%: <b>{simb}{float(ev.get('target_15_nat') or 0):.2f}</b>\n"
+            f"🔵 T2 (-{dna_v:.1f}%): <b>{simb}{float(ev.get('livello_t2_nat') or 0):.2f}</b> | "
+            f"🟣 T3 (-{dna_v*2:.1f}%): <b>{simb}{float(ev.get('livello_t3_nat') or 0):.2f}</b>\n"
+            f"💰 Riserva pronta T2/T3: <b>€ {_eur_it(ev.get('cassa_riserva_eur') or 0)}</b> • ZERO stop prezzo (solo Stop Fondamentale).\n"
             f"<i>Simulazione pura automatica (nessun ordine reale).</i>"
         )
-    if tipo == "ATTIVAZIONE_TRAILING_EMA10":
+    if tipo in ("MEDIAZIONE_T2", "MEDIAZIONE_T3"):
+        tr_n = int(ev.get("tranche_n") or (2 if tipo == "MEDIAZIONE_T2" else 3))
+        ico_m = "🔵" if tr_n == 2 else "🟣"
         return (
-            f"🧪 <b>PALESTRA VIRTUALE € 1.000 — TARGET +15% RAGGIUNTO!</b>\n"
-            f"🔥 <b>{tk}</b> a <b>{simb}{float(ev.get('prezzo_nat') or 0):.2f}</b> "
-            f"(<b>{float(ev.get('pnl_pct') or 0):+.2f}%</b> | netto stimato <b>€ {float(ev.get('pnl_netto_eur') or 0):+,.2f}</b>)\n"
-            f"📈 Attivato <b>Trailing EMA 10</b> ({simb}{float(ev.get('ema10_nat') or 0):.2f}) • "
-            f"Stop protettivo alzato a {simb}{float(ev.get('stop_prot_nat') or 0):.2f}.\n"
-            f"<i>Lascio correre finché non chiude sotto EMA 10.</i>"
+            f"🧪 <b>NUOVA PALESTRA A5 DNA — {ico_m} MEDIAZIONE T{tr_n}/3</b>\n"
+            f"📉 <b>{tk}</b> a <b>{simb}{float(ev.get('prezzo_nat') or 0):.2f}</b> ({float(ev.get('drop_pct') or 0):+.1f}% da T1)\n"
+            f"➕ Aggiunti <b>€ {_eur_it(ev.get('importo_eur') or 0)}</b> • Nuovo PMC: <b>{simb}{float(ev.get('pmc_nat') or 0):.2f}</b>\n"
+            f"🏁 Nuovo Target Secco (+15%): <b>{simb}{float(ev.get('target_15_nat') or 0):.2f}</b>\n"
+            f"💰 Cassa riserva residua: <b>€ {_eur_it(ev.get('cassa_riserva_eur') or 0)}</b>."
         )
-    if tipo in ("CHIUSURA_STOP", "CHIUSURA_TRAILING_EMA10"):
-        es_ico = "🏁" if tipo == "CHIUSURA_TRAILING_EMA10" else "🛑"
-        es_lbl = "CHIUSURA TRAILING EMA 10" if tipo == "CHIUSURA_TRAILING_EMA10" else "CHIUSURA STOP LOSS"
+    if tipo == "VICINO_TARGET_15":
         return (
-            f"🧪 <b>PALESTRA VIRTUALE € 1.000 — {es_ico} {es_lbl}</b>\n"
+            f"🧪 <b>NUOVA PALESTRA A5 DNA — 🏃‍♂️ PRONTO AL CAMBIO (+10%+)</b>\n"
+            f"📈 <b>{tk}</b> a <b>{simb}{float(ev.get('prezzo_nat') or 0):.2f}</b> "
+            f"(<b>{float(ev.get('pnl_pct') or 0):+.1f}%</b> | netto stimato <b>€ {float(ev.get('pnl_netto_eur') or 0):+,.2f}</b>)\n"
+            f"🏁 Target +15% vicino: <b>{simb}{float(ev.get('target_15_nat') or 0):.2f}</b>\n"
+            f"🪑 Prossimo N.1 in Panchina oggi: <b>{ev.get('n1_panchina', 'N/D')}</b>."
+        )
+    if tipo == "STOP_FONDAMENTALE":
+        return (
+            f"🧪 <b>NUOVA PALESTRA A5 DNA — 🚨 STOP FONDAMENTALE</b>\n"
+            f"⚠️ Lo Scudo Tom Nash su <b>{tk}</b> si è SPENTO (S-Score {ev.get('s_score', 0)}/100)!\n"
+            f"📍 Prezzo: <b>{simb}{float(ev.get('prezzo_nat') or 0):.2f}</b> (PMC {simb}{float(ev.get('pmc_nat') or 0):.2f})\n"
+            f"🛑 <b>Mediazioni T2/T3 BLOCCATE automaticamente</b>: valuta chiusura manuale."
+        )
+    if tipo in ("CHIUSURA_TARGET_15", "CHIUSURA_STOP", "CHIUSURA_TRAILING_EMA10"):
+        tr_us = int(ev.get("tranche_usate") or 1)
+        return (
+            f"🧪 <b>NUOVA PALESTRA A5 DNA — 🏆 INCASSO +15% COMPLETATO!</b>\n"
             f"📌 <b>{tk}</b> chiuso a <b>{simb}{float(ev.get('exit_nat') or 0):.2f}</b> "
-            f"(da {simb}{float(ev.get('entry_nat') or 0):.2f} in {int(ev.get('giorni_durata') or 0)} gg)\n"
+            f"(PMC {simb}{float(ev.get('pmc_nat') or ev.get('entry_nat') or 0):.2f} • T{tr_us}/3 in {int(ev.get('giorni_durata') or 0)} gg)\n"
             f"📊 Esito: <b>{float(ev.get('pnl_pct') or 0):+.2f}%</b> | "
-            f"Netto (post 26% + €2 TR): <b>€ {float(ev.get('pnl_netto_eur') or 0):+,.2f}</b>\n"
-            f"💰 Nuovo Capitale Palestra: <b>€ {_eur_it(capitale_att)}</b> (pedina libera per il prossimo segnale)."
+            f"Netto (post 26% + TR): <b>€ {float(ev.get('pnl_netto_eur') or 0):+,.2f}</b>\n"
+            f"💰 Nuovo Capitale Palestra (Compound): <b>€ {_eur_it(capitale_att)}</b> — slot libero per il N.1 in Panchina!"
         )
     return ""
 
@@ -1176,7 +1192,7 @@ def esegui_palestra_staffetta_eod(bot_token, profili_attivi, forza=False, data_r
         return False
 
     oggi_iso = str(data_rif_iso or _ultima_seduta_usa_conclusa_iso() or _now_italia().strftime("%Y-%m-%d"))[:10]
-    trk_raw = _carica_json(STAFFETTA_TRACKER_FILE.name, stn.stato_iniziale_palestra(1000.0))
+    trk_raw = _carica_json(STAFFETTA_TRACKER_FILE.name, stn.stato_iniziale_palestra(3000.0))
     trk = stn._normalizza_tracker_palestra(trk_raw)
 
     if (not forza) and str(trk.get("ultimo_check_data") or "")[:10] >= oggi_iso:
@@ -1240,7 +1256,8 @@ def esegui_palestra_staffetta_eod(bot_token, profili_attivi, forza=False, data_r
         tom_nash_fn=stn.valuta_fondamentali_tom_nash_standalone,
         spy_stato=spy_stato,
         eurusd_rate=eurusd,
-        target_pedina_eur=float(trk.get("capitale_attuale") or 1000.0),
+        target_pedina_eur=float(trk.get("capitale_attuale") or 3000.0),
+        vix_val=vix_now,
     )
 
     nuovo_trk, modificato, eventi = stn.aggiorna_palestra_virtuale(
@@ -1250,15 +1267,20 @@ def esegui_palestra_staffetta_eod(bot_token, profili_attivi, forza=False, data_r
         eurusd_rate=eurusd,
         data_oggi=oggi_iso,
         forza=forza,
+        info_getter=lambda tk: info_map.get(tk, {}),
+        s_score_fn=stn.calcola_s_score_standalone,
+        tom_nash_fn=stn.valuta_fondamentali_tom_nash_standalone,
     )
 
-    # Salva sempre anche lo snapshot Radar EOD (contatori 3 Cancelli + Campione + 3 in Rampa di Lancio)
-    # così la vista Palestra su Streamlit Cloud è sempre popolata anche se Yahoo limita .info su Cloud
+    # Salva sempre anche lo snapshot Radar EOD (Panchina Pronta Top 3 + In Avvicinamento + Statistiche A5 DNA)
     radar_eod_snap = {
+        "modello": staff_res.get("modello") or "v2_a5_dna",
         "stato_box": staff_res.get("stato_box"),
         "motivo_box": staff_res.get("motivo_box"),
         "spy_stato": staff_res.get("spy_stato"),
+        "vix_now": staff_res.get("vix_now"),
         "campione": staff_res.get("campione"),
+        "panchina_pronta": staff_res.get("panchina_pronta") or [],
         "altri_campioni_count": int(staff_res.get("altri_campioni_count") or 0),
         "rampa_lancio": staff_res.get("rampa_lancio") or [],
         "stats": staff_res.get("stats") or {},
@@ -1272,10 +1294,11 @@ def esegui_palestra_staffetta_eod(bot_token, profili_attivi, forza=False, data_r
         _salva_staffetta_tracker(nuovo_trk)
         st_rad = radar_eod_snap.get("stats") or {}
         print(
-            f"[PALESTRA] staffetta_tracker.json aggiornato (SPY={spy_stato}, "
-            f"cancelli={st_rad.get('passa_cancello1_fondamentali', 0)}->{st_rad.get('passa_cancello2_sma200', 0)}->"
-            f"{st_rad.get('passa_cancello2_qualita_candela', 0)}->{st_rad.get('super_segnali_trovati', 0)}, "
-            f"rampa={[r.get('ticker') for r in radar_eod_snap['rampa_lancio']]}, "
+            f"[PALESTRA A5 DNA] staffetta_tracker.json aggiornato (VIX={vix_now}, "
+            f"imbuto={st_rad.get('passa_cancello1_fondamentali', 0)}->{st_rad.get('passa_cancello1_dna', 0)}->"
+            f"{st_rad.get('passa_cancello2_sconto', 0)}->{st_rad.get('super_segnali_trovati', 0)}, "
+            f"panchina={[r.get('ticker') for r in radar_eod_snap['panchina_pronta']]}, "
+            f"avvicinamento={[r.get('ticker') for r in radar_eod_snap['rampa_lancio']]}, "
             f"eventi={len(eventi)}, cap=€{nuovo_trk['capitale_attuale']:.2f})."
         )
     else:
