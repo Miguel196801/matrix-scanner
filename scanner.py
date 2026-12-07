@@ -4986,18 +4986,26 @@ def render_scheda_titolo_pro(r, eurusd_rate=1.12):
     low_52 = float(info_y.get('fiftyTwoWeekLow') or (df_1y['Low'].min() if df_1y is not None and not df_1y.empty else 0))
     high_52 = float(info_y.get('fiftyTwoWeekHigh') or (df_1y['High'].max() if df_1y is not None and not df_1y.empty else 0))
 
-    # Pre-Market / Post-Market da Yahoo
+    # Pre-Market / Post-Market live (sorgente primaria prepost=True cache 2 min, immune da 429 .info; fallback su info_y)
     ext_html = ""
-    pre_p = info_y.get('preMarketPrice')
-    post_p = info_y.get('postMarketPrice')
-    if pre_p and p_usd > 0:
-        pre_chg = ((float(pre_p) - p_usd) / p_usd) * 100
-        c_ext = "#089981" if pre_chg >= 0 else "#F23645"
-        ext_html = f" &nbsp;|&nbsp; <span style='font-size:0.9rem;color:#D1D4DC;'>🌅 Pre-Market: <b>${float(pre_p):.2f}</b> <span style='color:{c_ext};'>({pre_chg:+.2f}%)</span></span>"
-    elif post_p and p_usd > 0:
-        post_chg = ((float(post_p) - p_usd) / p_usd) * 100
-        c_ext = "#089981" if post_chg >= 0 else "#F23645"
-        ext_html = f" &nbsp;|&nbsp; <span style='font-size:0.9rem;color:#D1D4DC;'>🌙 After-Hours: <b>${float(post_p):.2f}</b> <span style='color:{c_ext};'>({post_chg:+.2f}%)</span></span>"
+    _pp_live = _scarica_prepost_singolo_cached(tk, close_rif=p_usd) if "_scarica_prepost_singolo_cached" in globals() else None
+    if isinstance(_pp_live, dict) and _pp_live.get("prezzo") and p_usd > 0:
+        _ext_p = float(_pp_live["prezzo"])
+        _ext_c = float(_pp_live["var_pct"])
+        _c_ext = "#089981" if _ext_c >= 0 else "#F23645"
+        _ico_e = "🌅" if _pp_live.get("sessione") == "Pre-Market" else "🌙"
+        ext_html = f" &nbsp;|&nbsp; <span style='font-size:0.9rem;color:#D1D4DC;'>{_ico_e} {_pp_live['sessione']}: <b>${_ext_p:.2f}</b> <span style='color:{_c_ext};'>({_ext_c:+.2f}%)</span></span>"
+    else:
+        pre_p = info_y.get('preMarketPrice')
+        post_p = info_y.get('postMarketPrice')
+        if pre_p and p_usd > 0:
+            pre_chg = ((float(pre_p) - p_usd) / p_usd) * 100
+            c_ext = "#089981" if pre_chg >= 0 else "#F23645"
+            ext_html = f" &nbsp;|&nbsp; <span style='font-size:0.9rem;color:#D1D4DC;'>🌅 Pre-Market: <b>${float(pre_p):.2f}</b> <span style='color:{c_ext};'>({pre_chg:+.2f}%)</span></span>"
+        elif post_p and p_usd > 0:
+            post_chg = ((float(post_p) - p_usd) / p_usd) * 100
+            c_ext = "#089981" if post_chg >= 0 else "#F23645"
+            ext_html = f" &nbsp;|&nbsp; <span style='font-size:0.9rem;color:#D1D4DC;'>🌙 After-Hours: <b>${float(post_p):.2f}</b> <span style='color:{c_ext};'>({post_chg:+.2f}%)</span></span>"
 
     st.markdown(
         f"<div style='background:#131722;border:1px solid #2A2E39;border-radius:8px;padding:10px 14px;margin-bottom:10px;'>"
@@ -7127,6 +7135,117 @@ def _get_info_cache_store():
     """Archivio in RAM per i fondamentali .info (cache 30 min su dati validi + negative-TTL breve 180s anti-rate-limit)."""
     return {}
 
+def _get_stato_finestra_prepost_ny():
+    """Restituisce 'Pre-Market', 'After-Hours' oppure '' in base all'ora corrente di New York (0 ms)."""
+    try:
+        from zoneinfo import ZoneInfo
+        now_ny = datetime.now(ZoneInfo("America/New_York"))
+        if now_ny.weekday() >= 5:
+            return ""
+        hhmm = now_ny.hour * 100 + now_ny.minute
+        if 400 <= hhmm < 930:
+            return "Pre-Market"
+        if 1600 <= hhmm <= 2005:
+            return "After-Hours"
+        return ""
+    except Exception:
+        return ""
+
+
+def _estrai_prepost_da_df_intraday(df_in, close_rif=0.0):
+    """Estrae sessione ('Pre-Market' / 'After-Hours'), prezzo e variazione % da candele 5m prepost=True."""
+    if df_in is None or df_in.empty or "Close" not in df_in.columns:
+        return None
+    try:
+        from zoneinfo import ZoneInfo
+        s_cl = pd.to_numeric(df_in["Close"], errors="coerce").dropna()
+        if s_cl.empty:
+            return None
+        idx_ny = s_cl.index
+        if getattr(idx_ny, "tz", None) is None:
+            idx_ny = idx_ny.tz_localize("UTC").tz_convert(ZoneInfo("America/New_York"))
+        else:
+            idx_ny = idx_ny.tz_convert(ZoneInfo("America/New_York"))
+        dt_last = idx_ny[-1]
+        hhmm = dt_last.hour * 100 + dt_last.minute
+        if 400 <= hhmm < 930:
+            sess = "Pre-Market"
+        elif 1600 <= hhmm <= 2005:
+            sess = "After-Hours"
+        else:
+            return None
+        ext_p = float(s_cl.iloc[-1])
+        if ext_p <= 0:
+            return None
+        ref_c = float(close_rif or 0.0)
+        if ref_c <= 0:
+            # Ricava l'ultima chiusura in orario regolare (09:30–15:59 NY) precedente all'ultima candela
+            hhmm_arr = idx_ny.hour * 100 + idx_ny.minute
+            reg_mask = (hhmm_arr >= 930) & (hhmm_arr < 1600) & (idx_ny < dt_last)
+            if reg_mask.any():
+                ref_c = float(s_cl.iloc[np.where(reg_mask)[0][-1]])
+        if ref_c <= 0:
+            return None
+        var_p = round(((ext_p - ref_c) / ref_c) * 100.0, 2)
+        return {"sessione": sess, "prezzo": round(ext_p, 4), "var_pct": var_p}
+    except Exception:
+        return None
+
+
+@st.cache_data(ttl=120, show_spinner=False)
+def _scarica_prepost_singolo_cached(ticker, close_rif=0.0):
+    """Scarica il Pre-Market / After-Hours live (cache 2 min) da candele 5m prepost=True, immune dai 429 di .info."""
+    tk_u = str(ticker or "").strip().upper()
+    if not tk_u or not _get_stato_finestra_prepost_ny():
+        return None
+    try:
+        df_pp = yf.Ticker(tk_u).history(period="2d", interval="5m", prepost=True)
+        return _estrai_prepost_da_df_intraday(df_pp, close_rif=close_rif)
+    except Exception:
+        return None
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def _scarica_prepost_batch_cached(tickers_tuple):
+    """
+    Scarica in 1 sola chiamata batch (cache 5 min) i prezzi Pre-Market / After-Hours di tutta la Watchlist.
+    Fuori dalle finestre estese USA (10:00-15:29 IT e 22:00-02:05 IT, lun-ven) ritorna {} in 0 ms!
+    """
+    if not tickers_tuple or not _get_stato_finestra_prepost_ny():
+        return {}
+    tks = [str(t).strip().upper() for t in tickers_tuple if str(t).strip()]
+    if not tks:
+        return {}
+    out = {}
+    try:
+        raw_pp = yf.download(
+            tickers=tks,
+            period="2d",
+            interval="5m",
+            prepost=True,
+            group_by="ticker",
+            auto_adjust=False,
+            progress=False,
+            threads=True,
+        )
+        if raw_pp is None or raw_pp.empty:
+            return out
+        if len(tks) == 1:
+            res_1 = _estrai_prepost_da_df_intraday(raw_pp)
+            if res_1:
+                out[tks[0]] = res_1
+        else:
+            lvl0 = set(raw_pp.columns.get_level_values(0)) if isinstance(raw_pp.columns, pd.MultiIndex) else set()
+            for tk_i in tks:
+                if tk_i in lvl0:
+                    res_i = _estrai_prepost_da_df_intraday(raw_pp[tk_i])
+                    if res_i:
+                        out[tk_i] = res_i
+    except Exception:
+        pass
+    return out
+
+
 def _get_info_cached(ticker, force_retry=False):
     """
     Scarica e mette in cache per 6 ore i fondamentali .info del ticker senza mai cachare {} nella cache valida.
@@ -7938,9 +8057,14 @@ def esegui_scansione_completa_motore(
     if ohlc_map is None and tickers_scan:
         ohlc_map = _scarica_ohlc_batch_cached(tuple(tickers_scan), period=periodo_analisi)
 
-    # Pre-carica in parallelo i fondamentali .info (6 thread) e i Form 4 SEC (4 thread, nel rispetto del rate-limit SEC)
+    # Pre-carica in parallelo i fondamentali .info (6 thread), i prezzi Pre/After-Hours live (1 batch, 0 ms fuori finestra) e i Form 4 SEC
+    _prepost_batch_map = {}
     if tickers_scan:
         _precarica_info_parallelo(tickers_scan, max_workers=6)
+        try:
+            _prepost_batch_map = _scarica_prepost_batch_cached(tuple(tickers_scan))
+        except Exception:
+            _prepost_batch_map = {}
         if "get_sec_insider_buys_90gg" in globals() and watchlist_only_set:
             try:
                 from concurrent.futures import ThreadPoolExecutor
@@ -8033,13 +8157,20 @@ def esegui_scansione_completa_motore(
             is_palantir = (s_score >= 75 and revenue_growth >= 0.20 and (peg_ratio > 0 and peg_ratio < 1.5) and rsi_oggi < 45 and distanza_sma200_pct <= 5.0)
             if is_palantir:
                 lista_palantir.append({'Ticker': ticker, 'Prezzo EUR': prezzo_eur, 'S-Score': s_score, 'RSI': round(rsi_oggi, 1), 'PEG': round(peg_ratio, 2) if peg_ratio > 0 else 'N/D', 'Rev Growth': f"{revenue_growth*100:.1f}%", 'Distanza SMA200': f"{distanza_sma200_pct:.1f}%"})
-            pm_var = info.get('preMarketChangePercent') or 0
-            am_var = info.get('postMarketChangePercent') or 0
-            variazione_extra = am_var if am_var != 0 else pm_var
-            if abs(variazione_extra) >= 5.0:
+            _pp_b = _prepost_batch_map.get(ticker) if isinstance(_prepost_batch_map, dict) else None
+            if isinstance(_pp_b, dict) and _pp_b.get("prezzo") and prezzo_attuale > 0:
+                variazione_extra = round(((float(_pp_b["prezzo"]) - prezzo_attuale) / prezzo_attuale) * 100.0, 2)
+                tipo_sessione = str(_pp_b.get("sessione") or "Pre-Market")
+                _p_ext_eur = round(float(_pp_b["prezzo"]) / eurusd_rate if currency == 'USD' else float(_pp_b["prezzo"]), 2)
+            else:
+                pm_var = info.get('preMarketChangePercent') or 0
+                am_var = info.get('postMarketChangePercent') or 0
+                variazione_extra = am_var if am_var != 0 else pm_var
                 tipo_sessione = "After-Hours" if am_var != 0 else "Pre-Market"
+                _p_ext_eur = prezzo_eur
+            if abs(variazione_extra) >= 5.0:
                 colore = "🟢" if variazione_extra > 0 else "🔴"
-                extended_hours_alerts.append({'ticker': ticker, 'variazione': round(variazione_extra, 2), 'sessione': tipo_sessione, 'colore': colore, 'prezzo_eur': prezzo_eur})
+                extended_hours_alerts.append({'ticker': ticker, 'variazione': round(variazione_extra, 2), 'sessione': tipo_sessione, 'colore': colore, 'prezzo_eur': _p_ext_eur})
             if ticker in ticker_in_portafoglio:
                 if rsi_oggi >= 75:
                     pos = ticker_in_portafoglio[ticker]
