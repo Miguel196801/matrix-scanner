@@ -25,7 +25,7 @@
         "SL_Notificato_Telegram": 209.77,
         "SL_Personalizzato_TR": 187.6,
         "Data_Conferma_SL": "2026-12-02",
-        "Avviso_SL_Motivo_Grafico": "-7,0% dal massimo, calibrato sulla volatilità del titolo",
+        "Avviso_SL_Motivo_Grafico": "-7,0% dal massimo, calibrato sulla volatilità del titolo / supporto media 20 giorni",
         "Avviso_SL_Dist_Max_Pct": 7.0,
         "Bivio_ID": "TTWO_2026-12-03_SL_AUTO",
         "Bivio_Taglia_Ref": 665.42
