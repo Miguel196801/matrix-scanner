@@ -1321,6 +1321,12 @@ def simula_12m_fortezza_palestra(df_ohlc, capitale_iniziale=CAPITALE_DEFAULT_PAL
     punti_t3 = []
     punti_corsa = []
     punti_exit = []
+    # Tracciati a scalini per il grafico (separati con None tra un ciclo e l'altro)
+    pmc_x = []
+    pmc_y = []
+    stop_x = []
+    stop_y = []
+    pmc_badges = []
 
     for i in range(start_idx, len(d)):
         dt = d.index[i]
@@ -1333,9 +1339,23 @@ def simula_12m_fortezza_palestra(df_ohlc, capitale_iniziale=CAPITALE_DEFAULT_PAL
         if pos is not None:
             pos["cur"] = c
             if pos["in_corsa"]:
+                # Registra il livello di Stop Profit attivo oggi prima dell'eventuale esecuzione
+                stop_x.append(dt)
+                stop_y.append(round(pos["stop_profit"], 2))
                 # Verifica esecuzione Stop Profit blindato (+13% o scalino EMA 10 salito)
                 if lo <= pos["stop_profit"]:
                     exit_p = round(pos["stop_profit"], 2)
+                    # Chiude la linea PMC e aggiunge la nuvoletta finale del ciclo
+                    pmc_x.append(dt)
+                    pmc_y.append(round(pos["pmc"], 2))
+                    pmc_x.append(None)
+                    pmc_y.append(None)
+                    stop_x.append(None)
+                    stop_y.append(None)
+                    pmc_badges.append({
+                        "dt": dt, "dt_iso": dt_iso, "pmc": round(pos["pmc"], 2),
+                        "tr": pos["tr"], "aperto": False,
+                    })
                     pnl_p, _, _, netto, inc_net, pool_mv = _calcola_netto_chiusura_tranche(
                         pmc_nat=pos["pmc"], exit_nat=exit_p, investito_eur=pos["inv"],
                         comm_entrata_tot=pos["comm"], pool_mv=pool_mv,
@@ -1354,7 +1374,9 @@ def simula_12m_fortezza_palestra(df_ohlc, capitale_iniziale=CAPITALE_DEFAULT_PAL
                     })
                     pos = None
                 else:
-                    # Resta in corsa: lo Stop Profit sale ogni sera con EMA 10 (-1%, non scende mai)
+                    # Resta in corsa: aggiorna linea PMC e alza Stop Profit ogni sera con EMA 10 (-1%, solo a salire)
+                    pmc_x.append(dt)
+                    pmc_y.append(round(pos["pmc"], 2))
                     pos["stop_profit"] = max(pos["stop_profit"], ema10 * MARGINE_STOP_EMA10)
             else:
                 # Mediazione T2 / T3 (solo prima della Modalità Corsa)
@@ -1377,6 +1399,10 @@ def simula_12m_fortezza_palestra(df_ohlc, capitale_iniziale=CAPITALE_DEFAULT_PAL
                             else:
                                 punti_t3.append(pt)
 
+                # Registra il PMC aggiornato della giornata (scende a gradino su T2/T3)
+                pmc_x.append(dt)
+                pmc_y.append(round(pos["pmc"], 2))
+
                 # Attivazione Modalità Corsa su chiusura >= +15% su PMC -> Pavimento blindato +13%
                 target_p = pos["pmc"] * (1.0 + TARGET_STAFFETTA_PCT / 100.0)
                 if c >= target_p:
@@ -1387,6 +1413,9 @@ def simula_12m_fortezza_palestra(df_ohlc, capitale_iniziale=CAPITALE_DEFAULT_PAL
                         "dt": dt, "dt_iso": dt_iso, "prezzo": round(c, 2),
                         "stop_profit": round(pos["stop_profit"], 2),
                     })
+                    # Primo punto della scala Stop Profit nel giorno di attivazione Corsa
+                    stop_x.append(dt)
+                    stop_y.append(round(pos["stop_profit"], 2))
 
         if pos is None and cassa >= 300.0:
             ev = _valuta_riga_trigger_a5(r, prev_r)
@@ -1401,10 +1430,18 @@ def simula_12m_fortezza_palestra(df_ohlc, capitale_iniziale=CAPITALE_DEFAULT_PAL
                     "tr": 1, "dna": dna_c, "in_corsa": False, "stop_profit": 0.0,
                 }
                 punti_t1.append({"dt": dt, "dt_iso": dt_iso, "prezzo": round(c, 2), "dna": dna_c})
+                pmc_x.append(dt)
+                pmc_y.append(round(pos["pmc"], 2))
 
     val_ap = 0.0
     pos_aperta = None
     if pos is not None:
+        # Aggiunge nuvoletta PMC anche sull'ultimo giorno della posizione attualmente aperta
+        dt_last = d.index[-1]
+        pmc_badges.append({
+            "dt": dt_last, "dt_iso": dt_last.strftime("%Y-%m-%d"), "pmc": round(pos["pmc"], 2),
+            "tr": pos["tr"], "aperto": True,
+        })
         pnl_ap, _, _, net_ap, inc_ap, _ = _calcola_netto_chiusura_tranche(
             pmc_nat=pos["pmc"], exit_nat=pos["cur"], investito_eur=pos["inv"],
             comm_entrata_tot=pos["comm"], pool_mv=pool_mv,
@@ -1439,4 +1476,9 @@ def simula_12m_fortezza_palestra(df_ohlc, capitale_iniziale=CAPITALE_DEFAULT_PAL
         "punti_t3": punti_t3,
         "punti_corsa": punti_corsa,
         "punti_exit": punti_exit,
+        "pmc_x": pmc_x,
+        "pmc_y": pmc_y,
+        "stop_x": stop_x,
+        "stop_y": stop_y,
+        "pmc_badges": pmc_badges,
     }

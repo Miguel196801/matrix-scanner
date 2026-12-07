@@ -1094,11 +1094,11 @@ def _formatta_msg_palestra_telegram(ev, capitale_att):
         return (
             f"🧪 <b>NUOVA PALESTRA A5 DNA — 🟢 ENTRATA T1 (1/3)</b>\n"
             f"🚀 <b>{tk}</b>{el_tag} (🧬 DNA {dna_v:.1f}% • Sconto {float(ev.get('dd60_pct') or 0):+.1f}%)\n"
-            f"📥 T1: <b>{simb}{float(ev.get('entry_nat') or 0):.2f}</b> (€ {_eur_it(ev.get('investito_eur') or 0)}) | "
+            f"📥 T1: <b>{simb}{float(ev.get('entry_nat') or 0):.2f}</b> ({_eur_it(ev.get('investito_eur') or 0)}) | "
             f"🏁 Target +15%: <b>{simb}{float(ev.get('target_15_nat') or 0):.2f}</b>\n"
             f"🔵 T2 (-{dna_v:.1f}%): <b>{simb}{float(ev.get('livello_t2_nat') or 0):.2f}</b> | "
             f"🟣 T3 (-{dna_v*2:.1f}%): <b>{simb}{float(ev.get('livello_t3_nat') or 0):.2f}</b>\n"
-            f"💰 Riserva pronta T2/T3: <b>€ {_eur_it(ev.get('cassa_riserva_eur') or 0)}</b> • ZERO stop prezzo (solo Stop Fondamentale).\n"
+            f"💰 Riserva pronta T2/T3: <b>{_eur_it(ev.get('cassa_riserva_eur') or 0)}</b> • ZERO stop prezzo (solo Stop Fondamentale).\n"
             f"<i>Simulazione pura automatica (nessun ordine reale).</i>"
         )
     if tipo in ("MEDIAZIONE_T2", "MEDIAZIONE_T3"):
@@ -1107,9 +1107,9 @@ def _formatta_msg_palestra_telegram(ev, capitale_att):
         return (
             f"🧪 <b>NUOVA PALESTRA A5 DNA — {ico_m} MEDIAZIONE T{tr_n}/3</b>\n"
             f"📉 <b>{tk}</b> a <b>{simb}{float(ev.get('prezzo_nat') or 0):.2f}</b> ({float(ev.get('drop_pct') or 0):+.1f}% da T1)\n"
-            f"➕ Aggiunti <b>€ {_eur_it(ev.get('importo_eur') or 0)}</b> • Nuovo PMC: <b>{simb}{float(ev.get('pmc_nat') or 0):.2f}</b>\n"
+            f"➕ Aggiunti <b>{_eur_it(ev.get('importo_eur') or 0)}</b> • Nuovo PMC: <b>{simb}{float(ev.get('pmc_nat') or 0):.2f}</b>\n"
             f"🏁 Nuovo Target Secco (+15%): <b>{simb}{float(ev.get('target_15_nat') or 0):.2f}</b>\n"
-            f"💰 Cassa riserva residua: <b>€ {_eur_it(ev.get('cassa_riserva_eur') or 0)}</b>."
+            f"💰 Cassa riserva residua: <b>{_eur_it(ev.get('cassa_riserva_eur') or 0)}</b>."
         )
     if tipo == "ATTIVA_CORSA_15":
         return (
@@ -1151,7 +1151,7 @@ def _formatta_msg_palestra_telegram(ev, capitale_att):
             f"(PMC {simb}{float(ev.get('pmc_nat') or ev.get('entry_nat') or 0):.2f} • T{tr_us}/3 in {int(ev.get('giorni_durata') or 0)} gg)\n"
             f"📊 Esito: <b>{float(ev.get('pnl_pct') or 0):+.2f}%</b> | "
             f"Netto (post 26% + TR): <b>€ {float(ev.get('pnl_netto_eur') or 0):+,.2f}</b>\n"
-            f"💰 Nuovo Capitale Palestra (Compound): <b>€ {_eur_it(capitale_att)}</b> — slot libero per il N.1 in Panchina!"
+            f"💰 Nuovo Capitale Palestra (Compound): <b>{_eur_it(capitale_att)}</b> — slot libero per il N.1 in Panchina!"
         )
     return ""
 

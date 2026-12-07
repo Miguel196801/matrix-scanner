@@ -6068,24 +6068,86 @@ def _costruisci_fig_simulatore_palestra(tk_s, rs, height=490):
     fig_p.add_trace(go.Scatter(x=df_g.index, y=df_g["Close"], mode="lines", name=f"{tk_s} Close", line=dict(color="#38BDF8", width=2)))
     fig_p.add_trace(go.Scatter(x=df_g.index, y=df_g["EMA_10"], mode="lines", name="EMA 10 (Svolta & Stop Corsa)", line=dict(color="#F59E0B", width=1.3, dash="dot")))
     fig_p.add_trace(go.Scatter(x=df_g.index, y=df_g["SMA_50"], mode="lines", name="SMA 50 (Anti-Pallone)", line=dict(color="#A78BFA", width=1.2, dash="dash")))
+    # Linea a gradini PMC (scende automaticamente su T2/T3 e si interrompe alla chiusura di ogni ciclo)
+    if rs.get("pmc_x") and rs.get("pmc_y"):
+        fig_p.add_trace(go.Scatter(
+            x=rs["pmc_x"], y=rs["pmc_y"],
+            mode="lines", name="💼 PMC (Prezzo Medio)",
+            line=dict(color="#E2E8F0", width=1.6, dash="dot"),
+            line_shape="hv",
+            connectgaps=False,
+            hovertemplate="💼 PMC: %{y:.2f}<extra></extra>",
+        ))
+    # Linea a scalini Stop Profit (sale ogni sera con EMA 10 -1% durante la Modalità Corsa)
+    if rs.get("stop_x") and rs.get("stop_y"):
+        fig_p.add_trace(go.Scatter(
+            x=rs["stop_x"], y=rs["stop_y"],
+            mode="lines", name="🛡️ Stop Profit (a salire)",
+            line=dict(color="#4ADE80", width=1.9, dash="dashdot"),
+            line_shape="hv",
+            connectgaps=False,
+            hovertemplate="🛡️ Stop Profit: %{y:.2f}<extra></extra>",
+        ))
+    # Simbolo + nuvoletta PMC per ogni ciclo chiuso o aperto
+    if rs.get("pmc_badges"):
+        fig_p.add_trace(go.Scatter(
+            x=[b["dt"] for b in rs["pmc_badges"]],
+            y=[b["pmc"] for b in rs["pmc_badges"]],
+            mode="markers",
+            name="📍 Livello PMC Finale",
+            showlegend=False,
+            marker=dict(symbol="square", size=8, color="#F8FAFC", line=dict(color="#0F172A", width=1.2)),
+            hovertext=[
+                f"💼 PMC {b['pmc']:.2f} (T{b['tr']}/3 • {'APERTO' if b.get('aperto') else 'chiuso ' + b['dt_iso']})"
+                for b in rs["pmc_badges"]
+            ],
+            hoverinfo="text",
+        ))
+        for b in rs["pmc_badges"]:
+            fig_p.add_annotation(
+                x=b["dt"],
+                y=b["pmc"],
+                text=f"💼 PMC {b['pmc']:.2f}",
+                showarrow=True,
+                arrowhead=2,
+                arrowsize=0.8,
+                arrowwidth=1.1,
+                arrowcolor="#CBD5E1",
+                ax=0,
+                ay=26,
+                font=dict(size=10, color="#F8FAFC"),
+                bgcolor="rgba(15, 23, 42, 0.88)",
+                bordercolor="#94A3B8",
+                borderwidth=1,
+                borderpad=3,
+            )
     if rs.get("punti_t1"):
         fig_p.add_trace(go.Scatter(
             x=[p["dt"] for p in rs["punti_t1"]], y=[p["prezzo"] for p in rs["punti_t1"]],
-            mode="markers", name="🟢 Entrata T1 (33%)",
+            mode="markers+text", name="🟢 Entrata T1 (33%)",
+            text=["<b>T1</b>" for _ in rs["punti_t1"]],
+            textposition="bottom center",
+            textfont=dict(size=10, color="#34D399"),
             marker=dict(symbol="triangle-up", size=12, color="#10B981", line=dict(color="#064E3B", width=1)),
             hovertext=[f"T1 {p['dt_iso']} @ {p['prezzo']:.2f} (DNA {p['dna']:.1f}%)" for p in rs["punti_t1"]], hoverinfo="text",
         ))
     if rs.get("punti_t2"):
         fig_p.add_trace(go.Scatter(
             x=[p["dt"] for p in rs["punti_t2"]], y=[p["prezzo"] for p in rs["punti_t2"]],
-            mode="markers", name="🔵 Mediazione T2 (-1×DNA)",
+            mode="markers+text", name="🔵 Mediazione T2 (-1×DNA)",
+            text=["<b>T2</b>" for _ in rs["punti_t2"]],
+            textposition="bottom center",
+            textfont=dict(size=10, color="#38BDF8"),
             marker=dict(symbol="triangle-up", size=12, color="#38BDF8", line=dict(color="#0C4A6E", width=1)),
             hovertext=[f"T2 {p['dt_iso']} @ {p['prezzo']:.2f} | Nuovo PMC {p['pmc']:.2f}" for p in rs["punti_t2"]], hoverinfo="text",
         ))
     if rs.get("punti_t3"):
         fig_p.add_trace(go.Scatter(
             x=[p["dt"] for p in rs["punti_t3"]], y=[p["prezzo"] for p in rs["punti_t3"]],
-            mode="markers", name="🟣 Mediazione T3 (-2×DNA)",
+            mode="markers+text", name="🟣 Mediazione T3 (-2×DNA)",
+            text=["<b>T3</b>" for _ in rs["punti_t3"]],
+            textposition="bottom center",
+            textfont=dict(size=10, color="#C084FC"),
             marker=dict(symbol="triangle-up", size=12, color="#C084FC", line=dict(color="#581C87", width=1)),
             hovertext=[f"T3 {p['dt_iso']} @ {p['prezzo']:.2f} | Nuovo PMC {p['pmc']:.2f}" for p in rs["punti_t3"]], hoverinfo="text",
         ))
@@ -6097,13 +6159,19 @@ def _costruisci_fig_simulatore_palestra(tk_s, rs, height=490):
             hovertext=[f"CORSA ATTIVA {p['dt_iso']} @ {p['prezzo']:.2f} | Stop Profit {p['stop_profit']:.2f}" for p in rs["punti_corsa"]], hoverinfo="text",
         ))
     if rs.get("punti_exit"):
+        _ex_pts = rs["punti_exit"]
+        _ex_txt = [f"<b>{float(p.get('pnl_pct') or 0):+.1f}%</b>" for p in _ex_pts]
+        _ex_col = ["#4ADE80" if float(p.get("pnl_pct") or 0) >= 0 else "#F87171" for p in _ex_pts]
         fig_p.add_trace(go.Scatter(
-            x=[p["dt"] for p in rs["punti_exit"]], y=[p["prezzo"] for p in rs["punti_exit"]],
-            mode="markers", name="🏆 Incasso Stop Profit",
+            x=[p["dt"] for p in _ex_pts], y=[p["prezzo"] for p in _ex_pts],
+            mode="markers+text", name="🏆 Incasso Stop Profit",
+            text=_ex_txt,
+            textposition="top center",
+            textfont=dict(size=11, color=_ex_col),
             marker=dict(symbol="diamond", size=12, color="#FACC15", line=dict(color="#713F12", width=1)),
             hovertext=[
                 f"EXIT {p.get('esito', '+13%+')} {p['dt_iso']} @ {p['prezzo']:.2f} (T{p['tr']}/3, {p['gg']}g, € {p['netto']:+.2f})"
-                for p in rs["punti_exit"]
+                for p in _ex_pts
             ],
             hoverinfo="text",
         ))
@@ -7119,13 +7187,34 @@ def _scarica_ohlc_batch_cached(tickers_tuple, period="1y"):
         pass
     return out
 
-@st.cache_data(ttl=900, show_spinner=False)
+@st.cache_resource
+def _get_single_ohlc_store():
+    """Archivio in RAM per OHLC singoli (cache 15 min sui dati validi; non memorizza mai risposte vuote)."""
+    return {}
+
+
 def _get_single_ohlc_cached(ticker, period="1y"):
-    """Fallback singolo con cache 15 min se un ticker manca nel download batch."""
+    """Fallback singolo con cache 15 min sui soli dati validi (evita di congelare errori temporanei Yahoo)."""
+    import time as _time_mod
+    tk_u = str(ticker or "").strip().upper()
+    per_u = str(period or "1y").strip()
+    if not tk_u:
+        return pd.DataFrame()
+    store = _get_single_ohlc_store()
+    chiave = (tk_u, per_u)
+    now_ts = _time_mod.time()
+    cached = store.get(chiave)
+    if isinstance(cached, tuple) and len(cached) == 2:
+        ts_c, df_c = cached
+        if (now_ts - ts_c) < 900 and isinstance(df_c, pd.DataFrame) and not df_c.empty:
+            return df_c.copy()
     try:
-        df_s = yf.Ticker(str(ticker).strip().upper()).history(period=period, interval="1d")
+        df_s = yf.Ticker(tk_u).history(period=per_u, interval="1d")
         if df_s is not None and not df_s.empty:
-            return df_s.dropna(subset=["Close"]).copy()
+            df_clean = df_s.dropna(subset=["Close"]).copy()
+            if not df_clean.empty:
+                store[chiave] = (now_ts, df_clean)
+                return df_clean.copy()
     except Exception:
         pass
     return pd.DataFrame()
@@ -10661,7 +10750,9 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                     st.session_state["palestra_sim_12m_res"] = (tk_sim, None)
 
         _sim_cached = st.session_state.get("palestra_sim_12m_res")
-        if isinstance(_sim_cached, tuple) and len(_sim_cached) == 2 and _sim_cached[1] is not None:
+        if isinstance(_sim_cached, tuple) and len(_sim_cached) == 2 and _sim_cached[1] is None:
+            st.warning(f"⚠️ Dati storici temporaneamente non disponibili da Yahoo per **{_sim_cached[0]}**: riprova tra qualche secondo.")
+        elif isinstance(_sim_cached, tuple) and len(_sim_cached) == 2 and _sim_cached[1] is not None:
             _tk_s, _rs = _sim_cached
             _hd_p1, _hd_p2 = st.columns([3.2, 1.0])
             with _hd_p1:
