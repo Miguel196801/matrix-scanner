@@ -1,31 +1,39 @@
 # -*- coding: utf-8 -*-
 """
 ================================================================================
-STALLA VIRTUALE "🐎 CAVALLI PAZZI $ 3.000" — V5 SUPER-SPARK + STOP & GAIN DNA
+STALLA VIRTUALE "🐎 CAVALLI PAZZI $ 4.000" — V5 SUPER-SPARK + STOP & GAIN DNA
 ================================================================================
 Modulo autonomo e leggero (usabile sia da scanner.py in Streamlit sia da
 monitor_telegram.py headless su GitHub Actions alle 21:37 IT).
 
-Regole validate su backtest reale Anno 2026 (28 cavalli, 01/01 -> 04/12):
-- Budget virtuale separato in USD (tarato su Fineco Conto Trading Multicurrency USD):
-    * $ 3.000 totali (max 3 slot × $ 1.000, max 1 titolo per tema, comm. $ 2,95/ordine).
+Regole validate su backtest reale 2025 + 2026 (33 cavalli, 01/01/2025 -> 04/12/2026):
+- Budget virtuale separato in USD (tarato su Fineco Multicurrency USD):
+    * $ 4.000 iniziali (2 slot × $ 2.000 base, max 1 titolo per tema).
+    * Auto-alimentazione 100% con tetto massimo prudenziale $ 4.000/slot:
+      taglia_slot = min(tetto_max_slot, cassa_libera - comm, equity_attuale / 2).
+      Fino a $ 8.000 di Stalla reinveste al 100%; oltre $ 8.000 il surplus resta in cassaforte.
+    * Commissione parametrica ($ 12,95 Conto Corrente default / switch rapido $ 2,95 Conto Trading).
+    * Zainetto Minusvalenze Fineco dinamico (editabile in UI): 0% tasse finché ha capienza,
+      poi riattiva automaticamente il 26% appena si esaurisce.
     * Max 2 corse chiuse all'anno sullo stesso cavallo (evita 3ª/4ª entrata stanca).
-- Ingresso V5 Super-Spark (solo grafico + conferma opzionale Opzioni/Short):
+- Ingresso V5 Super-Spark (invariato + conferma opzionale Opzioni/Short):
     1) Regime mercato SPY non ROSSO (VIX <= 32)
     2) Close > SMA 10
-    3) Strappo giornaliero >= +8.0%
+    3) Strappo giornaliero >= +0.55×DNA (+6.6% .. +11.0%)
     4) Volumi oggi >= 2.20x media ultimi 10 giorni precedenti
     5) RSI(14) tra 40 e 75, e in salita rispetto a 3 sedute fa
 - Uscita Ibrida con 🧬 Stop & Gain DNA (calcolato a bocce ferme su 120 sedute):
     * DNA S = clamp(95° percentile escursione (High-Low)/Low ultimi 120gg + 2%, 12%, 20%)
     * Fase 1 (protezione capitale fino a +2.0×S):
         - Stop iniziale -1.0×S intraday (congelato al momento dell'ingresso)
-        - A +1.2×S (High) -> Stop sale a Pareggio (+1% sopra ingresso) intraday
+        - A +1.2×S (High) -> Stop sale a Pareggio BE tarato sulle commissioni reali A/R:
+          max(+1%, (2 × commissione + $5) / taglia)
     * Fase 2 (corsa libera dopo +2.0×S):
-        - A +2.0×S (High) -> Incassa 50% (con $ 2,95 comm. Fineco e fiscalità 26% + minusvalenze)
-        - Sulla 2ª metà -> Trailing SOLO IN CHIUSURA (Close < SMA 10 oppure -1.1×S dal max Close)
-- Check Doppio Semaforo 12 Mesi (valuta_semaforo_cavallo_12m):
-    * Semaforo 1 (🐎 Cavalli Pazzi): verifica in 1 secondo compatibilità 12m con V5 + DNA ($ 1.000).
+        - A +2.0×S (High) -> Incassa 50% (con comm. Fineco attiva e fiscalità dinamica zainetto/26%)
+        - Sulla 2ª metà -> Trailing SOLO IN CHIUSURA (Close < SMA 20 oppure -1.1×S dal max Close)
+- Check Doppio Semaforo & Nuova Pagella d'Ammissione 24 Mesi (valuta_semaforo_cavallo_12m / _24m):
+    * Semaforo 1 (🐎 Cavalli Pazzi 24M): Cap < $250B (esenti ETF), liquidità ($Vol >= $10M/gg
+      oppure Vol >= 500k e $Vol >= $5M/gg), Gain Netto 24M > $0 e Win Rate >= 50% (se >= 2 corse).
     * Semaforo 2 (📋 Watchlist Tom Nash): verifica a 0 ms se i fondamentali reggono anche
       per la Watchlist principale o se il titolo va tenuto SOLO nella Stalla Cavalli Pazzi.
 """
@@ -46,12 +54,14 @@ except Exception:
 
 # File di stato persistente condiviso tra Streamlit Cloud e GitHub Actions
 CAVALLI_TRACKER_FILE = "cavalli_pazzi_tracker.json"
-CAPITALE_INIZIALE_STALLA = 3000.0   # $ 3.000 (3 slot × $ 1.000 in USD — Fineco Conto Trading)
-TAGLIA_SLOT_USD = 1000.0
+CAPITALE_INIZIALE_STALLA = 4000.0   # $ 4.000 iniziali (2 slot × $ 2.000 autoalimentati — Fineco USD)
+TAGLIA_SLOT_USD = 2000.0            # Taglia iniziale di ciascuno dei 2 slot
 TAGLIA_SLOT_EUR = TAGLIA_SLOT_USD   # Alias retrocompatibile
-MAX_SLOT_STALLA = 3
-COMMISSIONE_ORDINE_USD = 2.95       # Fineco Conto Trading NYSE/NASDAQ ($ 2,95 ad eseguito)
+TETTO_MAX_SLOT_USD = 4000.0         # Tetto massimo prudenziale per slot (oltre $ 8.000 surplus in cassaforte)
+MAX_SLOT_STALLA = 2                 # Max 2 slot simultanei (max 1 cavallo per tema)
+COMMISSIONE_ORDINE_USD = 12.95      # Default Fineco Conto Corrente ($ 12,95) — switch rapido in UI a $ 2,95 (Trading)
 COMMISSIONE_TR_EUR = COMMISSIONE_ORDINE_USD  # Alias retrocompatibile
+ZAINETTO_MINUS_DEFAULT_USD = 10000.0  # Zainetto Minusvalenze iniziale editabile (0% tasse finché ha capienza)
 ALIQUOTA_TASSE = 0.26
 MAX_CORSE_ANNO_CAVALLO = 2          # Max 2 operazioni chiuse/anno sullo stesso cavallo (evita 3ª entrata stanca)
 
@@ -122,14 +132,54 @@ def _now_italia():
         return datetime.now()
 
 
-def stato_iniziale_stalla(capitale=CAPITALE_INIZIALE_STALLA):
-    """Restituisce lo stato JSON pulito della Stalla Cavalli Pazzi $ 3.000 (3 × $ 1.000 Fineco USD)."""
+def _calcola_prezzo_pareggio_be(entry_price, taglia_usd, comm_usd=None):
+    """
+    Calcola il prezzo di Pareggio (BE) tarato sulle commissioni reali Fineco A/R:
+      be_pct = max(+1.0%, (2 × commissione + $5 cuscinetto) / taglia)
+    Restituisce (prezzo_be, be_pct_100) così anche con $12,95 A/R il pareggio chiude sempre in verde netto.
+    """
+    ep = max(0.0001, float(entry_price or 0.0))
+    tg = max(100.0, float(taglia_usd or TAGLIA_SLOT_USD))
+    cm = float(COMMISSIONE_ORDINE_USD if comm_usd is None else comm_usd)
+    be_pct = max(0.01, (2.0 * max(0.0, cm) + 5.0) / tg)
+    return round(ep * (1.0 + be_pct), 4), round(be_pct * 100.0, 2)
+
+
+def _calcola_prossima_taglia_slot(stato):
+    """
+    Calcola la prossima taglia slot dinamica con auto-alimentazione 100% e tetto prudenziale:
+      taglia = min(tetto_max_slot, cassa_libera - commissione, equity_attuale / MAX_SLOT_STALLA)
+    Restituisce (taglia_usd, equity_totale, cassaforte_protetta).
+    """
+    comm_ord = float(stato.get("commissione_ordine_usd") if stato.get("commissione_ordine_usd") is not None else COMMISSIONE_ORDINE_USD)
+    tetto_slot = float(stato.get("tetto_max_slot_usd") if stato.get("tetto_max_slot_usd") is not None else TETTO_MAX_SLOT_USD)
+    cassa = float(stato.get("cassa_eur") or 0.0)
+    val_ap = 0.0
+    for p in (stato.get("posizioni_aperte") or {}).values():
+        pr = float(p.get("prezzo_attuale") or p.get("entry_price") or 0.0)
+        val_ap += float(p.get("qty") or 0.0) * pr
+    equity = round(cassa + val_ap, 2)
+    target = min(tetto_slot, equity / float(MAX_SLOT_STALLA))
+    taglia = round(max(0.0, min(cassa - comm_ord, target)), 2)
+    cassaforte = round(max(0.0, equity - (tetto_slot * float(MAX_SLOT_STALLA))), 2)
+    return taglia, equity, cassaforte
+
+
+def stato_iniziale_stalla(
+    capitale=CAPITALE_INIZIALE_STALLA,
+    commissione_usd=COMMISSIONE_ORDINE_USD,
+    zainetto_minus_usd=ZAINETTO_MINUS_DEFAULT_USD,
+    tetto_max_slot_usd=TETTO_MAX_SLOT_USD,
+):
+    """Restituisce lo stato JSON pulito della Stalla Cavalli Pazzi $ 4.000 (2 Slot Autoalimentati • Fineco USD)."""
     return {
-        "versione": 2,
+        "versione": 3,
         "valuta": "USD",
         "capitale_iniziale": round(float(capitale), 2),
         "cassa_eur": round(float(capitale), 2),
-        "pool_minusvalenze": 0.0,
+        "pool_minusvalenze": round(max(0.0, float(zainetto_minus_usd)), 2),
+        "commissione_ordine_usd": round(max(0.0, float(commissione_usd)), 2),
+        "tetto_max_slot_usd": round(max(500.0, float(tetto_max_slot_usd)), 2),
         "tasse_pagate_tot": 0.0,
         "commissioni_tot": 0.0,
         "posizioni_aperte": {},  # ticker -> dict
@@ -148,21 +198,30 @@ def stato_iniziale_stalla(capitale=CAPITALE_INIZIALE_STALLA):
 def normalizza_stato_stalla(raw):
     """
     Garantisce che tutte le chiavi attese esistano nel dizionario della Stalla.
-    Migra automaticamente lo stato v1 (€ 1.500 vuoto con 0 trade) a v2 ($ 3.000 Fineco + 28 cavalli).
+    Migra automaticamente lo stato v1 (€ 1.500) o v2 ($ 3.000) se ancora vuoto/intatto (0 aperte, 0 chiusi)
+    a v3 ($ 4.000 • 2 Slot Autoalimentati con tetto $ 4.000/slot, Zainetto Minus e comm. $ 12,95).
     """
     base = stato_iniziale_stalla()
     if not isinstance(raw, dict):
         return base
-    # Migrazione automatica pulita se la vecchia Stalla v1 (€ 1.500) è ancora intatta (0 aperte, 0 chiusi)
+    # Migrazione automatica pulita se la vecchia Stalla v1/v2 è ancora intatta (0 aperte, 0 chiusi)
     if (
-        int(raw.get("versione") or 1) < 2
-        and abs(float(raw.get("capitale_iniziale") or 0.0) - 1500.0) < 1.0
+        int(raw.get("versione") or 1) < 3
         and not raw.get("posizioni_aperte")
         and not raw.get("storico_chiusi")
     ):
-        return base
+        migrato = dict(base)
+        if isinstance(raw.get("scuderia"), dict) and raw.get("scuderia"):
+            migrato["scuderia"] = dict(raw["scuderia"])
+        if isinstance(raw.get("radar_eod"), dict):
+            migrato["radar_eod"] = dict(raw["radar_eod"])
+        return migrato
     out = dict(base)
     out.update(raw)
+    if out.get("commissione_ordine_usd") is None:
+        out["commissione_ordine_usd"] = float(COMMISSIONE_ORDINE_USD)
+    if out.get("tetto_max_slot_usd") is None:
+        out["tetto_max_slot_usd"] = float(TETTO_MAX_SLOT_USD)
     if not isinstance(out.get("posizioni_aperte"), dict):
         out["posizioni_aperte"] = {}
     if not isinstance(out.get("storico_chiusi"), list):
@@ -417,13 +476,16 @@ def valuta_semaforo_cavallo_12m(
     commissione_sim=None,
     aliquota_tasse_sim=None,
     salta_fondamentali=False,
+    giorni_finestra=730,
 ):
     """
-    Check Doppio Semaforo 12 Mesi e Simulatore Singolo Cavallo.
+    Check Doppio Semaforo & Nuova Pagella d'Ammissione 24 Mesi (alias valuta_semaforo_cavallo_24m).
     Simula fedelmente la regola V5 Super-Spark + 🧬 Stop & Gain DNA (120gg a bocce ferme,
-    slot configurabile default $ 1.000, comm. configurabile default $ 2,95 Fineco,
-    tasse 26% + minusvalenze, max 2 corse/anno) sugli ultimi 12 mesi reali:
-      - semaforo: 'VERDE' | 'GIALLO' | 'ROSSO' (Cavalli Pazzi)
+    slot configurabile default $ 2.000, comm. configurabile default $ 12,95 Fineco,
+    Pareggio BE tarato sulle commissioni A/R, tasse configurabili + minusvalenze, max 2 corse/anno)
+    sugli ultimi 24 mesi reali (730 giorni di calendario):
+      - semaforo: 'VERDE' | 'GIALLO' | 'ROSSO' (Nuova Pagella d'Ammissione 24M)
+      - pagella_24m: dettaglio strutturato dei 4 controlli (Cap/ETF, Liquidità, Gain 24M, Win Rate)
       - watchlist_tn: dict del 2° semaforo (📋 Watchlist Tom Nash, calcolato a 0 ms)
       - dna: dict con soglie personalizzate odierne (Stop, BE, TP50, Trail)
       - badge, motivo, metriche, trades, stato_oggi, short_pct, opt_ratio, opt_stato.
@@ -434,19 +496,22 @@ def valuta_semaforo_cavallo_12m(
     cap_slot = float(budget_sim) if (budget_sim is not None and float(budget_sim) > 0) else float(TAGLIA_SLOT_USD)
     comm_ord = float(commissione_sim) if (commissione_sim is not None and float(commissione_sim) >= 0) else float(COMMISSIONE_ORDINE_USD)
     aliq_tax = float(aliquota_tasse_sim) if (aliquota_tasse_sim is not None and float(aliquota_tasse_sim) >= 0) else float(ALIQUOTA_TASSE)
-    # Scarichiamo 2 anni così anche i segnali di 12 mesi fa hanno già 120 sedute pregresse per il DNA!
-    df = _scarica_ohlc_singolo(tk_u, period="2y")
+    n_gg = int(giorni_finestra or 730)
+    mesi_lbl = 24 if n_gg >= 500 else 12
+    # Scarichiamo 3 anni così anche i segnali di 24 mesi fa hanno già 120 sedute pregresse per il DNA!
+    df = _scarica_ohlc_singolo(tk_u, period="3y")
     if df is None or len(df) < 40:
         return {"ok": False, "errore": f"Dati storici insufficienti per {tk_u} (servono almeno 40 sedute)."}
 
-    # Liquidità media ultimi 20 giorni in USD (protezione anti titoli illiquidi manipolabili)
+    # Liquidità media ultimi 20 giorni (volume pezzi + controvalore USD)
+    vol_20 = float(df["Volume"].tail(20).mean())
     dv_20 = float((df["Close"] * df["Volume"]).tail(20).mean())
-    cut = df.index[-1] - pd.Timedelta(days=365)
+    cut = df.index[-1] - pd.Timedelta(days=n_gg)
     sub = df[df.index >= cut].copy()
 
     pos = None
     trades = []
-    eventi_grafico = []  # Lista eventi virtuali (BUY / TP50 / SELL) per il grafico isolato 12m
+    eventi_grafico = []  # Lista eventi virtuali (BUY / TP50 / SELL) per il grafico isolato 24m
     pool_mv = 0.0
     colpi_35 = 0
     corse_per_anno = {}  # Regola anti-cavallo spremuto: max 2 corse/anno sullo stesso titolo
@@ -460,9 +525,11 @@ def valuta_semaforo_cavallo_12m(
         if pos is None:
             if _verifica_trigger_riga(row) and corse_per_anno.get(anno_dt, 0) < MAX_CORSE_ANNO_CAVALLO:
                 s_dna, be_trig, tp50_trig, trail_pct = _estrai_dna_riga(row)
+                be_price, be_pct_eff = _calcola_prezzo_pareggio_be(c, cap_slot, comm_ord)
                 pos = {
                     "entry_dt": dt, "entry_p": c, "max_close": c,
-                    "stop_p": c * (1.0 - s_dna), "be_done": False, "half_done": False,
+                    "stop_p": c * (1.0 - s_dna), "be_price": be_price, "be_pct_eff": be_pct_eff,
+                    "be_done": False, "half_done": False,
                     "half_netto": 0.0, "qty": cap_slot / c, "inv": cap_slot,
                     "dna_s": s_dna, "be_trig": be_trig, "tp50_trig": tp50_trig, "trail_pct": trail_pct,
                 }
@@ -471,7 +538,7 @@ def valuta_semaforo_cavallo_12m(
                     "prezzo": round(c, 3),
                     "tipo": "BUY",
                     "testo": (
-                        f"BUY ${c:.2f} ({dt.strftime('%d/%m')}) • Vol {float(row['VOL_RATIO']):.1f}x • "
+                        f"BUY ${c:.2f} ({dt.strftime('%d/%m/%y')}) • Vol {float(row['VOL_RATIO']):.1f}x • "
                         f"+{float(row['CHG_PCT']):.1f}% • DNA -{s_dna*100:.1f}%"
                     ),
                 })
@@ -484,12 +551,12 @@ def valuta_semaforo_cavallo_12m(
             if not pos["half_done"]:
                 if lo <= pos["stop_p"]:
                     exit_p = pos["stop_p"]
-                    motivo = "Pareggio +1%" if pos["be_done"] else f"Stop DNA -{pos['dna_s']*100:.1f}%"
+                    motivo = f"Pareggio +{pos['be_pct_eff']:.2f}%" if pos["be_done"] else f"Stop DNA -{pos['dna_s']*100:.1f}%"
                     chiusa = True
                 else:
                     if (not pos["be_done"]) and hi >= pos["entry_p"] * (1.0 + pos["be_trig"]):
                         pos["be_done"] = True
-                        pos["stop_p"] = max(pos["stop_p"], pos["entry_p"] * 1.01)
+                        pos["stop_p"] = max(pos["stop_p"], pos["be_price"])
                     if hi >= pos["entry_p"] * (1.0 + pos["tp50_trig"]):
                         tp_p = pos["entry_p"] * (1.0 + pos["tp50_trig"])
                         q_h = pos["qty"] * 0.5
@@ -513,14 +580,15 @@ def valuta_semaforo_cavallo_12m(
                         })
             else:
                 # 2ª metà libera: Trailing SOLO IN CHIUSURA su SMA 20 oppure -1.1×S dal max Close (Salva-ALAB!)
-                trail_c = max(pos["entry_p"] * 1.01, pos["max_close"] * (1.0 - pos["trail_pct"]))
+                trail_c = max(pos["be_price"], pos["max_close"] * (1.0 - pos["trail_pct"]))
                 if c < sma20 or c <= trail_c:
                     exit_p = c
                     motivo = "TP+SMA20" if c < sma20 else f"TP+Trail -{pos['trail_pct']*100:.1f}%"
                     chiusa = True
 
             if chiusa:
-                gain_l = (pos["qty"] * exit_p) - pos["inv"] - (comm_ord * (1 if pos["half_done"] else 2))
+                # Contabilizza sempre 2 commissioni A/R (BUY + SELL finale); la comm. dell'eventuale TP50 è già in half_netto
+                gain_l = (pos["qty"] * exit_p) - pos["inv"] - (comm_ord * 2.0)
                 tasse = 0.0
                 if gain_l > 0:
                     usa_mv = min(pool_mv, gain_l)
@@ -558,7 +626,7 @@ def valuta_semaforo_cavallo_12m(
             "Netto $": pnl_op,
         })
 
-    pnl_12m = round(sum(t["Netto $"] for t in trades), 2)
+    pnl_24m = round(sum(t["Netto $"] for t in trades), 2)
     n_tr = len(trades)
     n_win = sum(1 for t in trades if t["Netto $"] > 0)
     win_rate = round((n_win / n_tr) * 100.0, 0) if n_tr > 0 else 0.0
@@ -575,6 +643,9 @@ def valuta_semaforo_cavallo_12m(
         "tp50_pct": round(tp50_cur * 100.0, 1),
         "trail_pct": round(trail_cur * 100.0, 1),
     }
+
+    cap_b = 0.0
+    quote_type = ""
     if salta_fondamentali:
         short_pct, opt_ratio, opt_stato, inf_dict = None, None, "N/D", {}
         watchlist_tn = {}
@@ -583,63 +654,141 @@ def valuta_semaforo_cavallo_12m(
             tk_u, info_fn=info_fn, opt_fn=opt_fn, return_info=True
         )
         watchlist_tn = valuta_semaforo_watchlist_tom_nash(inf_dict)
+        if isinstance(inf_dict, dict):
+            quote_type = str(inf_dict.get("quoteType") or "").upper()
+            try:
+                mc_v = inf_dict.get("marketCap")
+                if mc_v is not None and float(mc_v) > 0:
+                    cap_b = float(mc_v) / 1e9
+            except Exception:
+                cap_b = 0.0
+        # Fallback leggero su fast_info se marketCap o quoteType mancavano dal dict .info
+        if (cap_b <= 0.0 or not quote_type) and yf is not None:
+            try:
+                fi = yf.Ticker(tk_u).fast_info
+                if not quote_type:
+                    quote_type = str(getattr(fi, "quote_type", "") or "").upper()
+                if cap_b <= 0.0:
+                    mc_f = getattr(fi, "market_cap", None)
+                    if mc_f and float(mc_f) > 0:
+                        cap_b = float(mc_f) / 1e9
+            except Exception:
+                pass
 
-    # Verdetto Semaforo 1 — Compatibilità Cavalli Pazzi 12 Mesi (V5 + Stop & Gain DNA, slot $ 1.000)
-    if dv_20 < 3_000_000:
+    # Nuova Pagella d'Ammissione 24 Mesi (esenzione Market Cap per ETF e SPCX)
+    is_etf = (quote_type in ("ETF", "MUTUALFUND", "INDEX")) or (tk_u == "SPCX")
+    ok_cap = True if is_etf else ((cap_b < 250.0) if cap_b > 0 else True)
+    ok_liq = (dv_20 >= 10_000_000) or (vol_20 >= 500_000 and dv_20 >= 5_000_000)
+    ok_gain = (pnl_24m > 0.0)
+    ok_wr = (n_tr < 2) or (win_rate >= 50.0)
+
+    cap_lbl = (
+        "ETF / Esente Cap"
+        if is_etf
+        else (f"${cap_b:,.1f}B (< $250B)" if (cap_b > 0 and ok_cap) else (f"${cap_b:,.1f}B (>= $250B MegaCap)" if cap_b > 0 else "N/D"))
+    )
+    liq_lbl = f"${dv_20/1e6:.1f}M/gg • Vol {vol_20/1e3:.0f}k"
+    pagella_24m = {
+        "cap_b": round(cap_b, 2),
+        "is_etf": is_etf,
+        "vol_20": round(vol_20, 0),
+        "dv_20": round(dv_20, 0),
+        "ok_cap": ok_cap,
+        "ok_liq": ok_liq,
+        "ok_gain": ok_gain,
+        "ok_wr": ok_wr,
+        "checks": [
+            {"nome": "Taglia / Cap", "stato": "OK" if ok_cap else "KO", "dettaglio": cap_lbl},
+            {"nome": "Liquidità 20gg", "stato": "OK" if ok_liq else "KO", "dettaglio": liq_lbl},
+            {
+                "nome": f"Gain Netto {mesi_lbl}M",
+                "stato": "OK" if (n_tr >= 1 and ok_gain) else ("WARN" if n_tr == 0 else "KO"),
+                "dettaglio": f"$ {pnl_24m:+,.2f} ({n_tr} corse)" if n_tr > 0 else "0 corse",
+            },
+            {
+                "nome": "Win Rate",
+                "stato": "OK" if (n_tr >= 1 and ok_wr) else ("WARN" if (n_tr == 0 or ok_gain) else "KO"),
+                "dettaglio": f"{win_rate:.0f}% ({n_win}/{n_tr})" if n_tr > 0 else "N/D (0 corse)",
+            },
+        ],
+    }
+
+    # Verdetto Semaforo 1 — Nuova Pagella d'Ammissione 24M
+    if not ok_cap:
         sem = "ROSSO"
-        badge = "🔴 SEMAFORO ROSSO — Troppo Illiquido"
-        motivo = f"Scambi medi 20gg troppo bassi (${dv_20/1e6:.1f}M/giorno < $3M): alto rischio di spread e manipolazione."
-    elif (pnl_12m > 0.0 and n_tr >= 1) or (colpi_35 >= 1 and pnl_12m >= -60.0):
-        sem = "VERDE"
-        badge = "🟢 SEMAFORO VERDE — Cavallo Compatibile"
+        badge = "🔴 SEMAFORO ROSSO — MegaCap Lenta (>= $250B)"
         motivo = (
-            f"Negli ultimi 12 mesi ha risposto bene a V5 + DNA: {n_tr} operazioni, "
-            f"Win Rate {win_rate:.0f}%, P&L netto $ {pnl_12m:+.2f} (miglior colpo $ {best_tr:+.2f})."
+            f"Capitalizzazione troppo grande (${cap_b:,.1f}B >= $250B): titolo da Palestra/Core, "
+            f"non da Cavalli Pazzi (su {mesi_lbl}M: {n_tr} corse, P&L $ {pnl_24m:+,.2f})."
+        )
+    elif not ok_liq:
+        sem = "ROSSO"
+        badge = "🔴 SEMAFORO ROSSO — Liquidità Insufficiente"
+        motivo = (
+            f"Scambi medi 20gg sotto soglia ({liq_lbl}; richiesti >= $10M/gg oppure Vol >= 500k e >= $5M/gg): "
+            f"alto rischio di spread e manipolazione."
+        )
+    elif n_tr >= 1 and not ok_gain:
+        sem = "ROSSO"
+        badge = f"🔴 SEMAFORO ROSSO — Storico {mesi_lbl}M Negativo"
+        motivo = (
+            f"Negli ultimi {mesi_lbl} mesi (comm. $ {comm_ord:.2f}) il bilancio è negativo: "
+            f"{n_tr} corse, Win Rate {win_rate:.0f}%, P&L netto $ {pnl_24m:+,.2f}. Meglio scartarlo!"
         )
     elif n_tr == 0:
         sem = "GIALLO"
-        badge = "🟡 SEMAFORO GIALLO — Nessun Super-Spark (12m)"
-        motivo = f"Negli ultimi 12 mesi non ha mai acceso la fiammata DNA (+{dna_cur['entry_pct']:.1f}% e Vol >= 2.2x): titolo probabilmente troppo calmo per questa Stalla."
-    elif pnl_12m >= -130.0 and n_win >= 1:
-        sem = "GIALLO"
-        badge = "🟡 SEMAFORO GIALLO — Da Osservare"
-        motivo = f"Storico in sostanziale equilibrio ({n_tr} trade, P&L $ {pnl_12m:+.2f}): richiede attenzione extra e conferma Opzioni Call."
-    else:
-        sem = "ROSSO"
-        badge = "🔴 SEMAFORO ROSSO — Non Adatto alla Regola"
+        badge = f"🟡 SEMAFORO GIALLO — Nessun Super-Spark ({mesi_lbl}M)"
         motivo = (
-            f"Storico 12 mesi negativo ({n_tr} trade, Win Rate {win_rate:.0f}%, P&L $ {pnl_12m:+.2f}): "
-            f"tende a fare finte partenze e colpire lo stop DNA. Meglio scartarlo!"
+            f"Cap e liquidità regolari ({liq_lbl}), ma negli ultimi {mesi_lbl} mesi non ha mai acceso "
+            f"il trigger DNA (+{dna_cur['entry_pct']:.1f}% e Vol >= 2.2x): titolo dormiente o troppo calmo."
+        )
+    elif not ok_wr:
+        sem = "GIALLO"
+        badge = f"🟡 SEMAFORO GIALLO — Gain Positivo ma Win Rate Basso"
+        motivo = (
+            f"Cap e liquidità OK, P&L {mesi_lbl}M positivo ($ {pnl_24m:+,.2f} su {n_tr} corse), "
+            f"ma Win Rate {win_rate:.0f}% < 50%: dipende da 1 singolo colpo, valutare con cautela."
+        )
+    else:
+        sem = "VERDE"
+        badge = f"🟢 SEMAFORO VERDE — Promosso Pagella {mesi_lbl}M"
+        motivo = (
+            f"Supera tutti i 4 controlli ({cap_lbl} • {liq_lbl}): negli ultimi {mesi_lbl} mesi "
+            f"{n_tr} corse, Win Rate {win_rate:.0f}%, P&L netto $ {pnl_24m:+,.2f} (miglior colpo $ {best_tr:+,.2f})."
         )
 
-    # Serie leggera per il grafico simulazione 12 mesi isolato (zero chiamate API extra)
+    # Serie leggera per il grafico simulazione isolato (zero chiamate API extra)
     serie_grafico = {
         "date": [d.strftime("%Y-%m-%d") for d in sub.index],
         "close": [round(float(x), 3) for x in sub["Close"]],
         "sma10": [round(float(x), 3) if pd.notna(x) else None for x in sub["SMA10"]],
         "sma20": [round(float(x), 3) if pd.notna(x) else None for x in sub["SMA20"]],
     }
-    capitale_finale_sim = round(cap_slot + pnl_12m, 2)
-    rendimento_sim_pct = round((pnl_12m / cap_slot) * 100.0, 1) if cap_slot > 0 else 0.0
+    capitale_finale_sim = round(cap_slot + pnl_24m, 2)
+    rendimento_sim_pct = round((pnl_24m / cap_slot) * 100.0, 1) if cap_slot > 0 else 0.0
 
     return {
         "ok": True,
         "ticker": tk_u,
+        "mesi_sim": mesi_lbl,
         "semaforo": sem,
         "badge": badge,
         "motivo": motivo,
+        "pagella_24m": pagella_24m,
         "dna": dna_cur,
         "watchlist_tn": watchlist_tn,
         "n_trades": n_tr,
         "n_win": n_win,
         "win_rate": win_rate,
-        "pnl_12m_eur": pnl_12m,
+        "pnl_12m_eur": pnl_24m,   # Alias retrocompatibile
+        "pnl_24m_usd": pnl_24m,
         "capitale_iniziale_sim": cap_slot,
         "capitale_finale_sim": capitale_finale_sim,
         "rendimento_sim_pct": rendimento_sim_pct,
         "commissione_sim": comm_ord,
         "best_trade_eur": round(best_tr, 2),
         "colpi_35": colpi_35,
+        "vol_20g": round(vol_20, 0),
         "dollar_vol_20g": round(dv_20, 0),
         "trades": trades,
         "eventi_grafico": eventi_grafico,
@@ -657,6 +806,10 @@ def valuta_semaforo_cavallo_12m(
             "trigger_oggi": bool(trig_oggi),
         },
     }
+
+
+# Alias esplicito 24M per chiarezza e retrocompatibilità totale
+valuta_semaforo_cavallo_24m = valuta_semaforo_cavallo_12m
 
 
 def _scarica_batch_scuderia(tickers_list, period="8mo"):
@@ -721,17 +874,20 @@ def _valuta_spy_non_rosso(ohlc_map):
 
 def esegui_giro_stalla_eod(stato_raw, data_rif_iso=None, forza=False, info_fn=None, opt_fn=None, ohlc_precaricati=None):
     """
-    Esegue un giro EOD completo della Stalla Cavalli Pazzi € 1.500:
+    Esegue un giro EOD completo della Stalla Cavalli Pazzi $ 4.000 (2 Slot Autoalimentati • Tetto $ 4.000/slot):
     1) Scarica in batch tutti i cavalli della Scuderia + posizioni aperte + SPY + ^VIX;
-    2) Aggiorna Stop / Break-Even / TP 50% (+35%) / Trailing in chiusura (SMA10 o -20%) sulle posizioni aperte;
-    3) Se SPY non è ROSSO e ci sono slot liberi (< 3) e cassa >= € 450, sceglie il miglior cavallo
-       (max 1 per tema) che soddisfa V5 Super-Spark e apre uno slot virtuale da € 500;
+    2) Aggiorna Stop / Pareggio BE (tarato sulle commissioni A/R) / TP 50% (+2.0×DNA) / Trailing in chiusura (SMA20 o -1.1×DNA);
+       applica 0% tasse finché lo Zainetto Minusvalenze ha capienza, poi 26% automatico;
+    3) Se SPY non è ROSSO e ci sono slot liberi (< 2), calcola la taglia autoalimentata
+       min(tetto_max_slot, cassa_libera - comm, equity_attuale / 2) e apre lo slot sul miglior cavallo (max 1 per tema);
     4) Aggiorna la Rampa di Lancio live e ritorna (nuovo_stato, eventi, modificato).
     """
     stato = normalizza_stato_stalla(stato_raw)
     scuderia = dict(stato["scuderia"])
     aperte = dict(stato["posizioni_aperte"])
     oggi_iso = data_rif_iso or _now_italia().strftime("%Y-%m-%d")
+    comm_ord = float(stato.get("commissione_ordine_usd") if stato.get("commissione_ordine_usd") is not None else COMMISSIONE_ORDINE_USD)
+    tetto_slot = float(stato.get("tetto_max_slot_usd") if stato.get("tetto_max_slot_usd") is not None else TETTO_MAX_SLOT_USD)
 
     tks_tutti = sorted(set(list(scuderia.keys()) + list(aperte.keys()) + ["SPY", "^VIX"]))
     ohlc_map = dict(ohlc_precaricati) if isinstance(ohlc_precaricati, dict) else {}
@@ -775,24 +931,32 @@ def esegui_giro_stalla_eod(stato_raw, data_rif_iso=None, forza=False, info_fn=No
             be_trig = float(p.get("be_trig_pct") or 0.20)
             tp50_trig = float(p.get("tp50_trig_pct") or 0.35)
             trail_pct = float(p.get("trail_pct") or 0.20)
+            inv_init_p = float(p.get("investito_iniziale") or p.get("investito_eur") or TAGLIA_SLOT_USD)
+            if p.get("be_price"):
+                be_price = float(p["be_price"])
+                be_pct_eff = float(p.get("be_pct_eff") or round(((be_price / entry_p) - 1.0) * 100.0, 2))
+            else:
+                be_price, be_pct_eff = _calcola_prezzo_pareggio_be(entry_p, inv_init_p, comm_ord)
+                p["be_price"] = be_price
+                p["be_pct_eff"] = be_pct_eff
 
             if not bool(p.get("half_done")):
-                # Fase 1: Stop iniziale DNA (-S) o Break-Even +1% intraday
+                # Fase 1: Stop iniziale DNA (-S) o Pareggio BE tarato sulle commissioni reali A/R
                 if lo <= float(p["stop_price"]):
                     exit_p = float(p["stop_price"])
-                    motivo = "Pareggio +1%" if p.get("be_done") else f"Stop DNA -{dna_s*100:.1f}%"
+                    motivo = f"Pareggio +{be_pct_eff:.2f}%" if p.get("be_done") else f"Stop DNA -{dna_s*100:.1f}%"
                     chiusa = True
                 else:
                     if (not p.get("be_done")) and hi >= entry_p * (1.0 + be_trig):
                         p["be_done"] = True
-                        p["stop_price"] = round(max(float(p["stop_price"]), entry_p * 1.01), 4)
+                        p["stop_price"] = round(max(float(p["stop_price"]), be_price), 4)
                         eventi.append({
                             "tipo": "BE",
                             "ticker": tk,
                             "tema": p.get("tema", ""),
                             "prezzo": round(c, 2),
                             "stop": round(p["stop_price"], 2),
-                            "motivo": f"Raggiunto +{be_trig*100:.1f}% (DNA) → Stop alzato a Pareggio (+1%)",
+                            "motivo": f"Raggiunto +{be_trig*100:.1f}% (DNA) → Stop alzato a Pareggio (+{be_pct_eff:.2f}%, copre comm. A/R)",
                         })
                         modificato = True
                     if hi >= entry_p * (1.0 + tp50_trig):
@@ -801,21 +965,21 @@ def esegui_giro_stalla_eod(stato_raw, data_rif_iso=None, forza=False, info_fn=No
                         q_h = float(p["qty"]) * 0.5
                         inv_h = float(p["investito_eur"]) * 0.5
                         incasso_lordo = q_h * tp_p
-                        gain_lordo = incasso_lordo - inv_h - COMMISSIONE_TR_EUR
-                        stato["commissioni_tot"] = round(float(stato["commissioni_tot"]) + COMMISSIONE_TR_EUR, 2)
+                        gain_lordo = incasso_lordo - inv_h - comm_ord
+                        stato["commissioni_tot"] = round(float(stato["commissioni_tot"]) + comm_ord, 2)
                         tasse = 0.0
                         if gain_lordo > 0:
                             usa_mv = min(float(stato["pool_minusvalenze"]), gain_lordo)
                             stato["pool_minusvalenze"] = round(float(stato["pool_minusvalenze"]) - usa_mv, 2)
                             tasse = round((gain_lordo - usa_mv) * ALIQUOTA_TASSE, 2)
                             stato["tasse_pagate_tot"] = round(float(stato["tasse_pagate_tot"]) + tasse, 2)
-                        stato["cassa_eur"] = round(float(stato["cassa_eur"]) + incasso_lordo - COMMISSIONE_TR_EUR - tasse, 2)
+                        stato["cassa_eur"] = round(float(stato["cassa_eur"]) + incasso_lordo - comm_ord - tasse, 2)
                         p["qty"] = round(float(p["qty"]) - q_h, 6)
                         p["investito_eur"] = round(float(p["investito_eur"]) - inv_h, 2)
                         p["half_done"] = True
                         p["be_done"] = True
                         p["half_netto_eur"] = round(gain_lordo - tasse, 2)
-                        p["stop_price"] = round(max(entry_p * 1.01, float(p["max_close"]) * (1.0 - trail_pct)), 4)
+                        p["stop_price"] = round(max(be_price, float(p["max_close"]) * (1.0 - trail_pct)), 4)
                         eventi.append({
                             "tipo": "TP50",
                             "ticker": tk,
@@ -827,7 +991,7 @@ def esegui_giro_stalla_eod(stato_raw, data_rif_iso=None, forza=False, info_fn=No
                         modificato = True
             else:
                 # Fase 2 (2ª metà): Trailing SOLO IN CHIUSURA (Close < SMA 20 oppure -1.1×S dal max Close)
-                trail_c = round(max(entry_p * 1.01, float(p["max_close"]) * (1.0 - trail_pct)), 4)
+                trail_c = round(max(be_price, float(p["max_close"]) * (1.0 - trail_pct)), 4)
                 p["stop_price"] = trail_c
                 if c < sma20 or c <= trail_c:
                     exit_p = c
@@ -836,8 +1000,8 @@ def esegui_giro_stalla_eod(stato_raw, data_rif_iso=None, forza=False, info_fn=No
 
             if chiusa:
                 incasso_lordo = float(p["qty"]) * exit_p
-                gain_lordo = incasso_lordo - float(p["investito_eur"]) - COMMISSIONE_TR_EUR
-                stato["commissioni_tot"] = round(float(stato["commissioni_tot"]) + COMMISSIONE_TR_EUR, 2)
+                gain_lordo = incasso_lordo - float(p["investito_eur"]) - comm_ord
+                stato["commissioni_tot"] = round(float(stato["commissioni_tot"]) + comm_ord, 2)
                 tasse = 0.0
                 if gain_lordo > 0:
                     usa_mv = min(float(stato["pool_minusvalenze"]), gain_lordo)
@@ -846,8 +1010,9 @@ def esegui_giro_stalla_eod(stato_raw, data_rif_iso=None, forza=False, info_fn=No
                     stato["tasse_pagate_tot"] = round(float(stato["tasse_pagate_tot"]) + tasse, 2)
                 elif gain_lordo < 0:
                     stato["pool_minusvalenze"] = round(float(stato["pool_minusvalenze"]) + abs(gain_lordo), 2)
-                stato["cassa_eur"] = round(float(stato["cassa_eur"]) + incasso_lordo - COMMISSIONE_TR_EUR - tasse, 2)
-                pnl_tot_netto = round(float(p.get("half_netto_eur") or 0.0) + (gain_lordo - tasse), 2)
+                stato["cassa_eur"] = round(float(stato["cassa_eur"]) + incasso_lordo - comm_ord - tasse, 2)
+                comm_in_p = float(p.get("comm_ingresso") if p.get("comm_ingresso") is not None else comm_ord)
+                pnl_tot_netto = round(float(p.get("half_netto_eur") or 0.0) + (gain_lordo - tasse) - comm_in_p, 2)
                 stato["storico_chiusi"].insert(0, {
                     "ticker": tk,
                     "tema": p.get("tema", ""),
@@ -947,20 +1112,25 @@ def esegui_giro_stalla_eod(stato_raw, data_rif_iso=None, forza=False, info_fn=No
         if trig and (not pausa_anno) and (tk not in aperte) and (tema not in temi_attivi):
             candidati_buy.append((score_c, tk, tema, c, chg, vol_r, rsi, short_p, opt_st, s_dna_r, be_r, tp50_r, trail_r))
 
-    # 3) Apertura nuovi slot virtuali se consentito (SPY non ROSSO, slot < 3, cassa >= $ 850)
+    # 3) Apertura nuovi slot virtuali autoalimentati (SPY non ROSSO, slot < MAX_SLOT_STALLA, tetto max $ 4.000/slot)
     if (not gia_eseguito_oggi) and spy_ok and candidati_buy:
         candidati_buy.sort(reverse=True)
         for score_c, tk, tema, entry_p, chg, vol_r, rsi, short_p, opt_st, s_dna_r, be_r, tp50_r, trail_r in candidati_buy:
-            if len(aperte) >= MAX_SLOT_STALLA or float(stato["cassa_eur"]) < 850.0:
+            if len(aperte) >= MAX_SLOT_STALLA:
                 break
             if tema in temi_attivi:
                 continue
-            taglia = round(min(TAGLIA_SLOT_USD, float(stato["cassa_eur"]) - COMMISSIONE_ORDINE_USD), 2)
+            # Auto-alimentazione 100% con tetto prudenziale: taglia = min(tetto_slot, cassa - comm, equity / 2)
+            val_ap_now = sum(float(v.get("qty") or 0.0) * float(v.get("prezzo_attuale") or v.get("entry_price") or 0.0) for v in aperte.values())
+            equity_now = float(stato["cassa_eur"]) + val_ap_now
+            target_slot = min(tetto_slot, equity_now / float(MAX_SLOT_STALLA))
+            taglia = round(min(float(stato["cassa_eur"]) - comm_ord, target_slot), 2)
             if taglia < 800.0:
                 break
-            stato["cassa_eur"] = round(float(stato["cassa_eur"]) - taglia - COMMISSIONE_ORDINE_USD, 2)
-            stato["commissioni_tot"] = round(float(stato["commissioni_tot"]) + COMMISSIONE_ORDINE_USD, 2)
+            stato["cassa_eur"] = round(float(stato["cassa_eur"]) - taglia - comm_ord, 2)
+            stato["commissioni_tot"] = round(float(stato["commissioni_tot"]) + comm_ord, 2)
             stop_init = round(entry_p * (1.0 - s_dna_r), 4)
+            be_price_init, be_pct_init = _calcola_prezzo_pareggio_be(entry_p, taglia, comm_ord)
             aperte[tk] = {
                 "ticker": tk,
                 "tema": tema,
@@ -969,6 +1139,9 @@ def esegui_giro_stalla_eod(stato_raw, data_rif_iso=None, forza=False, info_fn=No
                 "prezzo_attuale": round(entry_p, 2),
                 "max_close": round(entry_p, 4),
                 "stop_price": stop_init,
+                "be_price": be_price_init,
+                "be_pct_eff": be_pct_init,
+                "comm_ingresso": comm_ord,
                 "dna_s": s_dna_r,
                 "be_trig_pct": be_r,
                 "tp50_trig_pct": tp50_r,
@@ -1149,11 +1322,12 @@ def _genera_grafico_simulazione_12m(res_chk, height=490):
     cap_f = float(res_chk.get("capitale_finale_sim") or (cap_in + float(res_chk.get("pnl_12m_eur") or 0.0)))
     pnl_f = float(res_chk.get("pnl_12m_eur") or 0.0)
     pct_f = float(res_chk.get("rendimento_sim_pct") or 0.0)
+    mesi_s = int(res_chk.get("mesi_sim") or 24)
     dna_d = res_chk.get("dna") or {}
     dna_tit = f" • 🧬 DNA -{dna_d['s_pct']:.1f}%" if dna_d.get("s_pct") else ""
     fig.update_layout(
         title=dict(
-            text=f"🧪 Simulazione 12 Mesi — {res_chk['ticker']}{dna_tit} ($ {cap_in:,.0f} → $ {cap_f:,.2f} | {pnl_f:+.2f}$ / {pct_f:+.1f}%)",
+            text=f"🧪 Simulazione {mesi_s} Mesi — {res_chk['ticker']}{dna_tit} ($ {cap_in:,.0f} → $ {cap_f:,.2f} | {pnl_f:+.2f}$ / {pct_f:+.1f}%)",
             font=dict(size=13, color="#F8FAFC"),
             y=0.97,
         ),
@@ -1276,12 +1450,17 @@ def render_pagina_cavalli_pazzi(
     # Intestazione Stalla
     agg_s = stato.get("aggiornato_il") or "Mai"
     spy_s = (stato.get("radar_eod") or {}).get("spy_stato") or "N/D"
+    comm_attiva = float(stato.get("commissione_ordine_usd") if stato.get("commissione_ordine_usd") is not None else COMMISSIONE_ORDINE_USD)
+    tetto_attivo = float(stato.get("tetto_max_slot_usd") if stato.get("tetto_max_slot_usd") is not None else TETTO_MAX_SLOT_USD)
+    zainetto_attivo = float(stato.get("pool_minusvalenze") or 0.0)
+    prossima_taglia, _, cassaforte_usd = _calcola_prossima_taglia_slot(stato)
+    fisc_lbl = f"0% tasse (Zainetto Minus $ {zainetto_attivo:,.0f})" if zainetto_attivo > 0 else "Tasse 26% attive"
     st.markdown(
         f"<div style='background:#131722; border:1px solid #334155; border-left:5px solid #F59E0B; "
         f"border-radius:12px; padding:1.0rem 1.25rem; margin:0.55rem 0 0.85rem 0;'>"
-        f"<div style='font-size:1.30rem; font-weight:800; color:#F8FAFC;'>🐎 Stalla Virtuale — Cavalli Pazzi $ 3.000 (Fineco USD)</div>"
+        f"<div style='font-size:1.30rem; font-weight:800; color:#F8FAFC;'>🐎 Stalla Virtuale — Cavalli Pazzi $ 4.000 (2 Slot Autoalimentati • Fineco USD)</div>"
         f"<div style='font-size:0.84rem; color:#CBD5E1; margin-top:4px;'>"
-        f"Regola <b>V5 Super-Spark + 🧬 DNA Totale (120gg)</b> (3 × $ 1.000 • Fineco $ 2,95 • max 1/tema • max 2 corse/anno • Entrata +0.55S / Stop -S / BE +1.2S / TP 50% +2.0S + Trail SMA20) "
+        f"Regola <b>V5 Super-Spark + 🧬 DNA Totale (120gg)</b> (2 Slot Autoalimentati • tetto max <b>$ {tetto_attivo:,.0f}/slot</b> • Fineco <b>$ {comm_attiva:.2f}</b> • <b>{fisc_lbl}</b> • max 1/tema • max 2 corse/anno) "
         f"&nbsp;|&nbsp; SPY: <b>{spy_s}</b> &nbsp;|&nbsp; 🕒 <b>{agg_s}</b></div></div>",
         unsafe_allow_html=True,
     )
@@ -1291,13 +1470,14 @@ def render_pagina_cavalli_pazzi(
     col_g = "#4ADE80" if gain_e >= 0 else "#F87171"
     n_ap = len(stato["posizioni_aperte"])
     n_ch = len(stato["storico_chiusi"])
+    cassa_extra_txt = f" • 🏦 Cassaforte: $ {cassaforte_usd:,.0f}" if cassaforte_usd > 0 else f" • Prossimo slot: $ {prossima_taglia:,.0f}"
     k1, k2, k3, k4 = st.columns(4)
     with k1:
         st.markdown(
             f"<div class='cp-kpi' style='border-top:4px solid #F59E0B;'>"
             f"<div class='cp-lbl'>🐎 Valore Totale Stalla</div>"
             f"<div class='cp-val'>$ {val_tot:,.2f}</div>"
-            f"<div class='cp-sub'>Partenza: $ {stato['capitale_iniziale']:,.2f}</div></div>",
+            f"<div class='cp-sub'>Partenza: $ {stato['capitale_iniziale']:,.2f}{cassa_extra_txt}</div></div>",
             unsafe_allow_html=True,
         )
     with k2:
@@ -1305,46 +1485,109 @@ def render_pagina_cavalli_pazzi(
             f"<div class='cp-kpi' style='border-top:4px solid #38BDF8;'>"
             f"<div class='cp-lbl'>💵 Cassa Libera USD</div>"
             f"<div class='cp-val' style='color:#38BDF8;'>$ {stato['cassa_eur']:,.2f}</div>"
-            f"<div class='cp-sub'>Investiti: $ {val_ap:,.2f}</div></div>",
+            f"<div class='cp-sub'>Investiti: $ {val_ap:,.2f} • Comm. $ {comm_attiva:.2f}</div></div>",
             unsafe_allow_html=True,
         )
     with k3:
         st.markdown(
             f"<div class='cp-kpi' style='border-top:4px solid #A78BFA;'>"
-            f"<div class='cp-lbl'>🔥 Slot Occupati</div>"
+            f"<div class='cp-lbl'>🔥 Slot Occupati (Max {MAX_SLOT_STALLA})</div>"
             f"<div class='cp-val'>{n_ap} / {MAX_SLOT_STALLA}</div>"
-            f"<div class='cp-sub'>{len(stato['scuderia'])} cavalli in Scuderia (5 temi)</div></div>",
+            f"<div class='cp-sub'>{len(stato['scuderia'])} cavalli • Tetto $ {tetto_attivo:,.0f}/slot</div></div>",
             unsafe_allow_html=True,
         )
     with k4:
         st.markdown(
             f"<div class='cp-kpi' style='border-top:4px solid {col_g};'>"
-            f"<div class='cp-lbl'>💵 Gain Netto &amp; Win Rate</div>"
+            f"<div class='cp-lbl'>💵 Gain Netto &amp; Zainetto Minus</div>"
             f"<div class='cp-val' style='color:{col_g};'>$ {gain_e:+,.2f} ({gain_p:+.1f}%)</div>"
-            f"<div class='cp-sub'>{n_ch} chiusi (Win {wr:.0f}%) • Tasse $ {stato['tasse_pagate_tot']:.2f}</div></div>",
+            f"<div class='cp-sub'>{n_ch} chiusi (WR {wr:.0f}%) • Minus $ {zainetto_attivo:,.0f} • Tasse $ {stato['tasse_pagate_tot']:.0f}</div></div>",
             unsafe_allow_html=True,
         )
 
     # ==========================================================================
-    # BOX 1: 🧪 CHECK CAVALLO PAZZO — DOPPIO SEMAFORO 12 MESI + DNA (120GG)
+    # BOX 0: ⚙️ PARAMETRI LIVE FINECO (COMMISSIONE $12,95/$2,95 + ZAINETTO MINUS + TETTO SLOT)
     # ==========================================================================
-    with st.expander("🧪 Check Cavallo Pazzo — Doppio Semaforo & DNA 12 Mesi (prima di aggiungerlo)", expanded=True):
+    with st.expander(
+        f"⚙️ Parametri Fineco Live — Comm. $ {comm_attiva:.2f} • Zainetto Minus $ {zainetto_attivo:,.0f} • Tetto Slot $ {tetto_attivo:,.0f}",
+        expanded=False,
+    ):
         st.caption(
-            "Digita qualsiasi ticker USA per testarlo con la regola **V5 Super-Spark + 🧬 Stop & Gain DNA (120gg)**. "
-            "Ottieni subito il **Doppio Semaforo**: compatibilità per la **🐎 Stalla Cavalli Pazzi** e qualità dei bilanci per la **📋 Watchlist Tom Nash**."
+            "Taratura reale del tuo conto Fineco USD: cambia commissione con 1 clic appena passi al Conto Trading ($ 2,95), "
+            "aggiorna lo **Zainetto Minusvalenze** (0% tasse finché ha capienza, poi 26% automatico) o il **Tetto Max per Slot**."
+        )
+        pf1, pf2, pf3, pf4 = st.columns([1.3, 1.1, 1.0, 0.9])
+        with pf1:
+            opz_comm = [12.95, 2.95]
+            idx_c = 0 if comm_attiva >= 5.0 else 1
+            nuova_comm = st.selectbox(
+                "Commissione Fineco ($/ordine):",
+                options=opz_comm,
+                index=idx_c,
+                format_func=lambda x: "$ 12,95 (Conto Corrente)" if x >= 5.0 else "$ 2,95 (Conto Trading)",
+                key="sel_cp_live_comm",
+            )
+        with pf2:
+            nuovo_zainetto = st.number_input(
+                "Zainetto Minusvalenze ($):",
+                min_value=0.0,
+                max_value=500000.0,
+                value=float(round(zainetto_attivo, 2)),
+                step=500.0,
+                key="inp_cp_live_zainetto",
+            )
+        with pf3:
+            nuovo_tetto = st.number_input(
+                "Tetto Max Slot ($):",
+                min_value=1000.0,
+                max_value=50000.0,
+                value=float(round(tetto_attivo, 2)),
+                step=500.0,
+                key="inp_cp_live_tetto",
+            )
+        with pf4:
+            st.markdown("<div style='height:28px;'></div>", unsafe_allow_html=True)
+            if st.button("💾 Salva Parametri", type="primary", use_container_width=True, key="btn_cp_save_fineco_cfg"):
+                stato["commissione_ordine_usd"] = round(float(nuova_comm), 2)
+                stato["pool_minusvalenze"] = round(max(0.0, float(nuovo_zainetto)), 2)
+                stato["tetto_max_slot_usd"] = round(max(1000.0, float(nuovo_tetto)), 2)
+                stato["aggiornato_il"] = _now_italia().strftime("%d/%m/%Y %H:%M")
+                st.session_state["cavalli_pazzi_stato"] = stato
+                salva_fn(CAVALLI_TRACKER_FILE, stato)
+                st.toast(
+                    f"✅ Salvati: Comm. $ {nuova_comm:.2f} • Zainetto $ {nuovo_zainetto:,.0f} • Tetto $ {nuovo_tetto:,.0f}",
+                    icon="⚙️",
+                )
+                st.rerun()
+
+    # ==========================================================================
+    # BOX 1: 🧪 CHECK CAVALLO PAZZO — NUOVA PAGELLA D'AMMISSIONE 24 MESI + DNA (120GG)
+    # ==========================================================================
+    with st.expander("🧪 Check Cavallo Pazzo — Nuova Pagella d'Ammissione 24 Mesi & DNA (prima di aggiungerlo)", expanded=True):
+        st.caption(
+            f"Digita qualsiasi ticker USA per l'**Esame di Ammissione 24 Mesi** (regola **V5 Super-Spark + 🧬 DNA**, "
+            f"comm. attiva **$ {comm_attiva:.2f}**, Cap < $250B salvo ETF, Liquidità ≥ $10M/gg, Gain 24M > $0 e WR ≥ 50% su ≥ 2 corse)."
         )
         cc1, cc2, cc3 = st.columns([1.4, 1.3, 1.1])
         with cc1:
-            tk_chk = st.text_input("Ticker da verificare (es. LAES, QS, QBTS, SMR):", key="inp_cp_check_tk").strip().upper()
+            tk_chk = st.text_input("Ticker da verificare (es. AVAV, RCAT, LAES, QBTS):", key="inp_cp_check_tk").strip().upper()
         with cc2:
             tema_chk = st.selectbox("Tema di destinazione:", TEMI_DISPONIBILI, key="sel_cp_check_tema")
         with cc3:
             st.markdown("<div style='height:28px;'></div>", unsafe_allow_html=True)
-            avvia_chk = st.button("🔍 Verifica Cavallo (12m)", type="primary", use_container_width=True, key="btn_cp_run_check")
+            avvia_chk = st.button("🔍 Esame Pagella (24M)", type="primary", use_container_width=True, key="btn_cp_run_check")
 
         if avvia_chk and tk_chk:
-            with st.spinner(f"Test storico 12 mesi V5 Super-Spark su {tk_chk}..."):
-                st.session_state["_cp_last_check"] = valuta_semaforo_cavallo_12m(tk_chk, info_fn=info_fn, opt_fn=opt_fn)
+            with st.spinner(f"Esame Pagella d'Ammissione 24 mesi V5 Super-Spark su {tk_chk} (comm. $ {comm_attiva:.2f})..."):
+                st.session_state["_cp_last_check"] = valuta_semaforo_cavallo_24m(
+                    tk_chk,
+                    info_fn=info_fn,
+                    opt_fn=opt_fn,
+                    budget_sim=TAGLIA_SLOT_USD,
+                    commissione_sim=comm_attiva,
+                    aliquota_tasse_sim=(0.0 if zainetto_attivo > 0 else ALIQUOTA_TASSE),
+                    giorni_finestra=730,
+                )
 
         res_chk = st.session_state.get("_cp_last_check")
         if isinstance(res_chk, dict):
@@ -1358,14 +1601,32 @@ def render_pagina_cavalli_pazzi(
                 og = res_chk["oggi"]
                 sh_txt = f"{res_chk['short_pct']:.1f}%" if res_chk.get("short_pct") is not None else "N/D"
                 opt_txt = f"{res_chk['opt_stato']} ({res_chk['opt_ratio']:.2f}×)" if res_chk.get("opt_ratio") else "N/D"
-                cap_in_s = float(res_chk.get("capitale_iniziale_sim") or TAGLIA_SLOT_EUR)
+                cap_in_s = float(res_chk.get("capitale_iniziale_sim") or TAGLIA_SLOT_USD)
                 pnl_s = float(res_chk.get("pnl_12m_eur") or 0.0)
                 cap_fin_s = float(res_chk.get("capitale_finale_sim") or (cap_in_s + pnl_s))
                 pct_s = float(res_chk.get("rendimento_sim_pct") or ((pnl_s / cap_in_s) * 100.0))
+                mesi_c = int(res_chk.get("mesi_sim") or 24)
+                comm_r_s = float(res_chk.get("commissione_sim") if res_chk.get("commissione_sim") is not None else comm_attiva)
                 col_cap_s = "#4ADE80" if pnl_s > 0 else ("#F87171" if pnl_s < 0 else "#E2E8F0")
                 esito_tasca_lbl = "in tasca" if pnl_s >= 0 else "rimasti"
                 dna_i = res_chk.get("dna") or {"entry_pct": 8.2, "s_pct": 15.0, "be_pct": 18.0, "tp50_pct": 30.0, "trail_pct": 16.5}
                 en_dna_p = float(dna_i.get("entry_pct") or round(float(dna_i.get("s_pct") or 15.0) * DNA_MOLT_ENTRY, 1))
+                # Costruisce i 4 badge compatti della Pagella d'Ammissione 24M
+                pag_checks = (res_chk.get("pagella_24m") or {}).get("checks") or []
+                pag_html_items = []
+                for ck in pag_checks:
+                    st_k = ck.get("stato", "WARN")
+                    ico_k = "✅" if st_k == "OK" else ("🟡" if st_k == "WARN" else "❌")
+                    col_k = "#86EFAC" if st_k == "OK" else ("#FDE68A" if st_k == "WARN" else "#FCA5A5")
+                    pag_html_items.append(
+                        f"<span style='background:rgba(15,23,42,0.65); border:1px solid #334155; border-radius:6px; "
+                        f"padding:3px 8px; margin-right:6px; display:inline-block; color:{col_k}; font-size:0.79rem;'>"
+                        f"{ico_k} <b>{ck.get('nome','')}</b>: {ck.get('dettaglio','')}</span>"
+                    )
+                pag_bar_html = (
+                    f"<div style='margin-top:7px; line-height:1.9;'>{''.join(pag_html_items)}</div>"
+                    if pag_html_items else ""
+                )
                 wtn = res_chk.get("watchlist_tn") or {}
                 w_sem = str(wtn.get("semaforo") or "GIALLO").upper()
                 w_bg = "#052E16" if w_sem == "VERDE" else ("#422006" if w_sem == "GIALLO" else "#450A0A")
@@ -1377,8 +1638,9 @@ def render_pagina_cavalli_pazzi(
                     f"<div style='font-size:1.05rem; font-weight:800; color:{tx_s};'>🐎 {res_chk['ticker']} — {res_chk['badge']}</div>"
                     f"<div style='font-family:JetBrains Mono,monospace; font-size:0.98rem; font-weight:800; color:{col_cap_s}; "
                     f"margin-top:6px; background:rgba(15,23,42,0.55); display:inline-block; padding:4px 10px; border-radius:8px; border:1px solid {bd_s};'>"
-                    f"💵 Simulazione $ {cap_in_s:,.2f} (12m): $ {cap_in_s:,.2f} → $ {cap_fin_s:,.2f} {esito_tasca_lbl} "
+                    f"💵 Simulazione {mesi_c}M ($ {cap_in_s:,.0f} • Comm. $ {comm_r_s:.2f}): $ {cap_in_s:,.2f} → $ {cap_fin_s:,.2f} {esito_tasca_lbl} "
                     f"(Netto $ {pnl_s:+,.2f} | {pct_s:+.1f}%)</div>"
+                    f"{pag_bar_html}"
                     f"<div style='font-size:0.83rem; color:#E0F2FE; margin-top:7px; background:rgba(15,23,42,0.50); "
                     f"padding:5px 10px; border-radius:8px; border:1px solid #334155;'>"
                     f"🧬 <b>DNA Totale 120gg</b>: Entrata <b>+{en_dna_p:.1f}%</b> &nbsp;•&nbsp; Stop <b>-{dna_i['s_pct']:.1f}%</b> &nbsp;•&nbsp; "
@@ -1403,14 +1665,14 @@ def render_pagina_cavalli_pazzi(
                         hide_index=True,
                     )
                 # Grafico interattivo isolato della simulazione sulla carta (zoom e schermo intero allineati a MATRIX)
-                with st.expander(f"📈 Grafico Simulazione 12 Mesi — {res_chk['ticker']} (Acquisti & Vendite sulla carta)", expanded=False):
+                with st.expander(f"📈 Grafico Simulazione {mesi_c} Mesi — {res_chk['ticker']} (Acquisti & Vendite sulla carta)", expanded=False):
                     fig_sim = _genera_grafico_simulazione_12m(res_chk)
                     if fig_sim is not None:
                         if st.button("⛶ Schermo Intero", key=f"btn_cp_chk_full_{res_chk['ticker']}"):
                             st.session_state["sim_full_cfg"] = {
                                 "tipo": "cavalli",
                                 "res": res_chk,
-                                "titolo": f"🐎 Simulazione 12 Mesi — {res_chk['ticker']}",
+                                "titolo": f"🐎 Simulazione {mesi_c} Mesi — {res_chk['ticker']}",
                                 "ritorno": "cavalli_pazzi",
                             }
                             st.session_state["vista_attiva"] = "sim_full"
@@ -1440,12 +1702,12 @@ def render_pagina_cavalli_pazzi(
                         st.info(f"✅ **{tk_r}** è già presente nella Scuderia ({stato['scuderia'][tk_r]}).")
 
     # ==========================================================================
-    # BOX 2: 🐎 POSIZIONI APERTE NELLA STALLA (MAX 3 SLOT)
+    # BOX 2: 🐎 POSIZIONI APERTE NELLA STALLA (MAX 2 SLOT AUTOALIMENTATI)
     # ==========================================================================
     st.markdown("#### 🐎 Cavalli in Corsa (Posizioni Aperte)")
     aperte_map = stato["posizioni_aperte"]
     if aperte_map:
-        cols_ap = st.columns(min(3, len(aperte_map)))
+        cols_ap = st.columns(min(MAX_SLOT_STALLA, len(aperte_map)))
         for idx_a, (tk_a, pa) in enumerate(aperte_map.items()):
             with cols_ap[idx_a % len(cols_ap)]:
                 en_p = float(pa["entry_price"])
@@ -1453,6 +1715,7 @@ def render_pagina_cavalli_pazzi(
                 dna_s_a = float(pa.get("dna_s") or 0.12)
                 be_a = float(pa.get("be_trig_pct") or 0.20)
                 tp50_a = float(pa.get("tp50_trig_pct") or 0.35)
+                be_pct_eff_a = float(pa.get("be_pct_eff") or 1.0)
                 st_p = float(pa.get("stop_price") or (en_p * (1.0 - dna_s_a)))
                 pnl_pct_a = ((pr_a / en_p) - 1.0) * 100.0 if en_p > 0 else 0.0
                 val_a = float(pa["qty"]) * pr_a
@@ -1462,7 +1725,7 @@ def render_pagina_cavalli_pazzi(
                     "🚀 FASE 2 (50% incassato • Trailing Chiusura SMA20 / DNA)"
                     if pa.get("half_done")
                     else (
-                        "🛡️ Pareggio attivo (+1%)"
+                        f"🛡️ Pareggio attivo (+{be_pct_eff_a:.2f}%, copre comm. A/R)"
                         if pa.get("be_done")
                         else f"🎯 Fase 1 (🧬 DNA -{dna_s_a*100:.1f}% • BE +{be_a*100:.1f}% • TP50 +{tp50_a*100:.1f}%)"
                     )
@@ -1508,9 +1771,9 @@ def render_pagina_cavalli_pazzi(
             st.info("Clicca **⚡ Scansiona Stalla Ora** in alto a destra per popolare subito la Rampa di Lancio live!")
 
     # ==========================================================================
-    # BOX 3B: 📈 SIMULATORE 12 MESI SINGOLO CAVALLO (STILE PALESTRA — SEMPLICE!)
+    # BOX 3B: 📈 SIMULATORE 24 MESI SINGOLO CAVALLO (STILE PALESTRA — SEMPLICE!)
     # ==========================================================================
-    with st.expander("📈 Simulatore 12 Mesi Singolo Cavallo (Grafico Entrata DNA / TP 50% / Trail SMA 20)", expanded=False):
+    with st.expander("📈 Simulatore 24 Mesi Singolo Cavallo (Grafico Entrata DNA / TP 50% / Trail SMA 20)", expanded=False):
         scuderia_map = stato.get("scuderia") or SCUDERIA_DEFAULT
         set_palestra_cp = {str(x).strip().upper() for x in (palestra_tickers or []) if str(x).strip()}
         if not set_palestra_cp:
@@ -1564,17 +1827,20 @@ def render_pagina_cavalli_pazzi(
         with sc_c3:
             comm_sim_cp = st.selectbox(
                 "Commissione Fineco ($):",
-                options=[2.95, 12.95],
-                format_func=lambda x: "$ 2,95 (Conto Trading)" if x < 5.0 else "$ 12,95 (Conto Corrente)",
+                options=[12.95, 2.95],
+                index=(0 if comm_attiva >= 5.0 else 1),
+                format_func=lambda x: "$ 12,95 (Conto Corrente)" if x >= 5.0 else "$ 2,95 (Conto Trading)",
                 key="sel_cp_sim_singolo_comm",
             )
-        if st.button("🚀 Calcola Simulazione 12 Mesi", type="primary", key="btn_cp_sim_singolo_run"):
-            with st.spinner(f"Simulo gli ultimi 12 mesi di {tk_sim_cp} (V5 Super-Spark + 🧬 DNA)..."):
-                st.session_state["_cp_last_sim_singolo"] = valuta_semaforo_cavallo_12m(
+        if st.button("🚀 Calcola Simulazione 24 Mesi", type="primary", key="btn_cp_sim_singolo_run"):
+            with st.spinner(f"Simulo gli ultimi 24 mesi di {tk_sim_cp} (V5 Super-Spark + 🧬 DNA)..."):
+                st.session_state["_cp_last_sim_singolo"] = valuta_semaforo_cavallo_24m(
                     tk_sim_cp,
                     budget_sim=bud_sim_cp,
                     commissione_sim=comm_sim_cp,
+                    aliquota_tasse_sim=(0.0 if zainetto_attivo > 0 else ALIQUOTA_TASSE),
                     salta_fondamentali=True,
+                    giorni_finestra=730,
                 )
 
         sim_c = st.session_state.get("_cp_last_sim_singolo")
@@ -1586,14 +1852,15 @@ def render_pagina_cavalli_pazzi(
                 cap_fin_c = float(sim_c.get("capitale_finale_sim") or cap_in_c)
                 pnl_c = float(sim_c.get("pnl_12m_eur") or 0.0)
                 pct_c = float(sim_c.get("rendimento_sim_pct") or 0.0)
+                mesi_sc = int(sim_c.get("mesi_sim") or 24)
                 dna_c = sim_c.get("dna") or {}
                 s_c = float(dna_c.get("s_pct") or 15.0)
                 en_c = float(dna_c.get("entry_pct") or round(s_c * DNA_MOLT_ENTRY, 1))
-                comm_c = float(sim_c.get("commissione_sim") or COMMISSIONE_ORDINE_USD)
+                comm_c = float(sim_c.get("commissione_sim") if sim_c.get("commissione_sim") is not None else comm_attiva)
                 c_hd1, c_hd2 = st.columns([3.2, 1.0])
                 with c_hd1:
                     st.markdown(
-                        f"**{sim_c['ticker']}** (🧬 **DNA attuale {s_c:.1f}%** • Entrata `+{en_c:.1f}%` • Comm. `${comm_c:.2f}`): "
+                        f"**{sim_c['ticker']}** ({mesi_sc}M • 🧬 **DNA attuale {s_c:.1f}%** • Entrata `+{en_c:.1f}%` • Comm. `${comm_c:.2f}`): "
                         f"`$ {cap_in_c:,.0f} → $ {cap_fin_c:,.2f}` (**$ {pnl_c:+,.2f} / {pct_c:+.1f}%**) • "
                         f"Corse: **{sim_c['n_trades']}** • Win Rate: **{sim_c['win_rate']:.0f}%**"
                     )
@@ -1602,7 +1869,7 @@ def render_pagina_cavalli_pazzi(
                         st.session_state["sim_full_cfg"] = {
                             "tipo": "cavalli",
                             "res": sim_c,
-                            "titolo": f"🐎 Simulazione 12 Mesi — {sim_c['ticker']}",
+                            "titolo": f"🐎 Simulazione {mesi_sc} Mesi — {sim_c['ticker']}",
                             "ritorno": "cavalli_pazzi",
                         }
                         st.session_state["vista_attiva"] = "sim_full"
@@ -1622,12 +1889,12 @@ def render_pagina_cavalli_pazzi(
                         hide_index=True,
                     )
                 else:
-                    st.info(f"ℹ️ Negli ultimi 12 mesi **{sim_c['ticker']}** non ha acceso nessun Super-Spark DNA (+{en_c:.1f}% e Vol ≥ 2.2×).")
+                    st.info(f"ℹ️ Negli ultimi {mesi_sc} mesi **{sim_c['ticker']}** non ha acceso nessun Super-Spark DNA (+{en_c:.1f}% e Vol ≥ 2.2×).")
 
     # ==========================================================================
     # BOX 4 & 5: STORICO OPERAZIONI + GESTIONE SCUDERIA / RESET
     # ==========================================================================
-    with st.expander(f"📋 Storico Operazioni Chiuse ({len(stato['storico_chiusi'])}) & Fiscalità 26%", expanded=False):
+    with st.expander(f"📋 Storico Operazioni Chiuse ({len(stato['storico_chiusi'])}) & Fiscalità / Zainetto Minus", expanded=False):
         if stato["storico_chiusi"]:
             df_st = pd.DataFrame(stato["storico_chiusi"])
             st.dataframe(df_st, use_container_width=True, hide_index=True)
@@ -1635,11 +1902,11 @@ def render_pagina_cavalli_pazzi(
             st.info("Nessuna operazione ancora chiusa nella Stalla.")
         st.caption(
             f"🏛️ Tasse 26% pagate: **$ {stato['tasse_pagate_tot']:.2f}** • "
-            f"💸 Commissioni Fineco ($ 2,95): **$ {stato['commissioni_tot']:.2f}** • "
-            f"📊 Pool Minusvalenze: **$ {stato['pool_minusvalenze']:.2f}**"
+            f"💸 Commissioni Fineco ($ {comm_attiva:.2f}): **$ {stato['commissioni_tot']:.2f}** • "
+            f"📊 Zainetto Minusvalenze residuo: **$ {stato['pool_minusvalenze']:,.2f}**"
         )
 
-    with st.expander(f"⚙️ Gestione Scuderia ({len(stato['scuderia'])} titoli) & Reset Virtuale $ 3.000", expanded=False):
+    with st.expander(f"⚙️ Gestione Scuderia ({len(stato['scuderia'])} titoli) & Reset Virtuale $ 4.000", expanded=False):
         gc1, gc2 = st.columns([1.8, 1.2])
         with gc1:
             righe_sc = [{"Ticker": k, "Tema": v} for k, v in sorted(stato["scuderia"].items(), key=lambda x: (x[1], x[0]))]
@@ -1653,12 +1920,20 @@ def render_pagina_cavalli_pazzi(
                 st.toast(f"🗑️ {tk_rem} rimosso dalla Scuderia.", icon="🗑️")
                 st.rerun()
             st.markdown("---")
-            st.caption("⚠️ Ripristina la Stalla virtuale a **$ 3.000** puliti (3 × $ 1.000 Fineco USD, mantiene la tua Scuderia):")
-            if st.button("🔄 Reset Stalla a $ 3.000", use_container_width=True, key="btn_cp_reset_1500"):
+            st.caption(
+                f"⚠️ Ripristina la Stalla virtuale a **$ 4.000** puliti (2 Slot Autoalimentati • tetto $ {tetto_attivo:,.0f}/slot, "
+                f"mantiene Scuderia, Comm. $ {comm_attiva:.2f} e Zainetto $ {zainetto_attivo:,.0f}):"
+            )
+            if st.button("🔄 Reset Stalla a $ 4.000", use_container_width=True, key="btn_cp_reset_1500"):
                 sc_keep = dict(stato["scuderia"])
-                nuovo_res = stato_iniziale_stalla(CAPITALE_INIZIALE_STALLA)
+                nuovo_res = stato_iniziale_stalla(
+                    CAPITALE_INIZIALE_STALLA,
+                    commissione_usd=comm_attiva,
+                    zainetto_minus_usd=zainetto_attivo,
+                    tetto_max_slot_usd=tetto_attivo,
+                )
                 nuovo_res["scuderia"] = sc_keep
                 st.session_state["cavalli_pazzi_stato"] = nuovo_res
                 salva_fn(CAVALLI_TRACKER_FILE, nuovo_res)
-                st.toast("🔄 Stalla resettata a $ 3.000!", icon="🐎")
+                st.toast("🔄 Stalla resettata a $ 4.000!", icon="🐎")
                 st.rerun()

@@ -1336,7 +1336,7 @@ def esegui_palestra_staffetta_eod(bot_token, profili_attivi, forza=False, data_r
 
 
 # ==============================================================================
-# 6C. STALLA VIRTUALE "🐎 CAVALLI PAZZI $ 3.000" (EOD AUTOMATICO 21:37 IT)
+# 6C. STALLA VIRTUALE "🐎 CAVALLI PAZZI $ 4.000" (EOD AUTOMATICO 21:37 IT)
 # ==============================================================================
 
 def _salva_cavalli_tracker(data_dict):
@@ -1352,7 +1352,7 @@ def _salva_cavalli_tracker(data_dict):
 
 
 def _formatta_msg_cavalli_telegram(ev, val_tot_stalla):
-    """Formatta la notifica Telegram compatta per gli eventi della Stalla Cavalli Pazzi $ 3.000."""
+    """Formatta la notifica Telegram compatta per gli eventi della Stalla Cavalli Pazzi $ 4.000."""
     tp = str(ev.get("tipo") or "").upper()
     tk = str(ev.get("ticker") or "").upper()
     tema = str(ev.get("tema") or "")
@@ -1360,7 +1360,7 @@ def _formatta_msg_cavalli_telegram(ev, val_tot_stalla):
         sh = f" • Short {ev['short_pct']:.1f}%" if ev.get("short_pct") is not None else ""
         dna_lbl = f"-{ev['dna_s_pct']:.1f}% DNA" if ev.get("dna_s_pct") else "DNA"
         return (
-            f"🐎 <b>CAVALLI PAZZI $ 3.000 — NUOVO INGRESSO {tk}</b> ({tema})\n"
+            f"🐎 <b>CAVALLI PAZZI $ 4.000 — NUOVO INGRESSO {tk}</b> ({tema})\n"
             f"• Entrata: <b>${ev['prezzo']:.2f}</b> ($ {ev['taglia']:.0f}) • Stop iniziale: <b>${ev['stop']:.2f}</b> ({dna_lbl})\n"
             f"• Oggi: <b>+{ev['chg_pct']:.1f}%</b> • Vol: <b>{ev['vol_ratio']:.2f}×</b> • RSI: <b>{ev['rsi']:.0f}</b>{sh}\n"
             f"• Score Cavallo: <b>{ev['score']}/100</b> | Valore Stalla: <b>$ {val_tot_stalla:,.2f}</b>"
@@ -1406,7 +1406,7 @@ def esegui_stalla_cavalli_eod(bot_token, profili_attivi, forza=False, data_rif_i
         val_tot, _, gain_e, gain_p, _ = cp.calcola_valore_totale_stalla(nuovo_s)
         print(
             f"[CAVALLI] cavalli_pazzi_tracker.json aggiornato "
-            f"(slot={len(nuovo_s['posizioni_aperte'])}/3, eventi={len(eventi)}, "
+            f"(slot={len(nuovo_s['posizioni_aperte'])}/{cp.MAX_SLOT_STALLA}, eventi={len(eventi)}, "
             f"val=${val_tot:.2f} [{gain_p:+.1f}%])."
         )
     else:
