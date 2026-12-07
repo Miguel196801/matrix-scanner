@@ -39,9 +39,13 @@ Regole validate su backtest reale 2025 + 2026 (33 cavalli, 01/01/2025 -> 04/12/2
 """
 
 from datetime import datetime, timedelta
+import html as _html_mod
 import json
 import math
 import os
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as _ET
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -86,6 +90,15 @@ TEMI_DISPONIBILI = [
     "AI / Data Center",
     "Batterie / Next-Gen",
 ]
+
+# Query Google News RSS per catturare eventuali catalizzatori corali di settore SOLO su BUY (0 ms gli altri giorni)
+QUERY_NEWS_TEMI = {
+    "Quantum": '"quantum computing" OR "post-quantum cryptography" stock',
+    "Energia / Nucleare": 'nuclear SMR OR "fuel cell" OR "power grid" AI stock',
+    "Droni / Spazio": 'drone defense OR "space satellite" stock',
+    "AI / Data Center": '"AI data center" OR "optical networking" chip stock',
+    "Batterie / Next-Gen": 'eVTOL OR "battery storage" OR fintech stock',
+}
 
 # Scuderia iniziale pulita (33 cavalli validati 2025-2026: 100% verdi, senza SMCI/NBIS/UUUU!)
 SCUDERIA_DEFAULT = {
@@ -163,6 +176,132 @@ def _calcola_prossima_taglia_slot(stato):
     taglia = round(max(0.0, min(cassa - comm_ord, target)), 2)
     cassaforte = round(max(0.0, equity - (tetto_slot * float(MAX_SLOT_STALLA))), 2)
     return taglia, equity, cassaforte
+
+
+def _calcola_calore_tema_10g(tema, scuderia, ohlc_map):
+    """
+    Calcola a 0 ms (usando solo gli OHLC già in memoria) la variazione percentuale media
+    degli ultimi 10 giorni di borsa di tutti i cavalli appartenenti allo stesso Tema.
+    Valore puramente informativo: non altera le regole tecniche V5 Super-Spark.
+    """
+    if not tema or not isinstance(scuderia, dict) or not isinstance(ohlc_map, dict):
+        return None
+    variazioni = []
+    for tk_t, tm_t in scuderia.items():
+        if tm_t != tema:
+            continue
+        df_t = ohlc_map.get(tk_t)
+        if df_t is None or len(df_t) < 11:
+            continue
+        try:
+            c_now = float(df_t["Close"].iloc[-1])
+            c_10 = float(df_t["Close"].iloc[-11])
+            if c_10 > 0:
+                variazioni.append(((c_now / c_10) - 1.0) * 100.0)
+        except Exception:
+            continue
+    if not variazioni:
+        return None
+    return round(float(sum(variazioni) / len(variazioni)), 1)
+
+
+def _tronca_titolo_news(testo, max_len=115):
+    """Pulisce spazi/entità HTML e accorcia in modo leggibile un titolo di notizia."""
+    s = _html_mod.unescape(str(testo or "")).replace("\n", " ").replace("\r", " ").strip()
+    s = " ".join(s.split())
+    if len(s) > max_len:
+        return s[: max_len - 1].rstrip() + "…"
+    return s
+
+
+def _scarica_news_contesto_buy(ticker, tema, timeout_sec=4.0):
+    """
+    Recupera in modo non bloccante (chiamata eseguita SOLO quando scatta un BUY reale):
+      1) 1 notizia diretta sul titolo da Yahoo Finance (supporta sia schema legacy sia yfinance >= 0.2.50)
+      2) 1 notizia recente di settore (ultimi 7gg) da Google News RSS gratuito (zero API key)
+    Restituisce {'news_titolo': dict|None, 'news_tema': dict|None}.
+    """
+    tk_u = str(ticker or "").strip().upper()
+    out = {"news_titolo": None, "news_tema": None}
+
+    # 1) News diretta del titolo da Yahoo Finance
+    if yf is not None and tk_u:
+        try:
+            raw_news = yf.Ticker(tk_u).news or []
+            for item in raw_news:
+                if not isinstance(item, dict):
+                    continue
+                # Schema recente yfinance (>=0.2.50): item['content']
+                cnt = item.get("content") if isinstance(item.get("content"), dict) else item
+                titolo = _tronca_titolo_news(cnt.get("title") or item.get("title") or "")
+                if not titolo:
+                    continue
+                url = ""
+                for k_u in ("canonicalUrl", "clickThroughUrl"):
+                    sub_u = cnt.get(k_u)
+                    if isinstance(sub_u, dict) and sub_u.get("url"):
+                        url = str(sub_u["url"]).strip()
+                        break
+                if not url:
+                    url = str(item.get("link") or cnt.get("link") or "").strip()
+                pub = ""
+                prov = cnt.get("provider")
+                if isinstance(prov, dict) and prov.get("displayName"):
+                    pub = str(prov["displayName"]).strip()
+                elif item.get("publisher"):
+                    pub = str(item.get("publisher")).strip()
+                out["news_titolo"] = {"titolo": titolo, "url": url, "fonte": pub}
+                break
+        except Exception:
+            pass
+
+    # 1B) Fallback gratuito Google News RSS sul ticker se Yahoo .news è vuoto (tipico su small-cap!)
+    if out["news_titolo"] is None and tk_u:
+        try:
+            q_tk = urllib.parse.quote(f'"{tk_u}" stock when:7d')
+            rss_tk = f"https://news.google.com/rss/search?q={q_tk}&hl=en-US&gl=US&ceid=US:en"
+            req_tk = urllib.request.Request(rss_tk, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req_tk, timeout=float(timeout_sec)) as resp_tk:
+                root_tk = _ET.fromstring(resp_tk.read())
+            for it in root_tk.findall("./channel/item"):
+                tit_el = it.find("title")
+                lnk_el = it.find("link")
+                src_el = it.find("source")
+                titolo = _tronca_titolo_news(tit_el.text if tit_el is not None else "")
+                if not titolo:
+                    continue
+                url = str(lnk_el.text or "").strip() if lnk_el is not None else ""
+                fonte = str(src_el.text or "").strip() if src_el is not None else ""
+                out["news_titolo"] = {"titolo": titolo, "url": url, "fonte": fonte}
+                break
+        except Exception:
+            pass
+
+    # 2) News di settore (ultimi 7 giorni) via Google News RSS gratuito
+    q_tema = QUERY_NEWS_TEMI.get(str(tema or "").strip(), "")
+    if q_tema:
+        try:
+            q_enc = urllib.parse.quote(f"{q_tema} when:7d")
+            rss_url = f"https://news.google.com/rss/search?q={q_enc}&hl=en-US&gl=US&ceid=US:en"
+            req = urllib.request.Request(rss_url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=float(timeout_sec)) as resp:
+                xml_bytes = resp.read()
+            root = _ET.fromstring(xml_bytes)
+            for it in root.findall("./channel/item"):
+                tit_el = it.find("title")
+                lnk_el = it.find("link")
+                src_el = it.find("source")
+                titolo = _tronca_titolo_news(tit_el.text if tit_el is not None else "")
+                if not titolo:
+                    continue
+                url = str(lnk_el.text or "").strip() if lnk_el is not None else ""
+                fonte = str(src_el.text or "").strip() if src_el is not None else ""
+                out["news_tema"] = {"titolo": titolo, "url": url, "fonte": fonte}
+                break
+        except Exception:
+            pass
+
+    return out
 
 
 def _verifica_finestra_revisione_semestrale(stato, now_dt=None):
@@ -1148,6 +1287,9 @@ def esegui_giro_stalla_eod(stato_raw, data_rif_iso=None, forza=False, info_fn=No
             stato["commissioni_tot"] = round(float(stato["commissioni_tot"]) + comm_ord, 2)
             stop_init = round(entry_p * (1.0 - s_dna_r), 4)
             be_price_init, be_pct_init = _calcola_prezzo_pareggio_be(entry_p, taglia, comm_ord)
+            # Contesto informativo SOLO su ingresso BUY reale (0 ms e 0 chiamate gli altri giorni)
+            calore_tema_10g = _calcola_calore_tema_10g(tema, scuderia, ohlc_map)
+            news_ctx = _scarica_news_contesto_buy(tk, tema)
             aperte[tk] = {
                 "ticker": tk,
                 "tema": tema,
@@ -1172,6 +1314,9 @@ def esegui_giro_stalla_eod(stato_raw, data_rif_iso=None, forza=False, info_fn=No
                 "score": score_c,
                 "short_pct": short_p,
                 "opt_stato": opt_st,
+                "calore_tema_10g": calore_tema_10g,
+                "news_titolo": news_ctx.get("news_titolo"),
+                "news_tema": news_ctx.get("news_tema"),
             }
             temi_attivi.add(tema)
             eventi.append({
@@ -1188,6 +1333,9 @@ def esegui_giro_stalla_eod(stato_raw, data_rif_iso=None, forza=False, info_fn=No
                 "short_pct": short_p,
                 "opt_stato": opt_st,
                 "score": score_c,
+                "calore_tema_10g": calore_tema_10g,
+                "news_titolo": news_ctx.get("news_titolo"),
+                "news_tema": news_ctx.get("news_tema"),
             })
             modificato = True
 
@@ -1771,6 +1919,32 @@ def render_pagina_cavalli_pazzi(
                         else f"🎯 Fase 1 (🧬 DNA -{dna_s_a*100:.1f}% • BE +{be_a*100:.1f}% • TP50 +{tp50_a*100:.1f}%)"
                     )
                 )
+                # Blocco informativo opzionale salvato al momento del BUY (0 ms, nessuna chiamata API)
+                ctx_lines = []
+                cal_10 = pa.get("calore_tema_10g")
+                if cal_10 is not None:
+                    ctx_lines.append(f"🌡️ Calore Tema 10gg all'ingresso: <b>{float(cal_10):+.1f}%</b>")
+                nt_d = pa.get("news_titolo")
+                if isinstance(nt_d, dict) and nt_d.get("titolo"):
+                    t_esc = _html_mod.escape(str(nt_d["titolo"]))
+                    u_n = str(nt_d.get("url") or "").strip()
+                    ctx_lines.append(
+                        f"📰 <a href='{_html_mod.escape(u_n)}' target='_blank' style='color:#7DD3FC; text-decoration:none;'>{t_esc}</a>"
+                        if u_n else f"📰 {t_esc}"
+                    )
+                ns_d = pa.get("news_tema")
+                if isinstance(ns_d, dict) and ns_d.get("titolo"):
+                    t_esc2 = _html_mod.escape(str(ns_d["titolo"]))
+                    u_n2 = str(ns_d.get("url") or "").strip()
+                    ctx_lines.append(
+                        f"🌐 <a href='{_html_mod.escape(u_n2)}' target='_blank' style='color:#FDE68A; text-decoration:none;'>{t_esc2}</a>"
+                        if u_n2 else f"🌐 {t_esc2}"
+                    )
+                ctx_html = (
+                    f"<div style='font-size:0.76rem; color:#CBD5E1; margin-top:6px; padding-top:5px; border-top:1px solid #1E293B; line-height:1.45;'>"
+                    + "<br>".join(ctx_lines) + "</div>"
+                    if ctx_lines else ""
+                )
                 st.markdown(
                     f"<div style='background:#131722; border:1px solid #334155; border-left:5px solid {col_a}; "
                     f"border-radius:10px; padding:0.9rem 1.0rem; margin-bottom:0.5rem;'>"
@@ -1781,7 +1955,7 @@ def render_pagina_cavalli_pazzi(
                     f"<div style='font-family:JetBrains Mono,monospace; font-size:1.15rem; font-weight:800; color:{col_a}; margin-top:6px;'>"
                     f"$ {pnl_eur_a:+.2f} ({pnl_pct_a:+.1f}%)</div>"
                     f"<div style='font-size:0.79rem; color:#CBD5E1; margin-top:5px;'>{fase_tag}<br>"
-                    f"🛑 Stop attivo: <b style='color:#38BDF8;'>${st_p:.2f}</b> • Valore residuo: <b>$ {val_a:.2f}</b></div></div>",
+                    f"🛑 Stop attivo: <b style='color:#38BDF8;'>${st_p:.2f}</b> • Valore residuo: <b>$ {val_a:.2f}</b></div>{ctx_html}</div>",
                     unsafe_allow_html=True,
                 )
     else:

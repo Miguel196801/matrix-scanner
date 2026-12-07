@@ -1357,13 +1357,29 @@ def _formatta_msg_cavalli_telegram(ev, val_tot_stalla):
     tk = str(ev.get("ticker") or "").upper()
     tema = str(ev.get("tema") or "")
     if tp == "BUY":
+        import html as _html_tg
         sh = f" • Short {ev['short_pct']:.1f}%" if ev.get("short_pct") is not None else ""
         dna_lbl = f"-{ev['dna_s_pct']:.1f}% DNA" if ev.get("dna_s_pct") else "DNA"
+        righe_extra = []
+        if ev.get("calore_tema_10g") is not None:
+            righe_extra.append(f"• 🌡️ Calore Tema {_html_tg.escape(tema)} (10gg): <b>{float(ev['calore_tema_10g']):+.1f}%</b>")
+        nt = ev.get("news_titolo")
+        if isinstance(nt, dict) and nt.get("titolo"):
+            t_e = _html_tg.escape(str(nt["titolo"]))
+            u_e = str(nt.get("url") or "").strip()
+            righe_extra.append(f"• 📰 News {tk}: <a href=\"{_html_tg.escape(u_e)}\">{t_e}</a>" if u_e else f"• 📰 News {tk}: {t_e}")
+        ns = ev.get("news_tema")
+        if isinstance(ns, dict) and ns.get("titolo"):
+            t_e2 = _html_tg.escape(str(ns["titolo"]))
+            u_e2 = str(ns.get("url") or "").strip()
+            righe_extra.append(f"• 🌐 News Tema: <a href=\"{_html_tg.escape(u_e2)}\">{t_e2}</a>" if u_e2 else f"• 🌐 News Tema: {t_e2}")
+        blocco_extra = ("\n" + "\n".join(righe_extra)) if righe_extra else ""
         return (
-            f"🐎 <b>CAVALLI PAZZI $ 4.000 — NUOVO INGRESSO {tk}</b> ({tema})\n"
+            f"🐎 <b>CAVALLI PAZZI $ 4.000 — NUOVO INGRESSO {tk}</b> ({_html_tg.escape(tema)})\n"
             f"• Entrata: <b>${ev['prezzo']:.2f}</b> ($ {ev['taglia']:.0f}) • Stop iniziale: <b>${ev['stop']:.2f}</b> ({dna_lbl})\n"
             f"• Oggi: <b>+{ev['chg_pct']:.1f}%</b> • Vol: <b>{ev['vol_ratio']:.2f}×</b> • RSI: <b>{ev['rsi']:.0f}</b>{sh}\n"
             f"• Score Cavallo: <b>{ev['score']}/100</b> | Valore Stalla: <b>$ {val_tot_stalla:,.2f}</b>"
+            f"{blocco_extra}"
         )
     if tp == "BE":
         return (
