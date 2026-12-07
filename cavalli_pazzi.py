@@ -165,6 +165,22 @@ def _calcola_prossima_taglia_slot(stato):
     return taglia, equity, cassaforte
 
 
+def _verifica_finestra_revisione_semestrale(stato, now_dt=None):
+    """
+    Promemoria leggero a 0 ms (0 chiamate API): attivo solo 1–15 Gennaio (S1) e 1–15 Luglio (S2),
+    fuso Europe/Rome, finché il semestre corrente non viene marcato completato nello stato JSON.
+    """
+    dt = now_dt if now_dt is not None else _now_italia()
+    if dt.month == 1 and 1 <= dt.day <= 15:
+        cod, lbl = f"{dt.year}-S1", f"1° Semestre {dt.year} (1–15 Gennaio)"
+    elif dt.month == 7 and 1 <= dt.day <= 15:
+        cod, lbl = f"{dt.year}-S2", f"2° Semestre {dt.year} (1–15 Luglio)"
+    else:
+        return False, "", ""
+    gia_fatta = str((stato or {}).get("ultima_revisione_semestre") or "").strip() == cod
+    return (not gia_fatta), cod, lbl
+
+
 def stato_iniziale_stalla(
     capitale=CAPITALE_INIZIALE_STALLA,
     commissione_usd=COMMISSIONE_ORDINE_USD,
@@ -186,6 +202,7 @@ def stato_iniziale_stalla(
         "storico_chiusi": [],
         "scuderia": dict(SCUDERIA_DEFAULT),
         "ultima_data_eod": "",
+        "ultima_revisione_semestre": "",
         "aggiornato_il": _now_italia().strftime("%d/%m/%Y %H:%M"),
         "radar_eod": {
             "spy_stato": "N/D",
@@ -1464,6 +1481,30 @@ def render_pagina_cavalli_pazzi(
         f"&nbsp;|&nbsp; SPY: <b>{spy_s}</b> &nbsp;|&nbsp; 🕒 <b>{agg_s}</b></div></div>",
         unsafe_allow_html=True,
     )
+
+    # Banner promemoria leggero Revisione Semestrale (solo 1–15 Gen / 1–15 Lug, 0 ms, 0 chiamate API)
+    _mostra_rev, _cod_sem, _lbl_sem = _verifica_finestra_revisione_semestrale(stato)
+    if _mostra_rev:
+        br1, br2 = st.columns([3.8, 1.1])
+        with br1:
+            st.markdown(
+                f"<div style='background:#422006; border:1px solid #F59E0B; border-left:5px solid #F59E0B; "
+                f"border-radius:10px; padding:0.70rem 1.0rem; margin:0 0 0.70rem 0;'>"
+                f"<div style='font-size:0.95rem; font-weight:800; color:#FDE68A;'>📅 Promemoria Revisione Semestrale Scuderia — {_lbl_sem}</div>"
+                f"<div style='font-size:0.82rem; color:#FEF3C7; margin-top:3px;'>"
+                f"Regola Fondi Quantitativi: finestra mobile <b>24M</b> (<b>≥ 2 corse</b>) • <b>Max 2–3 cambi a parità di tema</b> • "
+                f"<b>Sostituto Necessario 🟢 VERDE ≥ +$150</b> • <b>Mai con trade aperto</b>.</div></div>",
+                unsafe_allow_html=True,
+            )
+        with br2:
+            st.markdown("<div style='height:8px;'></div>", unsafe_allow_html=True)
+            if st.button("✅ Revisione completata", type="primary", use_container_width=True, key=f"btn_cp_rev_done_{_cod_sem}"):
+                stato["ultima_revisione_semestre"] = _cod_sem
+                stato["aggiornato_il"] = _now_italia().strftime("%d/%m/%Y %H:%M")
+                st.session_state["cavalli_pazzi_stato"] = stato
+                salva_fn(CAVALLI_TRACKER_FILE, stato)
+                st.toast(f"✅ Revisione {_cod_sem} completata: ci rivediamo il prossimo semestre!", icon="📅")
+                st.rerun()
 
     # 4 KPI card grandi
     val_tot, val_ap, gain_e, gain_p, wr = calcola_valore_totale_stalla(stato)
