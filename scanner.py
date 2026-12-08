@@ -6160,14 +6160,9 @@ def _costruisci_fig_simulatore_palestra(tk_s, rs, height=490):
         ))
     if rs.get("punti_exit"):
         _ex_pts = rs["punti_exit"]
-        _ex_txt = [f"<b>{float(p.get('pnl_pct') or 0):+.1f}%</b>" for p in _ex_pts]
-        _ex_col = ["#4ADE80" if float(p.get("pnl_pct") or 0) >= 0 else "#F87171" for p in _ex_pts]
         fig_p.add_trace(go.Scatter(
             x=[p["dt"] for p in _ex_pts], y=[p["prezzo"] for p in _ex_pts],
-            mode="markers+text", name="🏆 Incasso Stop Profit",
-            text=_ex_txt,
-            textposition="top center",
-            textfont=dict(size=11, color=_ex_col),
+            mode="markers", name="🏆 Incasso Stop Profit",
             marker=dict(symbol="diamond", size=12, color="#FACC15", line=dict(color="#713F12", width=1)),
             hovertext=[
                 f"EXIT {p.get('esito', '+13%+')} {p['dt_iso']} @ {p['prezzo']:.2f} (T{p['tr']}/3, {p['gg']}g, € {p['netto']:+.2f})"
@@ -6175,6 +6170,27 @@ def _costruisci_fig_simulatore_palestra(tk_s, rs, height=490):
             ],
             hoverinfo="text",
         ))
+        # Nuvoletta scura ad alto contrasto (verde se gain, rossa se loss) sopra ogni diamante di uscita
+        for p in _ex_pts:
+            _pnl_ex = float(p.get("pnl_pct") or 0.0)
+            _col_ex = "#4ADE80" if _pnl_ex >= 0 else "#F87171"
+            fig_p.add_annotation(
+                x=p["dt"],
+                y=p["prezzo"],
+                text=f"<b>{_pnl_ex:+.1f}%</b>",
+                showarrow=True,
+                arrowhead=2,
+                arrowsize=0.8,
+                arrowwidth=1.2,
+                arrowcolor=_col_ex,
+                ax=0,
+                ay=-30,
+                font=dict(size=11, color=_col_ex),
+                bgcolor="rgba(15, 23, 42, 0.92)",
+                bordercolor=_col_ex,
+                borderwidth=1.2,
+                borderpad=3,
+            )
     fig_p.update_layout(
         title=dict(
             text=f"🧪 Simulazione Palestra 12 Mesi — {tk_s} (🧬 DNA {rs['dna_attuale_pct']:.1f}% • € {rs['capitale_iniziale']:,.0f} → € {rs['capitale_finale']:,.2f} | € {rs['netto_eur']:+,.2f} / {rs['netto_pct']:+.1f}%)",
@@ -6241,6 +6257,11 @@ def render_vista_simulatore_fullscreen():
         st.markdown(f"### {titolo} — Schermo Intero")
     with fc2:
         if st.button("✖️ Chiudi Schermo Intero", type="primary", use_container_width=True, key="btn_close_sim_full"):
+            # Mantiene aperto il riquadro del Simulatore al rientro da Schermo Intero
+            if tipo == "palestra":
+                st.session_state["_keep_palestra_sim_open"] = True
+            elif tipo == "cavalli":
+                st.session_state["_keep_cp_sim_open"] = True
             st.session_state["vista_attiva"] = ritorno
             st.rerun()
 
@@ -10344,8 +10365,8 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
     tracker_pal = _carica_staffetta_tracker_ro()
     cap_init_lbl = float(tracker_pal.get("capitale_iniziale") or 3000.0)
 
-    # Barra superiore compatta con pulsanti di aggiornamento rapido da GitHub (0,3s) e rientro alla Home Reale
-    c_top_l, c_top_upd, c_top_r = st.columns([2.55, 0.95, 1.00])
+    # Barra superiore compatta con passaggio diretto alla Stalla Cavalli Pazzi, Aggiorna (0,3s) e Home Reale
+    c_top_l, c_top_cp, c_top_upd, c_top_r = st.columns([2.35, 0.85, 0.85, 0.85])
     with c_top_l:
         st.markdown(
             "<div style='background:#131722; border:1px solid #334155; border-left:5px solid #38BDF8; "
@@ -10354,9 +10375,19 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
             f"🧪 Palestra Virtuale € {cap_init_lbl:,.0f} — Staffetta Tom Nash (+15% • 🧬 A5 DNA)</div>"
             "<div style='font-size:0.86rem; color:#CBD5E1; margin-top:4px;'>"
             "1 Slot in 3 colpi (33/33/34%) • Mediazione DNA -1×/-2× • ZERO stop prezzo (solo Stop Fondamentale) • "
-            "Uscita secca +15% su PMC (post 26% tasse e € 1/ord TR).</div></div>",
+            "Corsa libera (+15% → Pavimento +13% + EMA 10, post 26% tasse e € 1/ord TR).</div></div>",
             unsafe_allow_html=True,
         )
+    with c_top_cp:
+        st.markdown("<div style='height:10px;'></div>", unsafe_allow_html=True)
+        if st.button(
+            "🐎 Cavalli $ 4.000",
+            use_container_width=True,
+            key="btn_palestra_vai_cavalli",
+            help="Passa direttamente alla Stalla Virtuale Cavalli Pazzi $ 4.000.",
+        ):
+            st.session_state["vista_attiva"] = "cavalli_pazzi"
+            st.rerun()
     with c_top_upd:
         st.markdown("<div style='height:10px;'></div>", unsafe_allow_html=True)
         if st.button(
@@ -10644,7 +10675,8 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
 
     # 4) Simulatore 12 Mesi Singola Fortezza (T1 / T2 / T3 -> Pavimento +13% + EMA 10)
     st.markdown("---")
-    with st.expander("📈 Simulatore 12 Mesi Singola Fortezza (T1 / T2 / T3 → Pav +13% + EMA 10)", expanded=False):
+    _espandi_sim_pal = bool(st.session_state.pop("_keep_palestra_sim_open", False) or st.session_state.get("palestra_sim_12m_res"))
+    with st.expander("📈 Simulatore 12 Mesi Singola Fortezza (T1 / T2 / T3 → Pav +13% + EMA 10)", expanded=_espandi_sim_pal):
         wl_raw_sim = str((impostazioni or {}).get("lista_ticker_default") or "")
         wl_all_sim = sorted(list(dict.fromkeys([x.strip().upper() for x in re.split(r"[,;\s\n]+", wl_raw_sim) if x.strip()])))
 
@@ -12335,6 +12367,9 @@ elif st.session_state.get("vista_attiva") == "palestra_staffetta":
         st.rerun()
     if st.sidebar.button("🔬 Passa al Terminale Completo", use_container_width=True, key="btn_palestra_term_sidebar"):
         st.session_state["vista_attiva"] = "terminale"
+        st.rerun()
+    if st.sidebar.button("🐎 Cavalli Pazzi $ 4.000", use_container_width=True, key="btn_palestra_cp_sidebar"):
+        st.session_state["vista_attiva"] = "cavalli_pazzi"
         st.rerun()
     render_box_account_sidebar()
     render_vista_palestra_staffetta(impostazioni, semaforo_header)

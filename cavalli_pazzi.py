@@ -304,6 +304,18 @@ def _scarica_news_contesto_buy(ticker, tema, timeout_sec=4.0):
     return out
 
 
+def _mercato_usa_intraday_aperto(now_dt=None):
+    """
+    Ritorna True se Wall Street è nella seduta regolare aperta (Lun–Ven, 15:30–21:59 ora italiana).
+    Usato come lucchetto intraday sul tasto 'Scansiona Stalla Ora' per non prendere decisioni su candela aperta.
+    """
+    dt = now_dt if now_dt is not None else _now_italia()
+    if dt.weekday() >= 5:
+        return False
+    hm = dt.hour * 60 + dt.minute
+    return (15 * 60 + 30) <= hm < (22 * 60)
+
+
 def _verifica_finestra_revisione_semestrale(stato, now_dt=None):
     """
     Promemoria leggero a 0 ms (0 chiamate API): attivo solo 1–15 Gennaio (S1) e 1–15 Luglio (S2),
@@ -1028,7 +1040,7 @@ def _valuta_spy_non_rosso(ohlc_map):
         return True, "GIALLO"
 
 
-def esegui_giro_stalla_eod(stato_raw, data_rif_iso=None, forza=False, info_fn=None, opt_fn=None, ohlc_precaricati=None):
+def esegui_giro_stalla_eod(stato_raw, data_rif_iso=None, forza=False, info_fn=None, opt_fn=None, ohlc_precaricati=None, solo_radar=False):
     """
     Esegue un giro EOD completo della Stalla Cavalli Pazzi $ 4.000 (2 Slot Autoalimentati • Tetto $ 4.000/slot):
     1) Scarica in batch tutti i cavalli della Scuderia + posizioni aperte + SPY + ^VIX;
@@ -1037,6 +1049,7 @@ def esegui_giro_stalla_eod(stato_raw, data_rif_iso=None, forza=False, info_fn=No
     3) Se SPY non è ROSSO e ci sono slot liberi (< 2), calcola la taglia autoalimentata
        min(tetto_max_slot, cassa_libera - comm, equity_attuale / 2) e apre lo slot sul miglior cavallo (max 1 per tema);
     4) Aggiorna la Rampa di Lancio live e ritorna (nuovo_stato, eventi, modificato).
+    Se solo_radar=True (lucchetto intraday 15:30–22:00 IT), aggiorna SOLO la Rampa live senza aprire/chiudere ordini.
     """
     stato = normalizza_stato_stalla(stato_raw)
     scuderia = dict(stato["scuderia"])
@@ -1056,8 +1069,8 @@ def esegui_giro_stalla_eod(stato_raw, data_rif_iso=None, forza=False, info_fn=No
     eventi = []
     modificato = False
 
-    # Se oggi è già stato eseguito il giro EOD (e non forzato), aggiorna comunque i prezzi live della Rampa
-    gia_eseguito_oggi = (str(stato.get("ultima_data_eod") or "") == oggi_iso) and (not forza)
+    # Se oggi è già stato eseguito il giro EOD (o siamo in modalità solo_radar intraday), aggiorna solo la Rampa live
+    gia_eseguito_oggi = bool(solo_radar) or ((str(stato.get("ultima_data_eod") or "") == oggi_iso) and (not forza))
 
     # 1) Gestione uscite / trailing sulle posizioni aperte
     for tk in list(aperte.keys()):
@@ -1581,7 +1594,7 @@ def render_pagina_cavalli_pazzi(
             st.session_state["vista_attiva"] = "terminale"
             st.rerun()
     with b3:
-        if st.button("🧪 Palestra € 1.000", use_container_width=True, key="btn_cp_pal"):
+        if st.button("🧪 Palestra € 3.000", use_container_width=True, key="btn_cp_pal"):
             st.session_state["vista_attiva"] = "palestra_staffetta"
             st.rerun()
     with b4:
@@ -1596,17 +1609,28 @@ def render_pagina_cavalli_pazzi(
             st.session_state["cavalli_pazzi_stato"] = normalizza_stato_stalla(raw_f)
             st.rerun()
     with b5:
-        if st.button("⚡ Scansiona Stalla Ora", type="primary", use_container_width=True, key="btn_cp_run_now"):
+        _usa_aperta = _mercato_usa_intraday_aperto()
+        _lbl_scan_cp = "🔒 Aggiorna Rampa Live" if _usa_aperta else "⚡ Scansiona Stalla Ora"
+        _hlp_scan_cp = (
+            "Wall Street è aperta (15:30–22:00 IT): lucchetto intraday attivo, aggiorna solo la Rampa in sola lettura senza aprire/chiudere ordini."
+            if _usa_aperta
+            else "Scansiona tutti i 33 cavalli a candela chiusa (V5 Super-Spark + DNA) e salva su GitHub."
+        )
+        if st.button(_lbl_scan_cp, type="primary", use_container_width=True, key="btn_cp_run_now", help=_hlp_scan_cp):
             with st.spinner("Scansiono la Scuderia Cavalli Pazzi (V5 Super-Spark)..."):
                 nuovo_s, evs, _ = esegui_giro_stalla_eod(
                     stato,
                     forza=False,
                     info_fn=info_fn,
                     opt_fn=opt_fn,
+                    solo_radar=_usa_aperta,
                 )
                 st.session_state["cavalli_pazzi_stato"] = nuovo_s
-                salva_fn(CAVALLI_TRACKER_FILE, nuovo_s)
-            if evs:
+                if not _usa_aperta:
+                    salva_fn(CAVALLI_TRACKER_FILE, nuovo_s)
+            if _usa_aperta:
+                st.toast("🔒 Borsa USA aperta (15:30–22:00): aggiornata solo la Rampa live (nessun ordine su candela aperta)!", icon="🛡️")
+            elif evs:
                 st.toast(f"🐎 {len(evs)} nuovi eventi registrati nella Stalla!", icon="🔥")
             else:
                 st.toast("🐎 Rampa di Lancio aggiornata!", icon="✅")
@@ -1854,12 +1878,16 @@ def render_pagina_cavalli_pazzi(
                         hide_index=True,
                     )
                 # Grafico interattivo isolato della simulazione sulla carta (zoom e schermo intero allineati a MATRIX)
-                with st.expander(f"📈 Grafico Simulazione {mesi_c} Mesi — {res_chk['ticker']} (Acquisti & Vendite sulla carta)", expanded=False):
+                _esp_cp_chk = bool(st.session_state.get("_keep_cp_sim_open") and (st.session_state.get("sim_full_cfg") or {}).get("sorgente") == "cp_chk")
+                with st.expander(f"📈 Grafico Simulazione {mesi_c} Mesi — {res_chk['ticker']} (Acquisti & Vendite sulla carta)", expanded=_esp_cp_chk):
+                    if _esp_cp_chk:
+                        st.session_state.pop("_keep_cp_sim_open", None)
                     fig_sim = _genera_grafico_simulazione_12m(res_chk)
                     if fig_sim is not None:
                         if st.button("⛶ Schermo Intero", key=f"btn_cp_chk_full_{res_chk['ticker']}"):
                             st.session_state["sim_full_cfg"] = {
                                 "tipo": "cavalli",
+                                "sorgente": "cp_chk",
                                 "res": res_chk,
                                 "titolo": f"🐎 Simulazione {mesi_c} Mesi — {res_chk['ticker']}",
                                 "ritorno": "cavalli_pazzi",
@@ -1988,7 +2016,13 @@ def render_pagina_cavalli_pazzi(
     # ==========================================================================
     # BOX 3B: 📈 SIMULATORE 24 MESI SINGOLO CAVALLO (STILE PALESTRA — SEMPLICE!)
     # ==========================================================================
-    with st.expander("📈 Simulatore 24 Mesi Singolo Cavallo (Grafico Entrata DNA / TP 50% / Trail SMA 20)", expanded=False):
+    _esp_cp_sim = bool(
+        (st.session_state.get("_keep_cp_sim_open") and (st.session_state.get("sim_full_cfg") or {}).get("sorgente") != "cp_chk")
+        or st.session_state.get("_cp_last_sim_singolo")
+    )
+    with st.expander("📈 Simulatore 24 Mesi Singolo Cavallo (Grafico Entrata DNA / TP 50% / Trail SMA 20)", expanded=_esp_cp_sim):
+        if st.session_state.get("_keep_cp_sim_open") and (st.session_state.get("sim_full_cfg") or {}).get("sorgente") != "cp_chk":
+            st.session_state.pop("_keep_cp_sim_open", None)
         scuderia_map = stato.get("scuderia") or SCUDERIA_DEFAULT
         set_palestra_cp = {str(x).strip().upper() for x in (palestra_tickers or []) if str(x).strip()}
         if not set_palestra_cp:
