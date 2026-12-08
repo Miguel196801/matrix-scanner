@@ -2513,8 +2513,14 @@ def render_check_3_regole(
         if isinstance(p, dict) and p.get("Ticker")
     }
     salute_map_chk = st.session_state.get("home_salute_portafoglio") or {}
+    _demo_rt = bool(st.session_state.get("demo_mode", False))
+    _spn_txt = (
+        f"Verifica 4 Regole (Tecnica & Fondamentali) in corso su {len(tks)} titoli..."
+        if _demo_rt
+        else f"Verifica 4 Regole (Tecnica & Tom Nash) in corso su {len(tks)} titoli..."
+    )
     righe = []
-    with st.spinner(f"Verifica 4 Regole (Tecnica & Tom Nash) in corso su {len(tks)} titoli..."):
+    with st.spinner(_spn_txt):
         for tk in tks:
             # Inizializza subito _tk_full prima del blocco try/except per evitare UnboundLocalError
             _nome_init = _NOMI_USA.get(tk, '')
@@ -2636,9 +2642,14 @@ def render_check_3_regole(
                 pre_tag = " | ⏳ PRE-IGN" if is_pre_ign else ""
                 _tk_comp = f"{tk} ${p_cur:.2f} ({var_pct:+.1f}%)"
                 det_ign_full = f"Score {s_score}{pre_tag} | {det_ign}"
-                righe.append({"Titolo": _tk_comp, "Motore": "🚀 IGNITION", "Esito": "✅ PASSA" if ok_ign else "❌ NO", "Dettaglio Criteri (✅ Passa | ❌ Manca)": det_ign_full})
-                righe.append({"Titolo": tk, "Motore": "🟢 BY FABIO", "Esito": "✅ PASSA" if ok_fab else "❌ NO", "Dettaglio Criteri (✅ Passa | ❌ Manca)": det_fab})
-                righe.append({"Titolo": tk, "Motore": "🔵 BY Standard", "Esito": "✅ PASSA" if ok_std else "❌ NO", "Dettaglio Criteri (✅ Passa | ❌ Manca)": det_std})
+                if _demo_rt:
+                    righe.append({"Titolo": _tk_comp, "Motore": "🚀 Motore Momentum", "Esito": "✅ PASSA" if ok_ign else "❌ NO", "Dettaglio Criteri (✅ Passa | ❌ Manca)": f"Score {s_score}/100 • {fase_disp}"})
+                    righe.append({"Titolo": tk, "Motore": "🟢 Motore PRO", "Esito": "✅ PASSA" if ok_fab else "❌ NO", "Dettaglio Criteri (✅ Passa | ❌ Manca)": f"{'Setup confermato' if ok_fab else 'In attesa conferma'} • {fase_disp}"})
+                    righe.append({"Titolo": tk, "Motore": "🔵 Motore Standard", "Esito": "✅ PASSA" if ok_std else "❌ NO", "Dettaglio Criteri (✅ Passa | ❌ Manca)": f"{'Trend confermato' if ok_std else 'In attesa trend'} • {fase_disp}"})
+                else:
+                    righe.append({"Titolo": _tk_comp, "Motore": "🚀 IGNITION", "Esito": "✅ PASSA" if ok_ign else "❌ NO", "Dettaglio Criteri (✅ Passa | ❌ Manca)": det_ign_full})
+                    righe.append({"Titolo": tk, "Motore": "🟢 BY FABIO", "Esito": "✅ PASSA" if ok_fab else "❌ NO", "Dettaglio Criteri (✅ Passa | ❌ Manca)": det_fab})
+                    righe.append({"Titolo": tk, "Motore": "🔵 BY Standard", "Esito": "✅ PASSA" if ok_std else "❌ NO", "Dettaglio Criteri (✅ Passa | ❌ Manca)": det_std})
 
                 # 4a riga diagnostica SEMPRE presente (titoli in portafoglio e non): Scudo Tom Nash & Stato PAC/Spot
                 inf_sal = salute_map_chk.get(tk) if isinstance(salute_map_chk, dict) else None
@@ -2691,11 +2702,13 @@ def render_check_3_regole(
                         nota_tn = ", ".join(parti_tn) if parti_tn else "Dati fondamentali N/D"
                         badge_m = ""
 
+                _lbl_scudo_rt = "Scudo Fondamentale" if _demo_rt else "Scudo Tom Nash"
+                _lbl_elite_rt = "💎 ELITE PRO" if _demo_rt else "💎 ELITE TN"
                 if in_port:
                     # Motivo positivo chiaro per titoli posseduti in portafoglio
                     motivi_prot = []
                     if scudo_ok:
-                        motivi_prot.append(f"Scudo Tom Nash ({nota_tn})")
+                        motivi_prot.append(f"{_lbl_scudo_rt} ({nota_tn})")
                     if q_pac_p > 1e-6 and q_spot_p > 1e-6:
                         motivi_prot.append(f"{'PAC Sospeso Long' if pac_sosp else 'PAC Attivo'} + Spot ({q_pac_p:.2f} PAC + {q_spot_p:.2f} Spot)")
                     elif q_pac_p > 1e-6:
@@ -2704,7 +2717,7 @@ def render_check_3_regole(
                         motivi_prot.append(f"{sec_buys_p} acq. Insider SEC 90gg")
 
                     if motivi_prot:
-                        esito_tn = "💎 ELITE TN" if elite_tn_ok else "🛡️ PROTETTO"
+                        esito_tn = _lbl_elite_rt if elite_tn_ok else "🛡️ PROTETTO"
                         det_tn_str = f"🛡️ Protetto da {' + '.join(motivi_prot)}"
                         if not scudo_ok and nota_tn and nota_tn != "Dati fondamentali N/D":
                             det_tn_str += f" | {nota_tn}"
@@ -2712,13 +2725,13 @@ def render_check_3_regole(
                         esito_tn = "⚪ MONITORA"
                         det_tn_str = f"📂 Posizione Spot ({nota_tn})"
                 else:
-                    # Titoli non ancora in portafoglio: mostra comunque la 4a riga (Scudo Tom Nash + Non in portafoglio)
+                    # Titoli non ancora in portafoglio: mostra comunque la 4a riga (Scudo + Non in portafoglio)
                     if elite_tn_ok:
-                        esito_tn = "💎 ELITE TN"
-                        det_tn_str = f"💎 ELITE TN — Scudo Tom Nash ATTIVO ({nota_tn}) | Non in portafoglio"
+                        esito_tn = _lbl_elite_rt
+                        det_tn_str = f"{_lbl_elite_rt} — {_lbl_scudo_rt} ATTIVO ({nota_tn}) | Non in portafoglio"
                     elif scudo_ok:
                         esito_tn = "🛡️ SANO"
-                        det_tn_str = f"🛡️ Scudo Tom Nash ATTIVO ({nota_tn}) | Non in portafoglio"
+                        det_tn_str = f"🛡️ {_lbl_scudo_rt} ATTIVO ({nota_tn}) | Non in portafoglio"
                     else:
                         esito_tn = "⚪ NEUTRO"
                         det_tn_str = f"ℹ️ Fondamentali: {nota_tn} | Non in portafoglio"
@@ -2728,7 +2741,7 @@ def render_check_3_regole(
 
                 righe.append({
                     "Titolo": tk,
-                    "Motore": "🛡️ Tom Nash & PAC",
+                    "Motore": "🛡️ Scudo & PAC" if _demo_rt else "🛡️ Tom Nash & PAC",
                     "Esito": esito_tn,
                     "Dettaglio Criteri (✅ Passa | ❌ Manca)": det_tn_str,
                 })

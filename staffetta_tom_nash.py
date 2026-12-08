@@ -29,9 +29,13 @@ import pandas as pd
 # COSTANTI OPERATIVE — MODELLO A5 DNA (NUOVA PALESTRA STAFFETTA)
 # ==============================================================================
 SCHEMA_VERSION_PALESTRA = "v2_a5_dna"
-CAPITALE_DEFAULT_PALESTRA_EUR = 3000.0
-COMMISSIONE_TR_ORDINE_EUR = 1.0          # € 1,00 per singolo ordine su Trade Republic
-COMMISSIONI_TR_ROUNDTRIP_EUR = 2.0       # € 1,00 acquisto + € 1,00 vendita (retrocompatibilità)
+VALUTA_PALESTRA = "USD"
+CAPITALE_DEFAULT_PALESTRA_USD = 3000.0
+CAPITALE_DEFAULT_PALESTRA_EUR = CAPITALE_DEFAULT_PALESTRA_USD  # Alias retrocompatibile
+COMMISSIONE_ORDINE_FINECO_USD = 12.95    # $ 12,95 default Conto Corrente Fineco (switchabile live a $ 2,95 Conto Trading)
+ZAINETTO_MINUS_DEFAULT_USD = 10000.0     # Zainetto Minusvalenze iniziale (0% tasse finché > 0, poi 26% automatico)
+COMMISSIONE_TR_ORDINE_EUR = 1.0          # Alias retrocompatibile legacy
+COMMISSIONI_TR_ROUNDTRIP_EUR = 2.0       # Alias retrocompatibile legacy
 ALIQUOTA_FISCALE_IT = 0.26
 
 MIN_SSCORE_STAFFETTA = 70
@@ -710,17 +714,27 @@ def valuta_fondamentali_tom_nash_standalone(info_dict, s_score=None):
 
 
 # ==============================================================================
-# TRACKER PALESTRA VIRTUALE € 3.000 — MODELLO A5 DNA (3 TRANCHE + COMPOUND)
+# TRACKER PALESTRA VIRTUALE $ 3.000 (FINECO USD) — MODELLO A5 DNA (3 TRANCHE + COMPOUND)
 # ==============================================================================
-def stato_iniziale_palestra(capitale_iniziale=CAPITALE_DEFAULT_PALESTRA_EUR):
-    """Restituisce la struttura JSON pulita iniziale per staffetta_tracker.json (v2_a5_dna)."""
-    cap = round(float(capitale_iniziale or CAPITALE_DEFAULT_PALESTRA_EUR), 2)
+def stato_iniziale_palestra(
+    capitale_iniziale=CAPITALE_DEFAULT_PALESTRA_USD,
+    commissione_usd=COMMISSIONE_ORDINE_FINECO_USD,
+    zainetto_minus_usd=ZAINETTO_MINUS_DEFAULT_USD,
+):
+    """Restituisce la struttura JSON pulita iniziale per staffetta_tracker.json (v2_a5_dna • Fineco USD)."""
+    cap = round(float(capitale_iniziale or CAPITALE_DEFAULT_PALESTRA_USD), 2)
+    comm = round(max(0.0, float(commissione_usd if commissione_usd is not None else COMMISSIONE_ORDINE_FINECO_USD)), 2)
+    zain = round(max(0.0, float(zainetto_minus_usd if zainetto_minus_usd is not None else ZAINETTO_MINUS_DEFAULT_USD)), 2)
     return {
         "schema_version": SCHEMA_VERSION_PALESTRA,
+        "valuta": VALUTA_PALESTRA,
         "capitale_iniziale": cap,
         "capitale_attuale": cap,
         "cassa_libera": cap,
-        "pool_minusvalenze": 0.0,
+        "commissione_ordine_usd": comm,
+        "pool_minusvalenze": zain,
+        "tasse_pagate_tot": 0.0,
+        "commissioni_tot": 0.0,
         "trade_attivo": None,
         "storico": [],
         "ultimo_check_data": "",
@@ -731,21 +745,23 @@ def stato_iniziale_palestra(capitale_iniziale=CAPITALE_DEFAULT_PALESTRA_EUR):
 def _normalizza_tracker_palestra(tracker_data):
     """
     Normalizza e mette in sicurezza la struttura letta da staffetta_tracker.json.
-    Auto-migrazione pulita: se trova un vecchio tracker v1 vuoto (€ 1.000 senza trade né storico),
-    lo aggiorna automaticamente al nuovo schema v2_a5_dna da € 3.000.
+    - Auto-migrazione pulita da vecchio tracker v1 vuoto (€ 1.000) -> v2_a5_dna $ 3.000 Fineco USD.
+    - Auto-migrazione trasparente da v2 EUR -> Fineco Multicurrency USD ($ 12,95 + Zainetto $ 10.000)
+      preservando integralmente l'eventuale trade aperto (es. META) e lo storico.
     """
-    base = stato_iniziale_palestra(CAPITALE_DEFAULT_PALESTRA_EUR)
+    base = stato_iniziale_palestra(CAPITALE_DEFAULT_PALESTRA_USD)
     if not isinstance(tracker_data, dict):
         return base
 
     schema = str(tracker_data.get("schema_version") or "").strip()
+    valuta_raw = str(tracker_data.get("valuta") or "").strip().upper()
     tr_raw = tracker_data.get("trade_attivo")
     has_trade = bool(isinstance(tr_raw, dict) and tr_raw.get("ticker"))
     stor_raw = tracker_data.get("storico")
     has_storico = bool(isinstance(stor_raw, list) and len(stor_raw) > 0)
-    cap_in_raw = _safe_float(tracker_data.get("capitale_iniziale"), CAPITALE_DEFAULT_PALESTRA_EUR) or CAPITALE_DEFAULT_PALESTRA_EUR
+    cap_in_raw = _safe_float(tracker_data.get("capitale_iniziale"), CAPITALE_DEFAULT_PALESTRA_USD) or CAPITALE_DEFAULT_PALESTRA_USD
 
-    # Auto-migrazione pulita da v1 € 1.000 vuoto -> v2_a5_dna € 3.000
+    # Auto-migrazione pulita da v1 € 1.000 vuoto -> v2_a5_dna $ 3.000 Fineco USD
     if schema != SCHEMA_VERSION_PALESTRA and (not has_trade) and (not has_storico) and abs(cap_in_raw - 1000.0) < 1.0:
         out = dict(base)
         out["ultimo_check_data"] = ""
@@ -756,9 +772,22 @@ def _normalizza_tracker_palestra(tracker_data):
 
     out = dict(base)
     out["schema_version"] = SCHEMA_VERSION_PALESTRA
+    out["valuta"] = VALUTA_PALESTRA
     out["capitale_iniziale"] = round(cap_in_raw, 2)
     out["capitale_attuale"] = round(_safe_float(tracker_data.get("capitale_attuale"), out["capitale_iniziale"]) or out["capitale_iniziale"], 2)
-    out["pool_minusvalenze"] = round(max(0.0, _safe_float(tracker_data.get("pool_minusvalenze"), 0.0) or 0.0), 2)
+
+    comm_raw = _safe_float(tracker_data.get("commissione_ordine_usd"), None)
+    out["commissione_ordine_usd"] = round(max(0.0, comm_raw), 2) if comm_raw is not None else COMMISSIONE_ORDINE_FINECO_USD
+
+    pool_raw = _safe_float(tracker_data.get("pool_minusvalenze"), None)
+    if valuta_raw != VALUTA_PALESTRA and (pool_raw is None or pool_raw <= 0.0):
+        # Prima migrazione da EUR -> Fineco USD: attiva lo Zainetto Minusvalenze predefinito ($ 10.000)
+        out["pool_minusvalenze"] = ZAINETTO_MINUS_DEFAULT_USD
+    else:
+        out["pool_minusvalenze"] = round(max(0.0, pool_raw if pool_raw is not None else ZAINETTO_MINUS_DEFAULT_USD), 2)
+
+    out["tasse_pagate_tot"] = round(max(0.0, _safe_float(tracker_data.get("tasse_pagate_tot"), 0.0) or 0.0), 2)
+    out["commissioni_tot"] = round(max(0.0, _safe_float(tracker_data.get("commissioni_tot"), 0.0) or 0.0), 2)
     out["trade_attivo"] = dict(tr_raw) if has_trade else None
 
     if out["trade_attivo"] is not None:
@@ -787,18 +816,27 @@ def _giorni_trascorsi(data_start_iso, data_end_iso):
         return 0
 
 
-def _calcola_netto_chiusura_tranche(pmc_nat, exit_nat, investito_eur, comm_entrata_tot=1.0, pool_mv=0.0):
+def _calcola_netto_chiusura_tranche(
+    pmc_nat,
+    exit_nat,
+    investito_eur,
+    comm_entrata_tot=COMMISSIONE_ORDINE_FINECO_USD,
+    pool_mv=0.0,
+    comm_vendita=None,
+):
     """
-    Calcola (pnl_pct, lordo_eur, tasse_eur, netto_eur, incasso_netto_eur, nuovo_pool_mv)
-    tenendo conto delle commissioni Trade Republic (€ 1 per ogni acquisto + € 1 vendita) e tasse 26%.
+    Calcola (pnl_pct, lordo_usd, tasse_usd, netto_usd, incasso_netto_usd, nuovo_pool_mv)
+    tenendo conto delle commissioni Fineco USD (parametriche $ 12,95 / $ 2,95 per ordine)
+    e dello Zainetto Minusvalenze (0% tasse finché ha capienza, poi 26% automatico).
     """
     pmc = _safe_float(pmc_nat, 0.0) or 0.0
     ex = _safe_float(exit_nat, pmc) or pmc
     inv = _safe_float(investito_eur, 0.0) or 0.0
+    comm_v = COMMISSIONE_ORDINE_FINECO_USD if comm_vendita is None else max(0.0, float(comm_vendita))
     pnl_pct = (((ex / pmc) - 1.0) * 100.0) if pmc > 0 else 0.0
     val_lordo_vend = inv * (1.0 + pnl_pct / 100.0)
-    # Plusvalenza fiscale = ricavo vendita - investito - commissioni acquisto - € 1 vendita
-    gain_fiscale = val_lordo_vend - inv - float(comm_entrata_tot or 0.0) - COMMISSIONE_TR_ORDINE_EUR
+    # Plusvalenza fiscale = ricavo vendita - investito - commissioni acquisto - commissione vendita Fineco
+    gain_fiscale = val_lordo_vend - inv - float(comm_entrata_tot or 0.0) - comm_v
     tasse = 0.0
     nuovo_pool = max(0.0, float(pool_mv or 0.0))
     if gain_fiscale > 0.0:
@@ -807,14 +845,14 @@ def _calcola_netto_chiusura_tranche(pmc_nat, exit_nat, investito_eur, comm_entra
         tasse = (gain_fiscale - usato) * ALIQUOTA_FISCALE_IT
     else:
         nuovo_pool += abs(gain_fiscale)
-    netto_eur = gain_fiscale - tasse
-    incasso_netto_eur = max(0.0, val_lordo_vend - COMMISSIONE_TR_ORDINE_EUR - tasse)
+    netto_usd = gain_fiscale - tasse
+    incasso_netto_usd = max(0.0, val_lordo_vend - comm_v - tasse)
     return (
         round(pnl_pct, 2),
         round(val_lordo_vend - inv, 2),
         round(tasse, 2),
-        round(netto_eur, 2),
-        round(incasso_netto_eur, 2),
+        round(netto_usd, 2),
+        round(incasso_netto_usd, 2),
         round(nuovo_pool, 2),
     )
 
@@ -851,7 +889,8 @@ def calcola_kpi_palestra(tracker_data, ohlc_map=None, eurusd_rate=1.10):
         inv_eur = _safe_float(tr.get("investito_eur"), _safe_float(tr.get("taglia_eur"), cap_att)) or cap_att
         cassa_ris = _safe_float(tr.get("cassa_riserva_eur"), st.get("cassa_libera", 0.0)) or 0.0
         tranche_n = int(tr.get("tranche_corrente") or 1)
-        comm_ent = _safe_float(tr.get("comm_entrata_eur"), float(tranche_n) * COMMISSIONE_TR_ORDINE_EUR) or float(tranche_n)
+        comm_att = float(st.get("commissione_ordine_usd") if st.get("commissione_ordine_usd") is not None else COMMISSIONE_ORDINE_FINECO_USD)
+        comm_ent = _safe_float(tr.get("comm_entrata_eur"), float(tranche_n) * comm_att) or (float(tranche_n) * comm_att)
         dna_cl = _safe_float(tr.get("dna_pct"), 10.0) or 10.0
 
         pnl_pct, _, _, pnl_net, incasso_net, _ = _calcola_netto_chiusura_tranche(
@@ -860,6 +899,7 @@ def calcola_kpi_palestra(tracker_data, ohlc_map=None, eurusd_rate=1.10):
             investito_eur=inv_eur,
             comm_entrata_tot=comm_ent,
             pool_mv=st.get("pool_minusvalenze", 0.0),
+            comm_vendita=comm_att,
         )
         valore_totale = round(cassa_ris + incasso_net, 2)
 
@@ -916,6 +956,11 @@ def calcola_kpi_palestra(tracker_data, ohlc_map=None, eurusd_rate=1.10):
 
     return {
         "schema_version": SCHEMA_VERSION_PALESTRA,
+        "valuta": VALUTA_PALESTRA,
+        "commissione_ordine_usd": float(st.get("commissione_ordine_usd") if st.get("commissione_ordine_usd") is not None else COMMISSIONE_ORDINE_FINECO_USD),
+        "pool_minusvalenze": float(st.get("pool_minusvalenze") or 0.0),
+        "tasse_pagate_tot": float(st.get("tasse_pagate_tot") or 0.0),
+        "commissioni_tot": float(st.get("commissioni_tot") or 0.0),
         "capitale_iniziale": cap_init,
         "capitale_realizzato": cap_att,
         "cassa_libera": round(st.get("cassa_libera", cap_att), 2),
@@ -963,6 +1008,7 @@ def aggiorna_palestra_virtuale(
     modificato = False
     tr = st.get("trade_attivo")
     conv_default = float(eurusd_rate) if float(eurusd_rate or 0) > 0 else 1.10
+    comm_att = float(st.get("commissione_ordine_usd") if st.get("commissione_ordine_usd") is not None else COMMISSIONE_ORDINE_FINECO_USD)
 
     # 1) Gestione trade virtuale aperto
     if isinstance(tr, dict) and tr.get("ticker"):
@@ -985,9 +1031,9 @@ def aggiorna_palestra_virtuale(
                 pmc_nat = _safe_float(tr.get("pmc_nat"), primo_nat) or primo_nat
                 inv_eur = _safe_float(tr.get("investito_eur"), _safe_float(tr.get("taglia_eur"), st["capitale_attuale"] / 3.0)) or (st["capitale_attuale"] / 3.0)
                 cap_ciclo = _safe_float(tr.get("capitale_ciclo_eur"), st["capitale_attuale"]) or st["capitale_attuale"]
-                cassa_ris = _safe_float(tr.get("cassa_riserva_eur"), max(0.0, cap_ciclo - inv_eur - COMMISSIONE_TR_ORDINE_EUR)) or 0.0
+                cassa_ris = _safe_float(tr.get("cassa_riserva_eur"), max(0.0, cap_ciclo - inv_eur - comm_att)) or 0.0
                 tranche_n = int(tr.get("tranche_corrente") or 1)
-                comm_ent = _safe_float(tr.get("comm_entrata_eur"), float(tranche_n) * COMMISSIONE_TR_ORDINE_EUR) or float(tranche_n)
+                comm_ent = _safe_float(tr.get("comm_entrata_eur"), float(tranche_n) * comm_att) or (float(tranche_n) * comm_att)
                 dna_cl = _safe_float(tr.get("dna_pct"), 10.0) or 10.0
                 qty_eff = _safe_float(tr.get("quantita_effettiva"), inv_eur / pmc_nat if pmc_nat > 0 else 0.0) or 0.0
 
@@ -1029,10 +1075,10 @@ def aggiorna_palestra_virtuale(
                     drop_pct = ((close_now / primo_nat) - 1.0) * 100.0 if primo_nat > 0 else 0.0
                     tr_target_eur = cap_ciclo * PESI_TRANCHE[tranche_n]
                     if drop_pct <= soglia_drop and cassa_ris >= 50.0:
-                        agg_eur = round(min(tr_target_eur - COMMISSIONE_TR_ORDINE_EUR, cassa_ris - COMMISSIONE_TR_ORDINE_EUR), 2)
+                        agg_eur = round(min(tr_target_eur - comm_att, cassa_ris - comm_att), 2)
                         if agg_eur >= 50.0:
-                            cassa_ris = round(max(0.0, cassa_ris - agg_eur - COMMISSIONE_TR_ORDINE_EUR), 2)
-                            comm_ent = round(comm_ent + COMMISSIONE_TR_ORDINE_EUR, 2)
+                            cassa_ris = round(max(0.0, cassa_ris - agg_eur - comm_att), 2)
+                            comm_ent = round(comm_ent + comm_att, 2)
                             qty_eff += agg_eur / close_now
                             inv_eur = round(inv_eur + agg_eur, 2)
                             pmc_nat = round(inv_eur / qty_eff, 4) if qty_eff > 0 else close_now
@@ -1043,7 +1089,7 @@ def aggiorna_palestra_virtuale(
                                 "data": oggi_iso,
                                 "prezzo_nat": close_now,
                                 "importo_eur": agg_eur,
-                                "comm_eur": COMMISSIONE_TR_ORDINE_EUR,
+                                "comm_eur": comm_att,
                             })
                             tr["tranche_eseguite"] = lista_tr
                             tr["tranche_corrente"] = tranche_n
@@ -1082,7 +1128,7 @@ def aggiorna_palestra_virtuale(
                 tr["max_price_nat"] = round(max(_safe_float(tr.get("max_price_nat"), primo_nat) or primo_nat, high_now, close_now), 2)
                 pnl_pct_now, _, _, netto_now, _, _ = _calcola_netto_chiusura_tranche(
                     pmc_nat=pmc_nat, exit_nat=close_now, investito_eur=inv_eur,
-                    comm_entrata_tot=comm_ent, pool_mv=st["pool_minusvalenze"],
+                    comm_entrata_tot=comm_ent, pool_mv=st["pool_minusvalenze"], comm_vendita=comm_att,
                 )
                 tr["pnl_live_pct"] = pnl_pct_now
                 tr["ultimo_agg"] = oggi_iso
@@ -1103,6 +1149,7 @@ def aggiorna_palestra_virtuale(
                             investito_eur=inv_eur,
                             comm_entrata_tot=comm_ent,
                             pool_mv=st["pool_minusvalenze"],
+                            comm_vendita=comm_att,
                         )
                         nuovo_cap = round(cassa_ris + incasso_net_f, 2)
                         giorni_d = _giorni_trascorsi(tr.get("data_ingresso"), oggi_iso)
@@ -1112,6 +1159,7 @@ def aggiorna_palestra_virtuale(
                             if esito_code == "TRAILING_EMA10"
                             else f"Pavimento Blindato +13% eseguito ({exit_p:.2f} | {pnl_pct_f:+.1f}% su PMC • {tranche_n}/3 tranche)"
                         )
+                        comm_tot_ch = round(comm_ent + comm_att, 2)
                         chiuso_rec = {
                             "ticker": tk,
                             "segnale": tr.get("segnale", "Rimbalzo da Sconto (A5 DNA)"),
@@ -1129,9 +1177,11 @@ def aggiorna_palestra_virtuale(
                             "pnl_pct": pnl_pct_f,
                             "pnl_lordo_eur": lordo_f,
                             "tasse_eur": tasse_f,
-                            "commissioni_eur": round(comm_ent + COMMISSIONE_TR_ORDINE_EUR, 2),
+                            "commissioni_eur": comm_tot_ch,
                             "pnl_netto_eur": netto_f,
                             "capitale_dopo": nuovo_cap,
+                            "pool_minusvalenze_dopo": nuovo_pool,
+                            "commissione_ordine_usd": comm_att,
                             "esito": esito_code,
                             "motivo_uscita": mot_lbl,
                         }
@@ -1139,6 +1189,8 @@ def aggiorna_palestra_virtuale(
                         st["capitale_attuale"] = nuovo_cap
                         st["cassa_libera"] = nuovo_cap
                         st["pool_minusvalenze"] = nuovo_pool
+                        st["tasse_pagate_tot"] = round(float(st.get("tasse_pagate_tot") or 0.0) + tasse_f, 2)
+                        st["commissioni_tot"] = round(float(st.get("commissioni_tot") or 0.0) + comm_tot_ch, 2)
                         st["trade_attivo"] = None
                         tr = None
                         eventi.append({
@@ -1219,8 +1271,8 @@ def aggiorna_palestra_virtuale(
             )
             if not appena_chiuso_oggi:
                 cap_ciclo = round(float(st["capitale_attuale"]), 2)
-                inv1 = round((cap_ciclo * PESI_TRANCHE[0]) - COMMISSIONE_TR_ORDINE_EUR, 2)
-                cassa_ris = round(max(0.0, cap_ciclo - inv1 - COMMISSIONE_TR_ORDINE_EUR), 2)
+                inv1 = round((cap_ciclo * PESI_TRANCHE[0]) - comm_att, 2)
+                cassa_ris = round(max(0.0, cap_ciclo - inv1 - comm_att), 2)
                 en_nat = round(float(camp["prezzo_nat"]), 2)
                 cur_n = str(camp.get("currency") or "USD").upper()
                 conv_n = conv_default if cur_n == "USD" else 1.0
@@ -1244,7 +1296,7 @@ def aggiorna_palestra_virtuale(
                     "taglia_eur": inv1,
                     "investito_eur": inv1,
                     "cassa_riserva_eur": cassa_ris,
-                    "comm_entrata_eur": COMMISSIONE_TR_ORDINE_EUR,
+                    "comm_entrata_eur": comm_att,
                     "quantita_effettiva": round(inv1 / en_nat, 6) if en_nat > 0 else 0.0,
                     "tranche_corrente": 1,
                     "tranche_eseguite": [{
@@ -1252,7 +1304,7 @@ def aggiorna_palestra_virtuale(
                         "data": oggi_iso,
                         "prezzo_nat": en_nat,
                         "importo_eur": inv1,
-                        "comm_eur": COMMISSIONE_TR_ORDINE_EUR,
+                        "comm_eur": comm_att,
                     }],
                     "primo_entry_nat": en_nat,
                     "entry_nat": en_nat,
@@ -1295,13 +1347,20 @@ def aggiorna_palestra_virtuale(
 # ==============================================================================
 # SIMULATORE 12 MESI SINGOLA FORTEZZA (PER GRAFICO IN APP STILE CAVALLI PAZZI)
 # ==============================================================================
-def simula_12m_fortezza_palestra(df_ohlc, capitale_iniziale=CAPITALE_DEFAULT_PALESTRA_EUR, giorni_sim=252):
+def simula_12m_fortezza_palestra(
+    df_ohlc,
+    capitale_iniziale=CAPITALE_DEFAULT_PALESTRA_USD,
+    giorni_sim=252,
+    commissione_sim=COMMISSIONE_ORDINE_FINECO_USD,
+    pool_minus_sim=ZAINETTO_MINUS_DEFAULT_USD,
+):
     """
-    Simula gli ultimi ~12 mesi (252 sedute) del Modello A5 DNA su una singola Fortezza:
+    Simula gli ultimi ~12 mesi (252 sedute) del Modello A5 DNA su una singola Fortezza (Fineco USD):
     - T1 su Rimbalzo da Sconto + Anti-Pallone + Candela Verde sopra EMA 10 + RSI 38..62 ↑
     - Mediazione T2 (-1x DNA) e T3 (-2x DNA) immediata in chiusura
     - Modalità Corsa: appena chiude >= +15% su PMC, attiva Pavimento Blindato +13%
       e alza lo Stop Profit ogni sera su EMA 10 (-1%, solo a salire!) fino all'esecuzione.
+    - Applica commissione Fineco parametrica ($ 12,95 / $ 2,95) e Zainetto Minusvalenze (0% tasse finché > 0).
     Restituisce dict completo per grafico Plotly + metriche.
     """
     d = _calcola_indicatori_a5(df_ohlc)
@@ -1311,9 +1370,10 @@ def simula_12m_fortezza_palestra(df_ohlc, capitale_iniziale=CAPITALE_DEFAULT_PAL
         d.index = d.index.tz_localize(None)
 
     start_idx = max(55, len(d) - int(giorni_sim))
-    cap = float(capitale_iniziale or CAPITALE_DEFAULT_PALESTRA_EUR)
+    cap = float(capitale_iniziale or CAPITALE_DEFAULT_PALESTRA_USD)
+    comm_s = max(0.0, float(commissione_sim if commissione_sim is not None else COMMISSIONE_ORDINE_FINECO_USD))
     cassa = cap
-    pool_mv = 0.0
+    pool_mv = max(0.0, float(pool_minus_sim if pool_minus_sim is not None else ZAINETTO_MINUS_DEFAULT_USD))
     pos = None
     chiusi = []
     punti_t1 = []
@@ -1358,7 +1418,7 @@ def simula_12m_fortezza_palestra(df_ohlc, capitale_iniziale=CAPITALE_DEFAULT_PAL
                     })
                     pnl_p, _, _, netto, inc_net, pool_mv = _calcola_netto_chiusura_tranche(
                         pmc_nat=pos["pmc"], exit_nat=exit_p, investito_eur=pos["inv"],
-                        comm_entrata_tot=pos["comm"], pool_mv=pool_mv,
+                        comm_entrata_tot=pos["comm"], pool_mv=pool_mv, comm_vendita=comm_s,
                     )
                     cassa = round(cassa + inc_net, 2)
                     dur = (dt - pos["ts_in"]).days
@@ -1385,10 +1445,10 @@ def simula_12m_fortezza_palestra(df_ohlc, capitale_iniziale=CAPITALE_DEFAULT_PAL
                     drop_pct = ((c / pos["primo_in"]) - 1.0) * 100.0
                     if drop_pct <= soglia:
                         tr_t = pos["cap_ciclo"] * PESI_TRANCHE[pos["tr"]]
-                        agg = round(min(tr_t - COMMISSIONE_TR_ORDINE_EUR, cassa - COMMISSIONE_TR_ORDINE_EUR), 2)
+                        agg = round(min(tr_t - comm_s, cassa - comm_s), 2)
                         if agg >= 50.0:
-                            cassa -= (agg + COMMISSIONE_TR_ORDINE_EUR)
-                            pos["comm"] += COMMISSIONE_TR_ORDINE_EUR
+                            cassa -= (agg + comm_s)
+                            pos["comm"] += comm_s
                             pos["qty"] += agg / c
                             pos["inv"] += agg
                             pos["pmc"] = pos["inv"] / pos["qty"]
@@ -1421,12 +1481,12 @@ def simula_12m_fortezza_palestra(df_ohlc, capitale_iniziale=CAPITALE_DEFAULT_PAL
             ev = _valuta_riga_trigger_a5(r, prev_r)
             if ev["pronto_t1"]:
                 cap_c = cassa
-                inv1 = round(cap_c * PESI_TRANCHE[0] - COMMISSIONE_TR_ORDINE_EUR, 2)
-                cassa -= (inv1 + COMMISSIONE_TR_ORDINE_EUR)
+                inv1 = round(cap_c * PESI_TRANCHE[0] - comm_s, 2)
+                cassa -= (inv1 + comm_s)
                 dna_c = round(float(r["DNA_CLAMP"]), 1)
                 pos = {
                     "in_dt": dt_iso, "ts_in": dt, "primo_in": c, "pmc": c, "cur": c,
-                    "qty": inv1 / c, "inv": inv1, "cap_ciclo": cap_c, "comm": COMMISSIONE_TR_ORDINE_EUR,
+                    "qty": inv1 / c, "inv": inv1, "cap_ciclo": cap_c, "comm": comm_s,
                     "tr": 1, "dna": dna_c, "in_corsa": False, "stop_profit": 0.0,
                 }
                 punti_t1.append({"dt": dt, "dt_iso": dt_iso, "prezzo": round(c, 2), "dna": dna_c})
@@ -1444,7 +1504,7 @@ def simula_12m_fortezza_palestra(df_ohlc, capitale_iniziale=CAPITALE_DEFAULT_PAL
         })
         pnl_ap, _, _, net_ap, inc_ap, _ = _calcola_netto_chiusura_tranche(
             pmc_nat=pos["pmc"], exit_nat=pos["cur"], investito_eur=pos["inv"],
-            comm_entrata_tot=pos["comm"], pool_mv=pool_mv,
+            comm_entrata_tot=pos["comm"], pool_mv=pool_mv, comm_vendita=comm_s,
         )
         val_ap = inc_ap
         pos_aperta = {
@@ -1466,6 +1526,8 @@ def simula_12m_fortezza_palestra(df_ohlc, capitale_iniziale=CAPITALE_DEFAULT_PAL
         "capitale_finale": eq_fin,
         "netto_eur": netto_tot,
         "netto_pct": pct_tot,
+        "commissione_sim": round(comm_s, 2),
+        "pool_minus_residuo": round(pool_mv, 2),
         "dna_attuale_pct": dna_att,
         "n_chiusi": len(chiusi),
         "durata_media_gg": dur_med,

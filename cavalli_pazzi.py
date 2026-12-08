@@ -1623,7 +1623,7 @@ def render_pagina_cavalli_pazzi(
             st.session_state["vista_attiva"] = "terminale"
             st.rerun()
     with b3:
-        if st.button("🧪 Palestra € 3.000", use_container_width=True, key="btn_cp_pal"):
+        if st.button("🧪 Palestra $ 3.000", use_container_width=True, key="btn_cp_pal"):
             st.session_state["vista_attiva"] = "palestra_staffetta"
             st.rerun()
     with b4:
@@ -1639,14 +1639,24 @@ def render_pagina_cavalli_pazzi(
             st.rerun()
     with b5:
         _usa_aperta = _mercato_usa_intraday_aperto()
+        _demo_cp_top = _is_demo_cp()
         _lbl_scan_cp = "🔒 Aggiorna Rampa Live" if _usa_aperta else "⚡ Scansiona Stalla Ora"
         _hlp_scan_cp = (
             "Wall Street è aperta (15:30–22:00 IT): lucchetto intraday attivo, aggiorna solo la Rampa in sola lettura senza aprire/chiudere ordini."
             if _usa_aperta
-            else "Scansiona tutti i 33 cavalli a candela chiusa (V5 Super-Spark + DNA) e salva su GitHub."
+            else (
+                "Aggiorna la scansione della Scuderia con il motore proprietario MATRIX PRO."
+                if _demo_cp_top
+                else "Scansiona tutti i 33 cavalli a candela chiusa (V5 Super-Spark + DNA) e salva su GitHub."
+            )
         )
         if st.button(_lbl_scan_cp, type="primary", use_container_width=True, key="btn_cp_run_now", help=_hlp_scan_cp):
-            with st.spinner("Scansiono la Scuderia Cavalli Pazzi (V5 Super-Spark)..."):
+            _spn_cp_scan = (
+                "Scansiono la Scuderia MATRIX PRO..."
+                if _demo_cp_top
+                else "Scansiono la Scuderia Cavalli Pazzi (V5 Super-Spark)..."
+            )
+            with st.spinner(_spn_cp_scan):
                 nuovo_s, evs, _ = esegui_giro_stalla_eod(
                     stato,
                     forza=False,
@@ -1731,27 +1741,35 @@ def render_pagina_cavalli_pazzi(
             unsafe_allow_html=True,
         )
     with k2:
+        _sub_k2_cp = f"Investiti: $ {val_ap:,.2f}" if _demo_cp else f"Investiti: $ {val_ap:,.2f} • Comm. $ {comm_attiva:.2f}"
         st.markdown(
             f"<div class='cp-kpi' style='border-top:4px solid #38BDF8;'>"
             f"<div class='cp-lbl'>💵 Cassa Libera USD</div>"
             f"<div class='cp-val' style='color:#38BDF8;'>$ {stato['cassa_eur']:,.2f}</div>"
-            f"<div class='cp-sub'>Investiti: $ {val_ap:,.2f} • Comm. $ {comm_attiva:.2f}</div></div>",
+            f"<div class='cp-sub'>{_sub_k2_cp}</div></div>",
             unsafe_allow_html=True,
         )
     with k3:
+        _sub_k3_cp = f"{len(stato['scuderia'])} titoli monitorati" if _demo_cp else f"{len(stato['scuderia'])} cavalli • Tetto $ {tetto_attivo:,.0f}/slot"
         st.markdown(
             f"<div class='cp-kpi' style='border-top:4px solid #A78BFA;'>"
             f"<div class='cp-lbl'>🔥 Slot Occupati (Max {MAX_SLOT_STALLA})</div>"
             f"<div class='cp-val'>{n_ap} / {MAX_SLOT_STALLA}</div>"
-            f"<div class='cp-sub'>{len(stato['scuderia'])} cavalli • Tetto $ {tetto_attivo:,.0f}/slot</div></div>",
+            f"<div class='cp-sub'>{_sub_k3_cp}</div></div>",
             unsafe_allow_html=True,
         )
     with k4:
+        _lbl_k4_cp = "💵 Gain Netto &amp; Win Rate" if _demo_cp else "💵 Gain Netto &amp; Zainetto Minus"
+        _sub_k4_cp = (
+            f"{n_ch} operazioni chiuse (WR {wr:.0f}%)"
+            if _demo_cp
+            else f"{n_ch} chiusi (WR {wr:.0f}%) • Minus $ {zainetto_attivo:,.0f} • Tasse $ {stato['tasse_pagate_tot']:.0f}"
+        )
         st.markdown(
             f"<div class='cp-kpi' style='border-top:4px solid {col_g};'>"
-            f"<div class='cp-lbl'>💵 Gain Netto &amp; Zainetto Minus</div>"
+            f"<div class='cp-lbl'>{_lbl_k4_cp}</div>"
             f"<div class='cp-val' style='color:{col_g};'>$ {gain_e:+,.2f} ({gain_p:+.1f}%)</div>"
-            f"<div class='cp-sub'>{n_ch} chiusi (WR {wr:.0f}%) • Minus $ {zainetto_attivo:,.0f} • Tasse $ {stato['tasse_pagate_tot']:.0f}</div></div>",
+            f"<div class='cp-sub'>{_sub_k4_cp}</div></div>",
             unsafe_allow_html=True,
         )
 
@@ -1814,11 +1832,19 @@ def render_pagina_cavalli_pazzi(
     # ==========================================================================
     # BOX 1: 🧪 CHECK CAVALLO PAZZO — NUOVA PAGELLA D'AMMISSIONE 24 MESI + DNA (120GG)
     # ==========================================================================
-    with st.expander("🧪 Check Cavallo Pazzo — Nuova Pagella d'Ammissione 24 Mesi & DNA (prima di aggiungerlo)", expanded=True):
-        st.caption(
-            f"Digita qualsiasi ticker USA per l'**Esame di Ammissione 24 Mesi** (regola **V5 Super-Spark + 🧬 DNA**, "
-            f"comm. attiva **$ {comm_attiva:.2f}**, Cap < $250B salvo ETF, Liquidità ≥ $10M/gg, Gain 24M > $0 e WR ≥ 50% su ≥ 2 corse)."
-        )
+    _tit_exp_pagella = (
+        "🧪 Verifica Titolo — Analisi Storica 24 Mesi"
+        if _demo_cp
+        else "🧪 Check Cavallo Pazzo — Nuova Pagella d'Ammissione 24 Mesi & DNA (prima di aggiungerlo)"
+    )
+    with st.expander(_tit_exp_pagella, expanded=True):
+        if _demo_cp:
+            st.caption("Digita qualsiasi ticker USA per verificare lo storico a 24 Mesi e il punteggio del motore proprietario MATRIX PRO.")
+        else:
+            st.caption(
+                f"Digita qualsiasi ticker USA per l'**Esame di Ammissione 24 Mesi** (regola **V5 Super-Spark + 🧬 DNA**, "
+                f"comm. attiva **$ {comm_attiva:.2f}**, Cap < $250B salvo ETF, Liquidità ≥ $10M/gg, Gain 24M > $0 e WR ≥ 50% su ≥ 2 corse)."
+            )
         cc1, cc2, cc3 = st.columns([1.4, 1.3, 1.1])
         with cc1:
             tk_chk = st.text_input("Ticker da verificare (es. AVAV, RCAT, LAES, QBTS):", key="inp_cp_check_tk").strip().upper()
@@ -1826,10 +1852,20 @@ def render_pagina_cavalli_pazzi(
             tema_chk = st.selectbox("Tema di destinazione:", TEMI_DISPONIBILI, key="sel_cp_check_tema")
         with cc3:
             st.markdown("<div style='height:28px;'></div>", unsafe_allow_html=True)
-            avvia_chk = st.button("🔍 Esame Pagella (24M)", type="primary", use_container_width=True, key="btn_cp_run_check")
+            avvia_chk = st.button(
+                "🔍 Verifica Storico (24M)" if _demo_cp else "🔍 Esame Pagella (24M)",
+                type="primary",
+                use_container_width=True,
+                key="btn_cp_run_check",
+            )
 
         if avvia_chk and tk_chk:
-            with st.spinner(f"Esame Pagella d'Ammissione 24 mesi V5 Super-Spark su {tk_chk} (comm. $ {comm_attiva:.2f})..."):
+            _spn_pag = (
+                f"Analisi storica 24 mesi MATRIX PRO su {tk_chk}..."
+                if _demo_cp
+                else f"Esame Pagella d'Ammissione 24 mesi V5 Super-Spark su {tk_chk} (comm. $ {comm_attiva:.2f})..."
+            )
+            with st.spinner(_spn_pag):
                 st.session_state["_cp_last_check"] = valuta_semaforo_cavallo_24m(
                     tk_chk,
                     info_fn=info_fn,
@@ -1906,24 +1942,31 @@ def render_pagina_cavalli_pazzi(
                     )
                 )
                 _wtn_badge_s = str(wtn.get("badge", "Analisi Fondamentale"))
+                _wtn_mot_s = str(wtn.get("motivo", ""))
+                _cp_badge_s = str(res_chk.get("badge", ""))
+                _cp_mot_s = str(res_chk.get("motivo", ""))
                 if _demo_cp:
                     _wtn_badge_s = _wtn_badge_s.replace("WATCHLIST TOM NASH", "ANALISI FONDAMENTALE").replace("Watchlist Tom Nash", "Analisi Fondamentale").replace("Tom Nash", "Fondamentale")
+                    _wtn_mot_s = _wtn_mot_s.replace("portafoglio Tom Nash", "portafoglio principale").replace("Watchlist Tom Nash", "Watchlist Fondamentale").replace("Tom Nash", "Fondamentale")
+                    _cp_badge_s = _cp_badge_s.replace("Super-Spark", "Segnale")
+                    _cp_mot_s = f"Esito simulazione {mesi_c}M: {res_chk['n_trades']} operazioni • Win Rate {res_chk['win_rate']:.0f}%."
+                _pag_bar_eff = "" if _demo_cp else pag_bar_html
                 st.markdown(
                     f"<div style='background:{bg_s}; border:1px solid {bd_s}; border-left:5px solid {bd_s}; "
                     f"border-radius:10px; padding:0.85rem 1.0rem; margin:0.5rem 0 0.45rem 0;'>"
-                    f"<div style='font-size:1.05rem; font-weight:800; color:{tx_s};'>🐎 {res_chk['ticker']} — {res_chk['badge']}</div>"
+                    f"<div style='font-size:1.05rem; font-weight:800; color:{tx_s};'>🐎 {res_chk['ticker']} — {_cp_badge_s}</div>"
                     f"<div style='font-family:JetBrains Mono,monospace; font-size:0.98rem; font-weight:800; color:{col_cap_s}; "
                     f"margin-top:6px; background:rgba(15,23,42,0.55); display:inline-block; padding:4px 10px; border-radius:8px; border:1px solid {bd_s};'>"
                     f"💵 Simulazione {mesi_c}M ($ {cap_in_s:,.0f}): $ {cap_in_s:,.2f} → $ {cap_fin_s:,.2f} {esito_tasca_lbl} "
                     f"(Netto $ {pnl_s:+,.2f} | {pct_s:+.1f}%)</div>"
-                    f"{pag_bar_html}"
+                    f"{_pag_bar_eff}"
                     f"{_dna_row_chk}"
-                    f"<div style='font-size:0.86rem; color:#F8FAFC; margin-top:6px;'>{res_chk['motivo']}</div>"
+                    f"<div style='font-size:0.86rem; color:#F8FAFC; margin-top:6px;'>{_cp_mot_s}</div>"
                     f"{_oggi_row_chk}</div>"
                     f"<div style='background:{w_bg}; border:1px solid {w_bd}; border-left:5px solid {w_bd}; "
                     f"border-radius:10px; padding:0.65rem 1.0rem; margin:0 0 0.55rem 0;'>"
                     f"<div style='font-size:0.93rem; font-weight:800; color:{w_tx};'>📋 {_wtn_badge_s}</div>"
-                    f"<div style='font-size:0.83rem; color:#F1F5F9; margin-top:3px;'>{wtn.get('motivo', '')}</div></div>",
+                    f"<div style='font-size:0.83rem; color:#F1F5F9; margin-top:3px;'>{_wtn_mot_s}</div></div>",
                     unsafe_allow_html=True,
                 )
                 if res_chk["trades"]:
@@ -1993,15 +2036,22 @@ def render_pagina_cavalli_pazzi(
                 val_a = float(pa["qty"]) * pr_a
                 pnl_eur_a = float(pa.get("half_netto_eur") or 0.0) + (val_a - float(pa["investito_eur"]))
                 col_a = "#4ADE80" if pnl_eur_a >= 0 else "#F87171"
-                fase_tag = (
-                    "🚀 FASE 2 (50% incassato • Trailing Chiusura SMA20 / DNA)"
-                    if pa.get("half_done")
-                    else (
-                        f"🛡️ Pareggio attivo (+{be_pct_eff_a:.2f}%, copre comm. A/R)"
-                        if pa.get("be_done")
-                        else f"🎯 Fase 1 (🧬 DNA -{dna_s_a*100:.1f}% • BE +{be_a*100:.1f}% • TP50 +{tp50_a*100:.1f}%)"
+                if _demo_cp:
+                    fase_tag = (
+                        "🚀 FASE 2 (Protezione dinamica attiva)"
+                        if pa.get("half_done")
+                        else ("🛡️ Pareggio attivo" if pa.get("be_done") else "🎯 Fase 1 (Posizione attiva)")
                     )
-                )
+                else:
+                    fase_tag = (
+                        "🚀 FASE 2 (50% incassato • Trailing Chiusura SMA20 / DNA)"
+                        if pa.get("half_done")
+                        else (
+                            f"🛡️ Pareggio attivo (+{be_pct_eff_a:.2f}%, copre comm. A/R)"
+                            if pa.get("be_done")
+                            else f"🎯 Fase 1 (🧬 DNA -{dna_s_a*100:.1f}% • BE +{be_a*100:.1f}% • TP50 +{tp50_a*100:.1f}%)"
+                        )
+                    )
                 # Blocco informativo opzionale salvato al momento del BUY (0 ms, nessuna chiamata API)
                 ctx_lines = []
                 cal_10 = pa.get("calore_tema_10g")
@@ -2122,33 +2172,58 @@ def render_pagina_cavalli_pazzi(
         if not scuderia_ordinata:
             scuderia_ordinata = tutti_cavalli
 
-        sc_c1, sc_c2, sc_c3 = st.columns([1.7, 0.9, 1.1])
-        with sc_c1:
-            tk_sim_cp = st.selectbox(
-                f"Scegli un Cavallo ({len(scuderia_ordinata)} titoli):",
-                scuderia_ordinata,
-                format_func=lambda t: _etichetta_cavallo(t)[1],
-                key="sel_cp_sim_singolo_tk",
-            )
-        with sc_c2:
-            bud_sim_cp = st.number_input(
-                "Budget simulazione ($):",
-                min_value=200.0,
-                max_value=50000.0,
-                value=float(TAGLIA_SLOT_USD),
-                step=250.0,
-                key="inp_cp_sim_singolo_budget",
-            )
-        with sc_c3:
-            comm_sim_cp = st.selectbox(
-                "Commissione Fineco ($):",
-                options=[12.95, 2.95],
-                index=(0 if comm_attiva >= 5.0 else 1),
-                format_func=lambda x: "$ 12,95 (Conto Corrente)" if x >= 5.0 else "$ 2,95 (Conto Trading)",
-                key="sel_cp_sim_singolo_comm",
-            )
+        if _demo_cp:
+            sc_c1, sc_c2 = st.columns([1.9, 1.0])
+            with sc_c1:
+                tk_sim_cp = st.selectbox(
+                    f"Scegli un Titolo ({len(scuderia_ordinata)} titoli):",
+                    scuderia_ordinata,
+                    format_func=lambda t: _etichetta_cavallo(t)[1],
+                    key="sel_cp_sim_singolo_tk",
+                )
+            with sc_c2:
+                bud_sim_cp = st.number_input(
+                    "Budget simulazione ($):",
+                    min_value=200.0,
+                    max_value=50000.0,
+                    value=float(TAGLIA_SLOT_USD),
+                    step=250.0,
+                    key="inp_cp_sim_singolo_budget",
+                )
+            comm_sim_cp = comm_attiva
+        else:
+            sc_c1, sc_c2, sc_c3 = st.columns([1.7, 0.9, 1.1])
+            with sc_c1:
+                tk_sim_cp = st.selectbox(
+                    f"Scegli un Cavallo ({len(scuderia_ordinata)} titoli):",
+                    scuderia_ordinata,
+                    format_func=lambda t: _etichetta_cavallo(t)[1],
+                    key="sel_cp_sim_singolo_tk",
+                )
+            with sc_c2:
+                bud_sim_cp = st.number_input(
+                    "Budget simulazione ($):",
+                    min_value=200.0,
+                    max_value=50000.0,
+                    value=float(TAGLIA_SLOT_USD),
+                    step=250.0,
+                    key="inp_cp_sim_singolo_budget",
+                )
+            with sc_c3:
+                comm_sim_cp = st.selectbox(
+                    "Commissione Fineco ($):",
+                    options=[12.95, 2.95],
+                    index=(0 if comm_attiva >= 5.0 else 1),
+                    format_func=lambda x: "$ 12,95 (Conto Corrente)" if x >= 5.0 else "$ 2,95 (Conto Trading)",
+                    key="sel_cp_sim_singolo_comm",
+                )
         if st.button("🚀 Calcola Simulazione 24 Mesi", type="primary", key="btn_cp_sim_singolo_run"):
-            with st.spinner(f"Simulo gli ultimi 24 mesi di {tk_sim_cp} (V5 Super-Spark + 🧬 DNA)..."):
+            _spn_sim_cp = (
+                f"Simulo gli ultimi 24 mesi di {tk_sim_cp} (MATRIX PRO)..."
+                if _demo_cp
+                else f"Simulo gli ultimi 24 mesi di {tk_sim_cp} (V5 Super-Spark + 🧬 DNA)..."
+            )
+            with st.spinner(_spn_sim_cp):
                 st.session_state["_cp_last_sim_singolo"] = valuta_semaforo_cavallo_24m(
                     tk_sim_cp,
                     budget_sim=bud_sim_cp,
@@ -2220,19 +2295,26 @@ def render_pagina_cavalli_pazzi(
     # ==========================================================================
     # BOX 4 & 5: STORICO OPERAZIONI + GESTIONE SCUDERIA / RESET
     # ==========================================================================
-    with st.expander(f"📋 Storico Operazioni Chiuse ({len(stato['storico_chiusi'])}) & Fiscalità / Zainetto Minus", expanded=False):
+    _tit_stor_cp = (
+        f"📋 Storico Operazioni Chiuse ({len(stato['storico_chiusi'])})"
+        if _demo_cp
+        else f"📋 Storico Operazioni Chiuse ({len(stato['storico_chiusi'])}) & Fiscalità / Zainetto Minus"
+    )
+    with st.expander(_tit_stor_cp, expanded=False):
         if stato["storico_chiusi"]:
             df_st = pd.DataFrame(stato["storico_chiusi"])
             st.dataframe(df_st, use_container_width=True, hide_index=True)
         else:
             st.info("Nessuna operazione ancora chiusa nella Stalla.")
-        st.caption(
-            f"🏛️ Tasse 26% pagate: **$ {stato['tasse_pagate_tot']:.2f}** • "
-            f"💸 Commissioni Fineco ($ {comm_attiva:.2f}): **$ {stato['commissioni_tot']:.2f}** • "
-            f"📊 Zainetto Minusvalenze residuo: **$ {stato['pool_minusvalenze']:,.2f}**"
-        )
+        if not _demo_cp:
+            st.caption(
+                f"🏛️ Tasse 26% pagate: **$ {stato['tasse_pagate_tot']:.2f}** • "
+                f"💸 Commissioni Fineco ($ {comm_attiva:.2f}): **$ {stato['commissioni_tot']:.2f}** • "
+                f"📊 Zainetto Minusvalenze residuo: **$ {stato['pool_minusvalenze']:,.2f}**"
+            )
 
-    with st.expander(f"⚙️ Gestione Scuderia ({len(stato['scuderia'])} titoli) & Reset Virtuale $ 4.000", expanded=False):
+    if not _demo_cp:
+      with st.expander(f"⚙️ Gestione Scuderia ({len(stato['scuderia'])} titoli) & Reset Virtuale $ 4.000", expanded=False):
         gc1, gc2 = st.columns([1.8, 1.2])
         with gc1:
             righe_sc = [{"Ticker": k, "Tema": v} for k, v in sorted(stato["scuderia"].items(), key=lambda x: (x[1], x[0]))]
