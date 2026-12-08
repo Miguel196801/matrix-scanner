@@ -708,8 +708,16 @@ def richiedi_login_matrix():
             )
     st.stop()
 
+def _is_demo_mode():
+    """Ritorna True se è attiva la Modalità Demo / Ospite (nasconde formule, regole e riferimenti a Tom Nash)."""
+    try:
+        return bool(st.session_state.get("demo_mode", False))
+    except Exception:
+        return False
+
+
 def render_box_account_sidebar():
-    """Mostra nella sidebar l'utente autenticato, il cambio password locale e il tasto Esci."""
+    """Mostra nella sidebar l'utente autenticato, la Modalità Demo, il cambio password locale e il tasto Esci."""
     st.sidebar.markdown("---")
     utente_corrente = st.session_state.get("utente_corrente") or st.session_state.get("utente_autenticato") or UTENTE_PREDEFINITO_AUTH
     st.sidebar.markdown(
@@ -718,6 +726,22 @@ def render_box_account_sidebar():
         f"👤 Connesso come <b>{utente_corrente}</b></div>",
         unsafe_allow_html=True,
     )
+    _demo_on = _is_demo_mode()
+    _lbl_demo = "🕶️ Demo ATTIVA (Disattiva)" if _demo_on else "🕶️ Modalità Demo (Ospite)"
+    _hlp_demo = (
+        "Modalità Demo attiva: formule, regole del motore e riferimenti a Tom Nash sono mascherati. Clicca per tornare alla vista completa."
+        if _demo_on
+        else "Attiva la Modalità Ospite per mostrare MATRIX nascondendo formule, regole segrete e riferimenti a Tom Nash."
+    )
+    if st.sidebar.button(
+        _lbl_demo,
+        type=("primary" if _demo_on else "secondary"),
+        use_container_width=True,
+        key="btn_toggle_demo_matrix",
+        help=_hlp_demo,
+    ):
+        st.session_state["demo_mode"] = not _demo_on
+        st.rerun()
     with st.sidebar.expander("🔐 Cambia Password", expanded=False):
         with st.form("matrix_change_pwd_form", clear_on_submit=True):
             pwd_att = st.text_input("Password attuale", type="password", key="chg_pwd_old")
@@ -4909,11 +4933,13 @@ def render_scheda_titolo_pro(r, eurusd_rate=1.12):
     _tn_scheda = _valuta_fondamentali_tom_nash(info_y, s_score=_s_score_scheda) if "_valuta_fondamentali_tom_nash" in globals() else {}
     _badge_tn_hdr = ""
     if _tn_scheda.get("scudo_tom_nash"):
-        _nota_tn_h = str(_tn_scheda.get("scudo_tom_nash_nota") or "")
+        _demo_hdr = _is_demo_mode()
+        _nota_tn_h = "" if _demo_hdr else str(_tn_scheda.get("scudo_tom_nash_nota") or "")
+        _lbl_scudo_h = "🛡️ SCUDO FONDAMENTALE" if _demo_hdr else "🛡️ SCUDO TOM NASH"
         _badge_tn_hdr = (
             f" <span title='{_nota_tn_h}' style='display:inline-block; vertical-align:middle; margin-left:8px; "
             f"background:#0F2436; color:#38BDF8; border:1px solid #38BDF8; border-radius:999px; "
-            f"padding:2px 10px; font-size:0.76rem; font-weight:700;'>🛡️ SCUDO TOM NASH</span>"
+            f"padding:2px 10px; font-size:0.76rem; font-weight:700;'>{_lbl_scudo_h}</span>"
         )
     _pos_scheda = next((p for p in (st.session_state.get("portafoglio") or []) if str(p.get("Ticker", "")).strip().upper() == str(tk).upper()), None)
     _badge_pac_hdr = ""
@@ -6062,12 +6088,14 @@ def _costruisci_fig_simulatore_palestra(tk_s, rs, height=490):
     """
     Costruisce il grafico Plotly 12 mesi della Palestra (Modello A5 DNA + Pavimento +13% + EMA 10)
     allineato a zoom, pan fluido, selettori 1M/3M/6M/1A/Tutto e schermo intero di MATRIX.
+    In Modalità Demo maschera le formule in titolo, legenda e tooltip lasciando intatta la visualizzazione.
     """
+    _demo_g = _is_demo_mode()
     df_g = rs["df_sim"]
     fig_p = go.Figure()
     fig_p.add_trace(go.Scatter(x=df_g.index, y=df_g["Close"], mode="lines", name=f"{tk_s} Close", line=dict(color="#38BDF8", width=2)))
-    fig_p.add_trace(go.Scatter(x=df_g.index, y=df_g["EMA_10"], mode="lines", name="EMA 10 (Svolta & Stop Corsa)", line=dict(color="#F59E0B", width=1.3, dash="dot")))
-    fig_p.add_trace(go.Scatter(x=df_g.index, y=df_g["SMA_50"], mode="lines", name="SMA 50 (Anti-Pallone)", line=dict(color="#A78BFA", width=1.2, dash="dash")))
+    fig_p.add_trace(go.Scatter(x=df_g.index, y=df_g["EMA_10"], mode="lines", name=("Indicatore Veloce" if _demo_g else "EMA 10 (Svolta & Stop Corsa)"), line=dict(color="#F59E0B", width=1.3, dash="dot")))
+    fig_p.add_trace(go.Scatter(x=df_g.index, y=df_g["SMA_50"], mode="lines", name=("Indicatore Trend" if _demo_g else "SMA 50 (Anti-Pallone)"), line=dict(color="#A78BFA", width=1.2, dash="dash")))
     # Linea a gradini PMC (scende automaticamente su T2/T3 e si interrompe alla chiusura di ogni ciclo)
     if rs.get("pmc_x") and rs.get("pmc_y"):
         fig_p.add_trace(go.Scatter(
@@ -6082,7 +6110,7 @@ def _costruisci_fig_simulatore_palestra(tk_s, rs, height=490):
     if rs.get("stop_x") and rs.get("stop_y"):
         fig_p.add_trace(go.Scatter(
             x=rs["stop_x"], y=rs["stop_y"],
-            mode="lines", name="🛡️ Stop Profit (a salire)",
+            mode="lines", name=("🛡️ Protezione Profitto" if _demo_g else "🛡️ Stop Profit (a salire)"),
             line=dict(color="#4ADE80", width=1.9, dash="dashdot"),
             line_shape="hv",
             connectgaps=False,
@@ -6124,17 +6152,21 @@ def _costruisci_fig_simulatore_palestra(tk_s, rs, height=490):
     if rs.get("punti_t1"):
         fig_p.add_trace(go.Scatter(
             x=[p["dt"] for p in rs["punti_t1"]], y=[p["prezzo"] for p in rs["punti_t1"]],
-            mode="markers+text", name="🟢 Entrata T1 (33%)",
+            mode="markers+text", name=("🟢 Ingresso T1" if _demo_g else "🟢 Entrata T1 (33%)"),
             text=["<b>T1</b>" for _ in rs["punti_t1"]],
             textposition="bottom center",
             textfont=dict(size=10, color="#34D399"),
             marker=dict(symbol="triangle-up", size=12, color="#10B981", line=dict(color="#064E3B", width=1)),
-            hovertext=[f"T1 {p['dt_iso']} @ {p['prezzo']:.2f} (DNA {p['dna']:.1f}%)" for p in rs["punti_t1"]], hoverinfo="text",
+            hovertext=[
+                (f"T1 {p['dt_iso']} @ {p['prezzo']:.2f}" if _demo_g else f"T1 {p['dt_iso']} @ {p['prezzo']:.2f} (DNA {p['dna']:.1f}%)")
+                for p in rs["punti_t1"]
+            ],
+            hoverinfo="text",
         ))
     if rs.get("punti_t2"):
         fig_p.add_trace(go.Scatter(
             x=[p["dt"] for p in rs["punti_t2"]], y=[p["prezzo"] for p in rs["punti_t2"]],
-            mode="markers+text", name="🔵 Mediazione T2 (-1×DNA)",
+            mode="markers+text", name=("🔵 Ingresso T2" if _demo_g else "🔵 Mediazione T2 (-1×DNA)"),
             text=["<b>T2</b>" for _ in rs["punti_t2"]],
             textposition="bottom center",
             textfont=dict(size=10, color="#38BDF8"),
@@ -6144,7 +6176,7 @@ def _costruisci_fig_simulatore_palestra(tk_s, rs, height=490):
     if rs.get("punti_t3"):
         fig_p.add_trace(go.Scatter(
             x=[p["dt"] for p in rs["punti_t3"]], y=[p["prezzo"] for p in rs["punti_t3"]],
-            mode="markers+text", name="🟣 Mediazione T3 (-2×DNA)",
+            mode="markers+text", name=("🟣 Ingresso T3" if _demo_g else "🟣 Mediazione T3 (-2×DNA)"),
             text=["<b>T3</b>" for _ in rs["punti_t3"]],
             textposition="bottom center",
             textfont=dict(size=10, color="#C084FC"),
@@ -6154,18 +6186,26 @@ def _costruisci_fig_simulatore_palestra(tk_s, rs, height=490):
     if rs.get("punti_corsa"):
         fig_p.add_trace(go.Scatter(
             x=[p["dt"] for p in rs["punti_corsa"]], y=[p["prezzo"] for p in rs["punti_corsa"]],
-            mode="markers", name="🚀 Attiva Corsa (+15% → Pav +13%)",
+            mode="markers", name=("🚀 Protezione Attiva" if _demo_g else "🚀 Attiva Corsa (+15% → Pav +13%)"),
             marker=dict(symbol="star", size=13, color="#22C55E", line=dict(color="#052E16", width=1)),
-            hovertext=[f"CORSA ATTIVA {p['dt_iso']} @ {p['prezzo']:.2f} | Stop Profit {p['stop_profit']:.2f}" for p in rs["punti_corsa"]], hoverinfo="text",
+            hovertext=[
+                (f"PROTEZIONE ATTIVA {p['dt_iso']} @ {p['prezzo']:.2f}" if _demo_g else f"CORSA ATTIVA {p['dt_iso']} @ {p['prezzo']:.2f} | Stop Profit {p['stop_profit']:.2f}")
+                for p in rs["punti_corsa"]
+            ],
+            hoverinfo="text",
         ))
     if rs.get("punti_exit"):
         _ex_pts = rs["punti_exit"]
         fig_p.add_trace(go.Scatter(
             x=[p["dt"] for p in _ex_pts], y=[p["prezzo"] for p in _ex_pts],
-            mode="markers", name="🏆 Incasso Stop Profit",
+            mode="markers", name=("🏆 Chiusura Posizione" if _demo_g else "🏆 Incasso Stop Profit"),
             marker=dict(symbol="diamond", size=12, color="#FACC15", line=dict(color="#713F12", width=1)),
             hovertext=[
-                f"EXIT {p.get('esito', '+13%+')} {p['dt_iso']} @ {p['prezzo']:.2f} (T{p['tr']}/3, {p['gg']}g, € {p['netto']:+.2f})"
+                (
+                    f"EXIT {p['dt_iso']} @ {p['prezzo']:.2f} ({float(p.get('pnl_pct') or 0):+.1f}%, {p['gg']}g, € {p['netto']:+.2f})"
+                    if _demo_g
+                    else f"EXIT {p.get('esito', '+13%+')} {p['dt_iso']} @ {p['prezzo']:.2f} (T{p['tr']}/3, {p['gg']}g, € {p['netto']:+.2f})"
+                )
                 for p in _ex_pts
             ],
             hoverinfo="text",
@@ -6191,9 +6231,14 @@ def _costruisci_fig_simulatore_palestra(tk_s, rs, height=490):
                 borderwidth=1.2,
                 borderpad=3,
             )
+    _tit_sim_p = (
+        f"🧪 Simulazione 12 Mesi — {tk_s} (€ {rs['capitale_iniziale']:,.0f} → € {rs['capitale_finale']:,.2f} | € {rs['netto_eur']:+,.2f} / {rs['netto_pct']:+.1f}%)"
+        if _demo_g
+        else f"🧪 Simulazione Palestra 12 Mesi — {tk_s} (🧬 DNA {rs['dna_attuale_pct']:.1f}% • € {rs['capitale_iniziale']:,.0f} → € {rs['capitale_finale']:,.2f} | € {rs['netto_eur']:+,.2f} / {rs['netto_pct']:+.1f}%)"
+    )
     fig_p.update_layout(
         title=dict(
-            text=f"🧪 Simulazione Palestra 12 Mesi — {tk_s} (🧬 DNA {rs['dna_attuale_pct']:.1f}% • € {rs['capitale_iniziale']:,.0f} → € {rs['capitale_finale']:,.2f} | € {rs['netto_eur']:+,.2f} / {rs['netto_pct']:+.1f}%)",
+            text=_tit_sim_p,
             font=dict(size=13, color="#F8FAFC"),
             y=0.97,
         ),
@@ -6355,9 +6400,9 @@ def genera_grafico_baleine(ticker, period, sma_short, sma_long, prezzo_medio_eur
     rsi_now = float(df['RSI'].iloc[-1]) if 'RSI' in df.columns and pd.notna(df['RSI'].iloc[-1]) else 50.0
     rsi_col = "#10B981" if rsi_now <= 30 else ("#EF4444" if rsi_now >= 70 else "#CE93D8")
     if tn_g.get("elite_tn"):
-        _tn_title_tag = "  <span style='color:#38BDF8; font-weight:700;'>• 💎 ELITE TN</span>"
+        _tn_title_tag = "  <span style='color:#38BDF8; font-weight:700;'>• 💎 ELITE PRO</span>" if _is_demo_mode() else "  <span style='color:#38BDF8; font-weight:700;'>• 💎 ELITE TN</span>"
     elif tn_g.get("scudo_tom_nash"):
-        _tn_title_tag = "  <span style='color:#38BDF8; font-weight:700;'>• 🛡️ Tom Nash</span>"
+        _tn_title_tag = "  <span style='color:#38BDF8; font-weight:700;'>• 🛡️ Scudo</span>" if _is_demo_mode() else "  <span style='color:#38BDF8; font-weight:700;'>• 🛡️ Tom Nash</span>"
     else:
         _tn_title_tag = ""
     titolo_main = f"<b>{tk_u}</b> {whale_badge} {simb_g}{prezzo_attuale:.2f} <span style='color:{colore_titolo};'>({var_pct_oggi:+.2f}%)</span> | <span style='color:{rsi_col};'>RSI {rsi_now:.1f}</span> [{timeframe.upper()}]{_tn_title_tag}"
@@ -10366,16 +10411,24 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
     cap_init_lbl = float(tracker_pal.get("capitale_iniziale") or 3000.0)
 
     # Barra superiore compatta con passaggio diretto alla Stalla Cavalli Pazzi, Aggiorna (0,3s) e Home Reale
+    _demo_pal = _is_demo_mode()
     c_top_l, c_top_cp, c_top_upd, c_top_r = st.columns([2.35, 0.85, 0.85, 0.85])
     with c_top_l:
+        _pal_tit_h = (
+            f"🧪 Palestra Virtuale € {cap_init_lbl:,.0f} — Motore Strategico MATRIX PRO"
+            if _demo_pal
+            else f"🧪 Palestra Virtuale € {cap_init_lbl:,.0f} — Staffetta Tom Nash (+15% • 🧬 A5 DNA)"
+        )
+        _pal_sub_h = (
+            "🔒 Algoritmo Proprietario MATRIX PRO — Regole e parametri operativi riservati."
+            if _demo_pal
+            else "1 Slot in 3 colpi (33/33/34%) • Mediazione DNA -1×/-2× • ZERO stop prezzo (solo Stop Fondamentale) • Corsa libera (+15% → Pavimento +13% + EMA 10, post 26% tasse e € 1/ord TR)."
+        )
         st.markdown(
             "<div style='background:#131722; border:1px solid #334155; border-left:5px solid #38BDF8; "
             "border-radius:12px; padding:0.95rem 1.25rem; margin-bottom:0.75rem;'>"
-            "<div style='font-size:1.30rem; font-weight:800; color:#F8FAFC;'>"
-            f"🧪 Palestra Virtuale € {cap_init_lbl:,.0f} — Staffetta Tom Nash (+15% • 🧬 A5 DNA)</div>"
-            "<div style='font-size:0.86rem; color:#CBD5E1; margin-top:4px;'>"
-            "1 Slot in 3 colpi (33/33/34%) • Mediazione DNA -1×/-2× • ZERO stop prezzo (solo Stop Fondamentale) • "
-            "Corsa libera (+15% → Pavimento +13% + EMA 10, post 26% tasse e € 1/ord TR).</div></div>",
+            f"<div style='font-size:1.30rem; font-weight:800; color:#F8FAFC;'>{_pal_tit_h}</div>"
+            f"<div style='font-size:0.86rem; color:#CBD5E1; margin-top:4px;'>{_pal_sub_h}</div></div>",
             unsafe_allow_html=True,
         )
     with c_top_cp:
@@ -10518,34 +10571,43 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
         simb_t = "$" if str(tr_live.get("currency", "USD")).upper() == "USD" else "€"
         col_tl = "#4ADE80" if tr_live["pnl_live_pct"] >= 0 else "#F87171"
         trn_n = int(tr_live.get("tranche_corrente") or 1)
-        el_t = " • 💎 ELITE TN" if tr_live.get("elite_tn") else ""
+        el_t = (" • 💎 ELITE PRO" if _demo_pal else " • 💎 ELITE TN") if tr_live.get("elite_tn") else ""
         scudo_tag = (
             "<span style='background:#7F1D1D; color:#FCA5A5; padding:2px 8px; border-radius:6px; font-weight:800;'>🚨 STOP FONDAMENTALE (Scudo OFF)</span>"
             if tr_live.get("stop_fondamentale_attivo")
-            else "<span style='background:#064E3B; color:#6EE7B7; padding:2px 8px; border-radius:6px; font-weight:700;'>🛡️ Scudo Tom Nash ATTIVO</span>"
+            else f"<span style='background:#064E3B; color:#6EE7B7; padding:2px 8px; border-radius:6px; font-weight:700;'>{'🛡️ Scudo Fondamentale ATTIVO' if _demo_pal else '🛡️ Scudo Tom Nash ATTIVO'}</span>"
         )
-        t2_stato = "✅ Eseguita" if trn_n >= 2 else f"🎯 {simb_t}{tr_live['livello_t2_nat']:.2f} (-{tr_live['dna_pct']:.1f}% da T1)"
-        t3_stato = "✅ Eseguita" if trn_n >= 3 else f"🎯 {simb_t}{tr_live['livello_t3_nat']:.2f} (-{tr_live['dna_pct']*2:.1f}% da T1)"
+        t2_stato = "✅ Eseguita" if trn_n >= 2 else (f"🎯 {simb_t}{tr_live['livello_t2_nat']:.2f}" if _demo_pal else f"🎯 {simb_t}{tr_live['livello_t2_nat']:.2f} (-{tr_live['dna_pct']:.1f}% da T1)")
+        t3_stato = "✅ Eseguita" if trn_n >= 3 else (f"🎯 {simb_t}{tr_live['livello_t3_nat']:.2f}" if _demo_pal else f"🎯 {simb_t}{tr_live['livello_t3_nat']:.2f} (-{tr_live['dna_pct']*2:.1f}% da T1)")
         banner_cambio = ""
         if tr_live.get("in_corsa") and tr_live.get("stop_profit_nat"):
             riga_target_html = (
-                f"🔥 <b>MODALITÀ CORSA ATTIVA — Stop Profit Blindato (EMA 10):</b> "
-                f"<b style='color:#4ADE80;'>{simb_t}{tr_live['stop_profit_nat']:.2f}</b> "
-                f"(<b>+{tr_live.get('stop_profit_pct', 13.0):.1f}% garantiti</b> • EMA 10 live {simb_t}{tr_live.get('ema10_live_nat') or tr_live['prezzo_live_nat']:.2f})<br>"
+                f"🔥 <b>PROTEZIONE PROFITTO ATTIVA:</b> <b style='color:#4ADE80;'>{simb_t}{tr_live['stop_profit_nat']:.2f}</b><br>"
+                if _demo_pal
+                else (
+                    f"🔥 <b>MODALITÀ CORSA ATTIVA — Stop Profit Blindato (EMA 10):</b> "
+                    f"<b style='color:#4ADE80;'>{simb_t}{tr_live['stop_profit_nat']:.2f}</b> "
+                    f"(<b>+{tr_live.get('stop_profit_pct', 13.0):.1f}% garantiti</b> • EMA 10 live {simb_t}{tr_live.get('ema10_live_nat') or tr_live['prezzo_live_nat']:.2f})<br>"
+                )
             )
-            banner_cambio = (
-                "<div style='background:#052E16; border:1px solid #22C55E; border-radius:8px; "
-                "padding:0.55rem 0.85rem; margin-top:0.55rem; color:#DCFCE7; font-size:0.87rem;'>"
-                f"🛡️ <b>STOP PROFIT IN CASSAFORTE ({simb_t}{tr_live['stop_profit_nat']:.2f} = +{tr_live.get('stop_profit_pct', 13.0):.1f}%):</b> "
-                f"lascia correre finché sale e alza lo stop ogni sera quando MATRIX segnala EMA 10 più alta!</div>"
-            )
+            if not _demo_pal:
+                banner_cambio = (
+                    "<div style='background:#052E16; border:1px solid #22C55E; border-radius:8px; "
+                    "padding:0.55rem 0.85rem; margin-top:0.55rem; color:#DCFCE7; font-size:0.87rem;'>"
+                    f"🛡️ <b>STOP PROFIT IN CASSAFORTE ({simb_t}{tr_live['stop_profit_nat']:.2f} = +{tr_live.get('stop_profit_pct', 13.0):.1f}%):</b> "
+                    f"lascia correre finché sale e alza lo stop ogni sera quando MATRIX segnala EMA 10 più alta!</div>"
+                )
         else:
             riga_target_html = (
-                f"🏁 <b>Soglia Attivazione Corsa (+15% in chiusura → Pavimento +13% + EMA 10):</b> "
-                f"<b style='color:#4ADE80;'>{simb_t}{tr_live['target_15_nat']:.2f}</b> "
-                f"(€ {tr_live['target_15_eur']:.2f} • manca {tr_live['dist_target15_pct']:+.1f}%)<br>"
+                f"🏁 <b>Obiettivo Dinamico:</b> <b style='color:#4ADE80;'>{simb_t}{tr_live['target_15_nat']:.2f}</b> (€ {tr_live['target_15_eur']:.2f})<br>"
+                if _demo_pal
+                else (
+                    f"🏁 <b>Soglia Attivazione Corsa (+15% in chiusura → Pavimento +13% + EMA 10):</b> "
+                    f"<b style='color:#4ADE80;'>{simb_t}{tr_live['target_15_nat']:.2f}</b> "
+                    f"(€ {tr_live['target_15_eur']:.2f} • manca {tr_live['dist_target15_pct']:+.1f}%)<br>"
+                )
             )
-            if tr_live.get("pronto_cambio"):
+            if tr_live.get("pronto_cambio") and (not _demo_pal):
                 n1_txt = panchina_top3[0]["ticker"] if panchina_top3 else "nessun candidato oggi (attesa in cassa)"
                 banner_cambio = (
                     "<div style='background:#0F2436; border:1px solid #38BDF8; border-radius:8px; "
@@ -10553,6 +10615,9 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                     f"🏃‍♂️ <b>QUASI IN MODALITÀ CORSA (+{tr_live['pnl_live_pct']:.1f}%):</b> appena chiude sopra +15% blindiamo il Pavimento +13% + EMA 10! "
                     f"Prossimo N.1 in panchina oggi: <b style='color:#4ADE80;'>{n1_txt}</b>.</div>"
                 )
+        _dna_meta_tr = "" if _demo_pal else f" • <b>🧬 DNA congelato:</b> {tr_live['dna_pct']:.1f}%"
+        _lbl_t2_tr = "2° Livello (T2)" if _demo_pal else "2ª Munizione (T2 -1×DNA)"
+        _lbl_t3_tr = "3° Livello (T3)" if _demo_pal else "3ª Munizione (T3 -2×DNA)"
         card_tr = "".join([
             f"<div style='background:#0B0E11; border:1px solid {col_ped}; border-left:5px solid {col_ped}; "
             "border-radius:10px; padding:1.0rem 1.2rem; margin-bottom:1rem; color:#F8FAFC;'>",
@@ -10561,21 +10626,21 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
             f"&nbsp;|&nbsp; <span style='color:{col_tl};'>{tr_live['pnl_live_pct']:+.2f}% (€ {tr_live['pnl_live_netto_eur']:+,.2f} netti)</span>"
             f" &nbsp;&nbsp;{scudo_tag}</div>",
             f"<div style='font-size:0.86rem; color:#CBD5E1; margin-bottom:0.50rem;'>"
-            f"<b>Munizioni usate:</b> T{trn_n}/3 • <b>Investito:</b> € {tr_live['investito_eur']:,.2f} • "
-            f"<b>Riserva pronta:</b> € {tr_live['cassa_riserva_eur']:,.2f} • <b>🧬 DNA congelato:</b> {tr_live['dna_pct']:.1f}% • "
+            f"<b>Tranche:</b> T{trn_n}/3 • <b>Investito:</b> € {tr_live['investito_eur']:,.2f} • "
+            f"<b>Riserva pronta:</b> € {tr_live['cassa_riserva_eur']:,.2f}{_dna_meta_tr} • "
             f"<b>Ingresso:</b> {tr_live.get('data_ingresso', '')}</div>",
             "<div style='background:#131722; border:1px solid #334155; border-radius:8px; padding:0.70rem 0.90rem; font-size:0.89rem; line-height:1.70;'>",
             f"📥 <b>PMC Attuale:</b> {simb_t}{tr_live['pmc_nat']:.2f} (1ª entrata {simb_t}{tr_live['primo_entry_nat']:.2f}) &nbsp;|&nbsp; "
             f"📍 <b>Prezzo Live:</b> {simb_t}{tr_live['prezzo_live_nat']:.2f} ({tr_live['drop_da_t1_pct']:+.1f}% da T1)<br>",
             riga_target_html,
-            f"🔵 <b>2ª Munizione (T2 -1×DNA):</b> {t2_stato} &nbsp;|&nbsp; "
-            f"🟣 <b>3ª Munizione (T3 -2×DNA):</b> {t3_stato}",
+            f"🔵 <b>{_lbl_t2_tr}:</b> {t2_stato} &nbsp;|&nbsp; "
+            f"🟣 <b>{_lbl_t3_tr}:</b> {t3_stato}",
             f"</div>{banner_cambio}</div>",
         ])
         st.markdown(card_tr, unsafe_allow_html=True)
 
     # 3) Panchina Pronta (Top 3 pronti oggi per BUY T1) + In Avvicinamento (già in sconto reale)
-    st.markdown("### 🪑 Panchina Pronta & Radar Sconti di Oggi (Modello A5 DNA)")
+    st.markdown("### 🪑 Panchina Pronta & Radar di Oggi" if _demo_pal else "### 🪑 Panchina Pronta & Radar Sconti di Oggi (Modello A5 DNA)")
     if isinstance(staffetta_res, dict):
         campione = staffetta_res.get("campione")
         rampa = staffetta_res.get("rampa_lancio") or []
@@ -10593,29 +10658,47 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                     else f"<span style='background:#334155; color:#F8FAFC; font-weight:700; padding:2px 8px; border-radius:6px; font-size:0.78rem;'>🪑 N.{idx_p} IN CODA</span>"
                 )
                 elite_pill = (
-                    " &nbsp;<span style='background:#0EA5E9; color:#0B0E11; font-weight:800; padding:1px 7px; "
-                    "border-radius:6px; font-size:0.76rem;'>💎 ELITE TN</span>"
+                    f" &nbsp;<span style='background:#0EA5E9; color:#0B0E11; font-weight:800; padding:1px 7px; "
+                    f"border-radius:6px; font-size:0.76rem;'>{'💎 ELITE PRO' if _demo_pal else '💎 ELITE TN'}</span>"
                     if cand.get("elite_tn") else ""
                 )
                 tr1_eur_st = kpi["capitale_realizzato"] / 3.0
-                card_p = "".join([
-                    f"<div style='background:{bg_c}; border:1px solid {brd_c}; border-left:5px solid {brd_c}; "
-                    "border-radius:10px; padding:0.90rem 1.15rem; margin-bottom:0.65rem; color:#F8FAFC;'>",
-                    f"<div style='font-size:1.02rem; font-weight:800; margin-bottom:0.35rem;'>"
-                    f"{badge_rank} &nbsp;<span style='color:#4ADE80; font-size:1.10rem;'>{cand['ticker']}</span>{elite_pill} "
-                    f"• Score <b>{cand.get('staffetta_score', 75)}/100</b> • 🧬 DNA <b>{float(cand.get('dna_pct') or 10.0):.1f}%</b></div>",
-                    f"<div style='font-size:0.86rem; color:#CBD5E1; margin-bottom:0.45rem;'>{cand.get('dettaglio', '')}</div>",
-                    "<div style='background:#131722; border:1px solid #2A2E39; border-radius:8px; padding:0.60rem 0.85rem; font-size:0.87rem; line-height:1.65;'>",
-                    f"🟢 <b>T1 (33% ≈ € {tr1_eur_st:,.0f}):</b> {simb}{float(cand.get('prezzo_nat') or 0):.2f} &nbsp;|&nbsp; "
-                    f"🏁 <b>Target Secco (+15%):</b> <b style='color:#4ADE80;'>{simb}{float(cand.get('target_nat') or 0):.2f}</b><br>",
-                    f"🔵 <b>T2 (-1×DNA):</b> {simb}{float(cand.get('t2_nat') or 0):.2f} ({float(cand.get('t2_pct') or -10.0):.1f}%) &nbsp;|&nbsp; "
-                    f"🟣 <b>T3 (-2×DNA):</b> {simb}{float(cand.get('t3_nat') or 0):.2f} ({float(cand.get('t3_pct') or -20.0):.1f}%) &nbsp;|&nbsp; "
-                    f"📊 S-Score <b>{cand.get('s_score', 70)}</b> • Sconto 60g <b>{float(cand.get('dd60_pct') or 0):+.1f}%</b> • RSI <b>{float(cand.get('rsi') or 50):.0f}</b>",
-                    "</div></div>",
-                ])
+                if _demo_pal:
+                    card_p = "".join([
+                        f"<div style='background:{bg_c}; border:1px solid {brd_c}; border-left:5px solid {brd_c}; "
+                        "border-radius:10px; padding:0.90rem 1.15rem; margin-bottom:0.65rem; color:#F8FAFC;'>",
+                        f"<div style='font-size:1.02rem; font-weight:800; margin-bottom:0.35rem;'>"
+                        f"{badge_rank} &nbsp;<span style='color:#4ADE80; font-size:1.10rem;'>{cand['ticker']}</span>{elite_pill} "
+                        f"• Score <b>{cand.get('staffetta_score', 75)}/100</b></div>",
+                        "<div style='background:#131722; border:1px solid #2A2E39; border-radius:8px; padding:0.60rem 0.85rem; font-size:0.87rem; line-height:1.65;'>",
+                        f"🟢 <b>Ingresso T1:</b> {simb}{float(cand.get('prezzo_nat') or 0):.2f} &nbsp;|&nbsp; "
+                        f"🏁 <b>Target:</b> <b style='color:#4ADE80;'>{simb}{float(cand.get('target_nat') or 0):.2f}</b> &nbsp;|&nbsp; "
+                        f"📊 S-Score <b>{cand.get('s_score', 70)}/100</b>",
+                        "</div></div>",
+                    ])
+                else:
+                    card_p = "".join([
+                        f"<div style='background:{bg_c}; border:1px solid {brd_c}; border-left:5px solid {brd_c}; "
+                        "border-radius:10px; padding:0.90rem 1.15rem; margin-bottom:0.65rem; color:#F8FAFC;'>",
+                        f"<div style='font-size:1.02rem; font-weight:800; margin-bottom:0.35rem;'>"
+                        f"{badge_rank} &nbsp;<span style='color:#4ADE80; font-size:1.10rem;'>{cand['ticker']}</span>{elite_pill} "
+                        f"• Score <b>{cand.get('staffetta_score', 75)}/100</b> • 🧬 DNA <b>{float(cand.get('dna_pct') or 10.0):.1f}%</b></div>",
+                        f"<div style='font-size:0.86rem; color:#CBD5E1; margin-bottom:0.45rem;'>{cand.get('dettaglio', '')}</div>",
+                        "<div style='background:#131722; border:1px solid #2A2E39; border-radius:8px; padding:0.60rem 0.85rem; font-size:0.87rem; line-height:1.65;'>",
+                        f"🟢 <b>T1 (33% ≈ € {tr1_eur_st:,.0f}):</b> {simb}{float(cand.get('prezzo_nat') or 0):.2f} &nbsp;|&nbsp; "
+                        f"🏁 <b>Target Secco (+15%):</b> <b style='color:#4ADE80;'>{simb}{float(cand.get('target_nat') or 0):.2f}</b><br>",
+                        f"🔵 <b>T2 (-1×DNA):</b> {simb}{float(cand.get('t2_nat') or 0):.2f} ({float(cand.get('t2_pct') or -10.0):.1f}%) &nbsp;|&nbsp; "
+                        f"🟣 <b>T3 (-2×DNA):</b> {simb}{float(cand.get('t3_nat') or 0):.2f} ({float(cand.get('t3_pct') or -20.0):.1f}%) &nbsp;|&nbsp; "
+                        f"📊 S-Score <b>{cand.get('s_score', 70)}</b> • Sconto 60g <b>{float(cand.get('dd60_pct') or 0):+.1f}%</b> • RSI <b>{float(cand.get('rsi') or 50):.0f}</b>",
+                        "</div></div>",
+                    ])
                 st.markdown(card_p, unsafe_allow_html=True)
         else:
-            mot_b = str(staffetta_res.get("motivo_box") or "Nessuna Fortezza pronta all'ingresso T1 oggi.")
+            mot_b = (
+                "Nessun segnale operativo attivo oggi — il motore attende in cassa."
+                if _demo_pal
+                else str(staffetta_res.get("motivo_box") or "Nessuna Fortezza pronta all'ingresso T1 oggi.")
+            )
             box_att = "".join([
                 "<div style='background:#131722; border:1px solid #334155; border-left:4px solid #F59E0B; "
                 "border-radius:8px; padding:0.80rem 1.0rem; margin-bottom:0.85rem; color:#F8FAFC; font-size:0.90rem; line-height:1.55;'>",
@@ -10625,7 +10708,7 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
             st.markdown(box_att, unsafe_allow_html=True)
 
         if rampa:
-            st.markdown("**⏳ In Avvicinamento (Fortezze GIÀ in Sconto reale — in attesa di candela verde sopra EMA 10):**")
+            st.markdown("**⏳ Titoli in Osservazione (in attesa di conferma algoritmo):**" if _demo_pal else "**⏳ In Avvicinamento (Fortezze GIÀ in Sconto reale — in attesa di candela verde sopra EMA 10):**")
             _tks_rampa = tuple(str(r.get("ticker", "")).strip().upper() for r in rampa if r.get("ticker"))
             _live_rampa_map = _scarica_live_rampa_palestra(_tks_rampa) if _tks_rampa else {}
             righe_r = []
@@ -10633,7 +10716,7 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                 _tk_r = str(r.get("ticker", "")).strip().upper()
                 _lv_r = _live_rampa_map.get(_tk_r) or {}
                 simb_r = "$" if str(r.get("currency", "USD")).upper() == "USD" else "€"
-                el_r = " 💎 ELITE TN" if r.get("elite_tn") else ""
+                el_r = (" 💎 ELITE PRO" if _demo_pal else " 💎 ELITE TN") if r.get("elite_tn") else ""
                 p_r_live = float(_lv_r.get("prezzo_nat") if _lv_r.get("prezzo_nat") is not None else r.get("prezzo_nat", 0.0))
                 var_r = _lv_r.get("var_oggi_pct") if _lv_r.get("var_oggi_pct") is not None else r.get("var_oggi_pct")
                 rsi_r = _lv_r.get("rsi") if _lv_r.get("rsi") is not None else r.get("rsi")
@@ -10643,21 +10726,29 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                     _col_vr = "#4ADE80" if _vf_r > 0 else ("#F87171" if _vf_r < 0 else "#94A3B8")
                     _sym_vr = "▲" if _vf_r > 0 else ("▼" if _vf_r < 0 else "●")
                     _var_html_r = f" <span style='color:{_col_vr}; font-weight:700;'>{_sym_vr} {_vf_r:+.2f}%</span>"
-                _rsi_html_r = f" • RSI: <b>{float(rsi_r):.0f}</b>" if rsi_r is not None else ""
-                _dd60_r = float(r.get("dd60_pct") or 0.0)
-                _dna_r = float(r.get("dna_pct") or 10.0)
-                _mot_r = str(r.get("motivo") or "In sconto reale — attende svolta sopra EMA 10")
-                righe_r.append(
-                    f"<div style='background:#0B0E11; border:1px solid #2A2E39; border-radius:7px; "
-                    f"padding:0.55rem 0.85rem; margin-bottom:0.40rem; font-size:0.86rem; color:#E2E8F0;'>"
-                    f"<b>{_tk_r}</b>{el_r} (<b>{simb_r}{p_r_live:.2f}</b>{_var_html_r}){_rsi_html_r} • "
-                    f"Sconto 60g: <b style='color:#FBBF24;'>{_dd60_r:+.1f}%</b> • 🧬 DNA: <b>{_dna_r:.1f}%</b> • "
-                    f"S-Score <b>{r.get('s_score', 70)}</b> • SMA 50: <b>{float(r.get('dist_sma50_pct') or 0):+.1f}%</b><br>"
-                    f"<span style='color:#94A3B8;'>↳ {_mot_r}</span></div>"
-                )
+                if _demo_pal:
+                    righe_r.append(
+                        f"<div style='background:#0B0E11; border:1px solid #2A2E39; border-radius:7px; "
+                        f"padding:0.55rem 0.85rem; margin-bottom:0.40rem; font-size:0.86rem; color:#E2E8F0;'>"
+                        f"<b>{_tk_r}</b>{el_r} (<b>{simb_r}{p_r_live:.2f}</b>{_var_html_r}) • "
+                        f"S-Score <b>{r.get('s_score', 70)}/100</b> • <span style='color:#94A3B8;'>In attesa di segnale di conferma</span></div>"
+                    )
+                else:
+                    _rsi_html_r = f" • RSI: <b>{float(rsi_r):.0f}</b>" if rsi_r is not None else ""
+                    _dd60_r = float(r.get("dd60_pct") or 0.0)
+                    _dna_r = float(r.get("dna_pct") or 10.0)
+                    _mot_r = str(r.get("motivo") or "In sconto reale — attende svolta sopra EMA 10")
+                    righe_r.append(
+                        f"<div style='background:#0B0E11; border:1px solid #2A2E39; border-radius:7px; "
+                        f"padding:0.55rem 0.85rem; margin-bottom:0.40rem; font-size:0.86rem; color:#E2E8F0;'>"
+                        f"<b>{_tk_r}</b>{el_r} (<b>{simb_r}{p_r_live:.2f}</b>{_var_html_r}){_rsi_html_r} • "
+                        f"Sconto 60g: <b style='color:#FBBF24;'>{_dd60_r:+.1f}%</b> • 🧬 DNA: <b>{_dna_r:.1f}%</b> • "
+                        f"S-Score <b>{r.get('s_score', 70)}</b> • SMA 50: <b>{float(r.get('dist_sma50_pct') or 0):+.1f}%</b><br>"
+                        f"<span style='color:#94A3B8;'>↳ {_mot_r}</span></div>"
+                    )
             st.markdown("".join(righe_r), unsafe_allow_html=True)
 
-        if stats_c:
+        if stats_c and (not _demo_pal):
             _nota_src_rad = f" • 📡 Fonte: Radar EOD GitHub Actions ({fonte_radar_eod})" if fonte_radar_eod else ""
             _c1_dna = stats_c.get("passa_cancello1_dna", stats_c.get("passa_cancello2_sma200", 0))
             _c2_sc = stats_c.get("passa_cancello2_sconto", stats_c.get("passa_cancello2_qualita_candela", 0))
@@ -10676,7 +10767,8 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
     # 4) Simulatore 12 Mesi Singola Fortezza (T1 / T2 / T3 -> Pavimento +13% + EMA 10)
     st.markdown("---")
     _espandi_sim_pal = bool(st.session_state.pop("_keep_palestra_sim_open", False) or st.session_state.get("palestra_sim_12m_res"))
-    with st.expander("📈 Simulatore 12 Mesi Singola Fortezza (T1 / T2 / T3 → Pav +13% + EMA 10)", expanded=_espandi_sim_pal):
+    _tit_exp_pal = "📈 Simulatore 12 Mesi Singola Fortezza" if _demo_pal else "📈 Simulatore 12 Mesi Singola Fortezza (T1 / T2 / T3 → Pav +13% + EMA 10)"
+    with st.expander(_tit_exp_pal, expanded=_espandi_sim_pal):
         wl_raw_sim = str((impostazioni or {}).get("lista_ticker_default") or "")
         wl_all_sim = sorted(list(dict.fromkeys([x.strip().upper() for x in re.split(r"[,;\s\n]+", wl_raw_sim) if x.strip()])))
 
@@ -10788,11 +10880,12 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
             _tk_s, _rs = _sim_cached
             _hd_p1, _hd_p2 = st.columns([3.2, 1.0])
             with _hd_p1:
+                _hd_p_dna = "" if _demo_pal else f" (🧬 DNA attuale {_rs['dna_attuale_pct']:.1f}%)"
                 st.markdown(
-                    f"**{_tk_s} (🧬 DNA attuale {_rs['dna_attuale_pct']:.1f}%)**: "
+                    f"**{_tk_s}{_hd_p_dna}**: "
                     f"`€ {_rs['capitale_iniziale']:,.0f} → € {_rs['capitale_finale']:,.2f}` "
                     f"(**€ {_rs['netto_eur']:+,.2f} / {_rs['netto_pct']:+.1f}%**) • "
-                    f"Staffette chiuse: **{_rs['n_chiusi']}** • Durata media: **{_rs['durata_media_gg']:.0f} gg**"
+                    f"Operazioni chiuse: **{_rs['n_chiusi']}** • Durata media: **{_rs['durata_media_gg']:.0f} gg**"
                 )
             with _hd_p2:
                 if st.button("⛶ Schermo Intero", use_container_width=True, key="btn_palestra_sim_full"):
@@ -10817,6 +10910,7 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
             for x in (_rs.get("chiusi") or []):
                 n_val = float(x.get("netto") or 0.0)
                 tot_netto_sim_p += n_val
+                _es_tbl_p = f"✅ Chiuso ({float(x.get('pnl_pct') or 0):+.1f}%)" if _demo_pal else str(x.get("esito") or "+15%")
                 righe_sim_clean.append({
                     "Ingresso": x["in"],
                     "Data Uscita": x["out"],
@@ -10824,7 +10918,7 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                     "Tranche": f"T{x['tr']}/3",
                     "PMC": f"{x['pmc']:.2f}",
                     "Prezzo Uscita": f"{x['exit']:.2f}",
-                    "Esito": str(x.get("esito") or "+15%"),
+                    "Esito": _es_tbl_p,
                     "Netto €": f"€ {n_val:+,.2f}",
                 })
             if _rs.get("pos_aperta"):
@@ -11691,12 +11785,18 @@ def render_home_pilota_automatico(impostazioni, semaforo_header):
             scudo_tn_attivo = bool(_tn_fb.get("scudo_tom_nash"))
             scudo_tn_nota = str(_tn_fb.get("scudo_tom_nash_nota") or "")
 
-        # Su titoli in perdita significativa (<= -5%) con fondamentali sani mostra lo Scudo Tom Nash e blocca ogni vendita
+        # Su titoli in perdita significativa (<= -5%) con fondamentali sani mostra lo Scudo e blocca ogni vendita
         if pnl_p <= -5.0 and scudo_tn_attivo:
-            scudi_tom_nash.append(
-                f"🛡️ <b>SCUDO TOM NASH — {tk} ({pnl_p:+.1f}%):</b> Azienda sana ({scudo_tn_nota}) — "
-                f"calo solo macro/settoriale, non vendere sullo schermo rosso."
-            )
+            if _is_demo_mode():
+                scudi_tom_nash.append(
+                    f"🛡️ <b>SCUDO FONDAMENTALE — {tk} ({pnl_p:+.1f}%):</b> Azienda solida — "
+                    f"calo macro/settoriale, posizione protetta."
+                )
+            else:
+                scudi_tom_nash.append(
+                    f"🛡️ <b>SCUDO TOM NASH — {tk} ({pnl_p:+.1f}%):</b> Azienda sana ({scudo_tn_nota}) — "
+                    f"calo solo macro/settoriale, non vendere sullo schermo rosso."
+                )
             continue
 
         # Blocco Anti-Panico Assoluto: MAI vendere in perdita aziende sane (S-Score >= 65, sopra SMA 200 o Scudo Tom Nash)
@@ -11820,7 +11920,7 @@ def render_home_pilota_automatico(impostazioni, semaforo_header):
             simb_o = "$" if top1_cand["currency"] == "USD" else "€"
             motori_str = " + ".join(top1_cand["motori"])
             sec_tag = f" • 🏛️ {top1_cand['sec_buys']} acq SEC" if top1_cand.get("sec_buys", 0) > 0 else ""
-            elite_tag = " • <b style='color:#38BDF8;'>💎 ELITE TN</b>" if top1_cand.get("elite_tn") else ""
+            elite_tag = (" • <b style='color:#38BDF8;'>💎 ELITE PRO</b>" if _is_demo_mode() else " • <b style='color:#38BDF8;'>💎 ELITE TN</b>") if top1_cand.get("elite_tn") else ""
             mult_tag = f" • {top1_cand['badge_multipli']}" if top1_cand.get("badge_multipli") else ""
             blocco_acq_html = (
                 f"<div style='color:#F8FAFC; font-size:0.95rem; line-height:1.65; "
@@ -11867,7 +11967,7 @@ def render_home_pilota_automatico(impostazioni, semaforo_header):
             str_netto_r = "€ ••••" if nascondi_eur else f"€ {riserva['netto_eur']:,.2f}"
             str_tasse_r = "€ ••••" if nascondi_eur else f"€ {riserva['tasse_eur']:,.2f}"
             delta_str = f" • Delta Qualitativo +{riserva['delta_qualita']} pt" if riserva.get("delta_qualita") is not None else ""
-            elite_pb_tag = " • <b style='color:#38BDF8;'>💎 ELITE TN</b>" if top1_cand.get("elite_tn") else ""
+            elite_pb_tag = (" • <b style='color:#38BDF8;'>💎 ELITE PRO</b>" if _is_demo_mode() else " • <b style='color:#38BDF8;'>💎 ELITE TN</b>") if top1_cand.get("elite_tn") else ""
             blocco_acq_html = (
                 f"<div style='color:#F8FAFC; font-size:0.95rem; line-height:1.65; "
                 f"padding:0.85rem 1.0rem; background:#0B0E11; border:1px solid #38BDF8; border-radius:8px;'>"
@@ -11883,7 +11983,7 @@ def render_home_pilota_automatico(impostazioni, semaforo_header):
             imp_nuova = max(150.0, round(float(top1_cand.get("prezzo_eur") or 200.0), 0))
             str_imp_n = "€ ••••" if nascondi_eur else f"€ {imp_nuova:,.0f}"
             simb_o = "$" if top1_cand["currency"] == "USD" else "€"
-            elite_pi_tag = " • <b style='color:#38BDF8;'>💎 ELITE TN</b>" if top1_cand.get("elite_tn") else ""
+            elite_pi_tag = (" • <b style='color:#38BDF8;'>💎 ELITE PRO</b>" if _is_demo_mode() else " • <b style='color:#38BDF8;'>💎 ELITE TN</b>") if top1_cand.get("elite_tn") else ""
             blocco_acq_html = (
                 f"<div style='color:#F8FAFC; font-size:0.94rem; line-height:1.62; "
                 f"padding:0.85rem 1.0rem; background:#0F2436; border:1px solid #38BDF8; border-radius:8px;'>"

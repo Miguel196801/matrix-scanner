@@ -1397,17 +1397,26 @@ def _costruisci_tabella_cavalli_con_totale(trades):
     """Costruisce DataFrame delle corse con riga finale '🏁 TOTALE GAIN' sotto Netto $."""
     righe = []
     tot_netto = 0.0
+    _demo_t = _is_demo_cp()
     for t in (trades or []):
         net_val = float(t.get("Netto $", t.get("Netto €", 0.0)) or 0.0)
         tot_netto += net_val
         p_in = t.get("Prezzo In $")
         p_out = t.get("Prezzo Out $")
+        es_raw = str(t.get("Esito", ""))
+        if _demo_t:
+            if "Stop" in es_raw:
+                es_raw = "🛑 Stop Protettivo"
+            elif "Pareggio" in es_raw:
+                es_raw = "🛡️ Pareggio"
+            elif "TP" in es_raw or "SMA" in es_raw or "Trail" in es_raw:
+                es_raw = "✅ Chiusura Gain"
         righe.append({
             "Entrata": str(t.get("Entrata", "")),
             "Prezzo In $": f"{float(p_in):.2f}" if p_in is not None else "",
             "Uscita": str(t.get("Uscita", "")),
             "Prezzo Out $": f"{float(p_out):.2f}" if p_out is not None else "",
-            "Esito": str(t.get("Esito", "")),
+            "Esito": es_raw,
             "Netto $": f"$ {net_val:+,.2f}",
         })
     if righe:
@@ -1422,15 +1431,26 @@ def _costruisci_tabella_cavalli_con_totale(trades):
     return pd.DataFrame(righe)
 
 
+def _is_demo_cp():
+    """Ritorna True se è attiva la Modalità Demo / Ospite in Streamlit (nasconde formule e regole segrete)."""
+    try:
+        import streamlit as _st_d
+        return bool(_st_d.session_state.get("demo_mode", False))
+    except Exception:
+        return False
+
+
 def _genera_grafico_simulazione_12m(res_chk, height=490):
     """
     Crea un grafico Plotly interattivo isolato (allineato allo stile e allo zoom di MATRIX):
     Prezzo Close + SMA 10 + SMA 20 + marker BUY / TP50 / Uscite, pan fluido, selettori 1M/3M/6M/1A/Tutto.
+    In Modalità Demo maschera le formule in titolo, legenda e tooltip.
     """
     try:
         import plotly.graph_objects as go
     except Exception:
         return None
+    _demo_g = _is_demo_cp()
     sg = res_chk.get("serie_grafico") or {}
     dates = sg.get("date") or []
     closes = sg.get("close") or []
@@ -1455,9 +1475,9 @@ def _genera_grafico_simulazione_12m(res_chk, height=490):
             x=dates,
             y=sma10,
             mode="lines",
-            name="SMA 10 (Ingresso)",
+            name=("Media Veloce" if _demo_g else "SMA 10 (Ingresso)"),
             line=dict(color="#F59E0B", width=1.2, dash="dot"),
-            hovertemplate="SMA 10: $%{y:.2f}<extra></extra>",
+            hovertemplate=("Media Veloce: $%{y:.2f}<extra></extra>" if _demo_g else "SMA 10: $%{y:.2f}<extra></extra>"),
         )
     )
     if sma20:
@@ -1466,20 +1486,29 @@ def _genera_grafico_simulazione_12m(res_chk, height=490):
                 x=dates,
                 y=sma20,
                 mode="lines",
-                name="SMA 20 (Trailing 2ª metà)",
+                name=("Media Trend" if _demo_g else "SMA 20 (Trailing 2ª metà)"),
                 line=dict(color="#A78BFA", width=1.5, dash="dash"),
-                hovertemplate="SMA 20: $%{y:.2f}<extra></extra>",
+                hovertemplate=("Media Trend: $%{y:.2f}<extra></extra>" if _demo_g else "SMA 20: $%{y:.2f}<extra></extra>"),
             )
         )
 
     evs = res_chk.get("eventi_grafico") or []
-    gruppi = [
-        ("BUY", "🟢 Entrata Virtuale (BUY)", "triangle-up", "#22C55E", "#052E16", 13),
-        ("TP50", "💎 Incasso 50% (TP DNA)", "diamond", "#FACC15", "#422006", 11),
-        ("BE", "🛡️ Uscita Pareggio (+1%)", "triangle-down", "#38BDF8", "#082F49", 12),
-        ("SELL_WIN", "✅ Uscita Gain (Trailing)", "triangle-down", "#4ADE80", "#052E16", 13),
-        ("SELL_LOSS", "🛑 Stop Loss (DNA)", "triangle-down", "#EF4444", "#450A0A", 13),
-    ]
+    if _demo_g:
+        gruppi = [
+            ("BUY", "🟢 Ingresso", "triangle-up", "#22C55E", "#052E16", 13),
+            ("TP50", "💎 Incasso Parziale", "diamond", "#FACC15", "#422006", 11),
+            ("BE", "🛡️ Pareggio", "triangle-down", "#38BDF8", "#082F49", 12),
+            ("SELL_WIN", "✅ Chiusura Gain", "triangle-down", "#4ADE80", "#052E16", 13),
+            ("SELL_LOSS", "🛑 Stop Protettivo", "triangle-down", "#EF4444", "#450A0A", 13),
+        ]
+    else:
+        gruppi = [
+            ("BUY", "🟢 Entrata Virtuale (BUY)", "triangle-up", "#22C55E", "#052E16", 13),
+            ("TP50", "💎 Incasso 50% (TP DNA)", "diamond", "#FACC15", "#422006", 11),
+            ("BE", "🛡️ Uscita Pareggio (+1%)", "triangle-down", "#38BDF8", "#082F49", 12),
+            ("SELL_WIN", "✅ Uscita Gain (Trailing)", "triangle-down", "#4ADE80", "#052E16", 13),
+            ("SELL_LOSS", "🛑 Stop Loss (DNA)", "triangle-down", "#EF4444", "#450A0A", 13),
+        ]
     for tp_code, nome_tr, sym, col_fill, col_line, sz in gruppi:
         sub_e = [e for e in evs if e.get("tipo") == tp_code]
         if not sub_e:
@@ -1490,7 +1519,7 @@ def _genera_grafico_simulazione_12m(res_chk, height=490):
                 y=[e["prezzo"] for e in sub_e],
                 mode="markers",
                 name=nome_tr,
-                text=[e["testo"] for e in sub_e],
+                text=[(f"{nome_tr} @ ${e['prezzo']:.2f}" if _demo_g else e["testo"]) for e in sub_e],
                 marker=dict(symbol=sym, size=sz, color=col_fill, line=dict(color=col_line, width=1.5)),
                 hovertemplate="<b>%{text}</b><br>Data: %{x}<extra></extra>",
             )
@@ -1502,7 +1531,7 @@ def _genera_grafico_simulazione_12m(res_chk, height=490):
     pct_f = float(res_chk.get("rendimento_sim_pct") or 0.0)
     mesi_s = int(res_chk.get("mesi_sim") or 24)
     dna_d = res_chk.get("dna") or {}
-    dna_tit = f" • 🧬 DNA -{dna_d['s_pct']:.1f}%" if dna_d.get("s_pct") else ""
+    dna_tit = "" if _demo_g else (f" • 🧬 DNA -{dna_d['s_pct']:.1f}%" if dna_d.get("s_pct") else "")
     fig.update_layout(
         title=dict(
             text=f"🧪 Simulazione {mesi_s} Mesi — {res_chk['ticker']}{dna_tit} ($ {cap_in:,.0f} → $ {cap_f:,.2f} | {pnl_f:+.2f}$ / {pct_f:+.1f}%)",
@@ -1637,6 +1666,7 @@ def render_pagina_cavalli_pazzi(
             st.rerun()
 
     # Intestazione Stalla
+    _demo_cp = _is_demo_cp()
     agg_s = stato.get("aggiornato_il") or "Mai"
     spy_s = (stato.get("radar_eod") or {}).get("spy_stato") or "N/D"
     comm_attiva = float(stato.get("commissione_ordine_usd") if stato.get("commissione_ordine_usd") is not None else COMMISSIONE_ORDINE_USD)
@@ -1644,13 +1674,20 @@ def render_pagina_cavalli_pazzi(
     zainetto_attivo = float(stato.get("pool_minusvalenze") or 0.0)
     prossima_taglia, _, cassaforte_usd = _calcola_prossima_taglia_slot(stato)
     fisc_lbl = f"0% tasse (Zainetto Minus $ {zainetto_attivo:,.0f})" if zainetto_attivo > 0 else "Tasse 26% attive"
+    _cp_tit_h = "🐎 Stalla Virtuale — Cavalli Pazzi $ 4.000" if _demo_cp else "🐎 Stalla Virtuale — Cavalli Pazzi $ 4.000 (2 Slot Autoalimentati • Fineco USD)"
+    _cp_sub_h = (
+        f"🔒 Motore Proprietario MATRIX PRO — Regole e parametri operativi riservati &nbsp;|&nbsp; SPY: <b>{spy_s}</b> &nbsp;|&nbsp; 🕒 <b>{agg_s}</b>"
+        if _demo_cp
+        else (
+            f"Regola <b>V5 Super-Spark + 🧬 DNA Totale (120gg)</b> (2 Slot Autoalimentati • tetto max <b>$ {tetto_attivo:,.0f}/slot</b> • Fineco <b>$ {comm_attiva:.2f}</b> • <b>{fisc_lbl}</b> • max 1/tema • max 2 corse/anno) "
+            f"&nbsp;|&nbsp; SPY: <b>{spy_s}</b> &nbsp;|&nbsp; 🕒 <b>{agg_s}</b>"
+        )
+    )
     st.markdown(
         f"<div style='background:#131722; border:1px solid #334155; border-left:5px solid #F59E0B; "
         f"border-radius:12px; padding:1.0rem 1.25rem; margin:0.55rem 0 0.85rem 0;'>"
-        f"<div style='font-size:1.30rem; font-weight:800; color:#F8FAFC;'>🐎 Stalla Virtuale — Cavalli Pazzi $ 4.000 (2 Slot Autoalimentati • Fineco USD)</div>"
-        f"<div style='font-size:0.84rem; color:#CBD5E1; margin-top:4px;'>"
-        f"Regola <b>V5 Super-Spark + 🧬 DNA Totale (120gg)</b> (2 Slot Autoalimentati • tetto max <b>$ {tetto_attivo:,.0f}/slot</b> • Fineco <b>$ {comm_attiva:.2f}</b> • <b>{fisc_lbl}</b> • max 1/tema • max 2 corse/anno) "
-        f"&nbsp;|&nbsp; SPY: <b>{spy_s}</b> &nbsp;|&nbsp; 🕒 <b>{agg_s}</b></div></div>",
+        f"<div style='font-size:1.30rem; font-weight:800; color:#F8FAFC;'>{_cp_tit_h}</div>"
+        f"<div style='font-size:0.84rem; color:#CBD5E1; margin-top:4px;'>{_cp_sub_h}</div></div>",
         unsafe_allow_html=True,
     )
 
@@ -1721,10 +1758,11 @@ def render_pagina_cavalli_pazzi(
     # ==========================================================================
     # BOX 0: ⚙️ PARAMETRI LIVE FINECO (COMMISSIONE $12,95/$2,95 + ZAINETTO MINUS + TETTO SLOT)
     # ==========================================================================
-    with st.expander(
+    if not _demo_cp:
+      with st.expander(
         f"⚙️ Parametri Fineco Live — Comm. $ {comm_attiva:.2f} • Zainetto Minus $ {zainetto_attivo:,.0f} • Tetto Slot $ {tetto_attivo:,.0f}",
         expanded=False,
-    ):
+      ):
         st.caption(
             "Taratura reale del tuo conto Fineco USD: cambia commissione con 1 clic appena passi al Conto Trading ($ 2,95), "
             "aggiorna lo **Zainetto Minusvalenze** (0% tasse finché ha capienza, poi 26% automatico) o il **Tetto Max per Slot**."
@@ -1845,29 +1883,46 @@ def render_pagina_cavalli_pazzi(
                 w_bg = "#052E16" if w_sem == "VERDE" else ("#422006" if w_sem == "GIALLO" else "#450A0A")
                 w_bd = "#22C55E" if w_sem == "VERDE" else ("#F59E0B" if w_sem == "GIALLO" else "#EF4444")
                 w_tx = "#86EFAC" if w_sem == "VERDE" else ("#FDE68A" if w_sem == "GIALLO" else "#FCA5A5")
+                _dna_row_chk = (
+                    ""
+                    if _demo_cp
+                    else (
+                        f"<div style='font-size:0.83rem; color:#E0F2FE; margin-top:7px; background:rgba(15,23,42,0.50); "
+                        f"padding:5px 10px; border-radius:8px; border:1px solid #334155;'>"
+                        f"🧬 <b>DNA Totale 120gg</b>: Entrata <b>+{en_dna_p:.1f}%</b> &nbsp;•&nbsp; Stop <b>-{dna_i['s_pct']:.1f}%</b> &nbsp;•&nbsp; "
+                        f"Pareggio <b>+{dna_i['be_pct']:.1f}%</b> &nbsp;•&nbsp; "
+                        f"Incasso 50% <b>+{dna_i['tp50_pct']:.1f}%</b> &nbsp;•&nbsp; "
+                        f"Trail <b>SMA20 / -{dna_i['trail_pct']:.1f}%</b></div>"
+                    )
+                )
+                _oggi_row_chk = (
+                    f"<div style='font-size:0.82rem; color:#CBD5E1; margin-top:5px;'>Oggi ({og['data']}): <b>${og['close']:.2f}</b> ({og['chg_pct']:+.1f}%)</div>"
+                    if _demo_cp
+                    else (
+                        f"<div style='font-size:0.82rem; color:#CBD5E1; margin-top:5px;'>"
+                        f"Oggi ({og['data']}): <b>${og['close']:.2f}</b> ({og['chg_pct']:+.1f}%) • SMA10: <b>${og['sma10'] or 0:.2f}</b> • "
+                        f"Vol 10gg: <b>{og['vol_ratio']:.2f}×</b> • RSI: <b>{og['rsi']:.1f}</b> • "
+                        f"🩳 Short: <b>{sh_txt}</b> • Opzioni: <b>{opt_txt}</b></div>"
+                    )
+                )
+                _wtn_badge_s = str(wtn.get("badge", "Analisi Fondamentale"))
+                if _demo_cp:
+                    _wtn_badge_s = _wtn_badge_s.replace("WATCHLIST TOM NASH", "ANALISI FONDAMENTALE").replace("Watchlist Tom Nash", "Analisi Fondamentale").replace("Tom Nash", "Fondamentale")
                 st.markdown(
                     f"<div style='background:{bg_s}; border:1px solid {bd_s}; border-left:5px solid {bd_s}; "
                     f"border-radius:10px; padding:0.85rem 1.0rem; margin:0.5rem 0 0.45rem 0;'>"
                     f"<div style='font-size:1.05rem; font-weight:800; color:{tx_s};'>🐎 {res_chk['ticker']} — {res_chk['badge']}</div>"
                     f"<div style='font-family:JetBrains Mono,monospace; font-size:0.98rem; font-weight:800; color:{col_cap_s}; "
                     f"margin-top:6px; background:rgba(15,23,42,0.55); display:inline-block; padding:4px 10px; border-radius:8px; border:1px solid {bd_s};'>"
-                    f"💵 Simulazione {mesi_c}M ($ {cap_in_s:,.0f} • Comm. $ {comm_r_s:.2f}): $ {cap_in_s:,.2f} → $ {cap_fin_s:,.2f} {esito_tasca_lbl} "
+                    f"💵 Simulazione {mesi_c}M ($ {cap_in_s:,.0f}): $ {cap_in_s:,.2f} → $ {cap_fin_s:,.2f} {esito_tasca_lbl} "
                     f"(Netto $ {pnl_s:+,.2f} | {pct_s:+.1f}%)</div>"
                     f"{pag_bar_html}"
-                    f"<div style='font-size:0.83rem; color:#E0F2FE; margin-top:7px; background:rgba(15,23,42,0.50); "
-                    f"padding:5px 10px; border-radius:8px; border:1px solid #334155;'>"
-                    f"🧬 <b>DNA Totale 120gg</b>: Entrata <b>+{en_dna_p:.1f}%</b> &nbsp;•&nbsp; Stop <b>-{dna_i['s_pct']:.1f}%</b> &nbsp;•&nbsp; "
-                    f"Pareggio <b>+{dna_i['be_pct']:.1f}%</b> &nbsp;•&nbsp; "
-                    f"Incasso 50% <b>+{dna_i['tp50_pct']:.1f}%</b> &nbsp;•&nbsp; "
-                    f"Trail <b>SMA20 / -{dna_i['trail_pct']:.1f}%</b></div>"
+                    f"{_dna_row_chk}"
                     f"<div style='font-size:0.86rem; color:#F8FAFC; margin-top:6px;'>{res_chk['motivo']}</div>"
-                    f"<div style='font-size:0.82rem; color:#CBD5E1; margin-top:5px;'>"
-                    f"Oggi ({og['data']}): <b>${og['close']:.2f}</b> ({og['chg_pct']:+.1f}%) • SMA10: <b>${og['sma10'] or 0:.2f}</b> • "
-                    f"Vol 10gg: <b>{og['vol_ratio']:.2f}×</b> • RSI: <b>{og['rsi']:.1f}</b> • "
-                    f"🩳 Short: <b>{sh_txt}</b> • Opzioni: <b>{opt_txt}</b></div></div>"
+                    f"{_oggi_row_chk}</div>"
                     f"<div style='background:{w_bg}; border:1px solid {w_bd}; border-left:5px solid {w_bd}; "
                     f"border-radius:10px; padding:0.65rem 1.0rem; margin:0 0 0.55rem 0;'>"
-                    f"<div style='font-size:0.93rem; font-weight:800; color:{w_tx};'>📋 {wtn.get('badge', 'Watchlist Tom Nash')}</div>"
+                    f"<div style='font-size:0.93rem; font-weight:800; color:{w_tx};'>📋 {_wtn_badge_s}</div>"
                     f"<div style='font-size:0.83rem; color:#F1F5F9; margin-top:3px;'>{wtn.get('motivo', '')}</div></div>",
                     unsafe_allow_html=True,
                 )
@@ -1987,7 +2042,11 @@ def render_pagina_cavalli_pazzi(
                     unsafe_allow_html=True,
                 )
     else:
-        st.info("🐴 Nessun cavallo in corsa oggi: cassa al 100% pronta ad agganciare il prossimo Super-Spark DNA (+0.55×DNA e Vol ≥ 2.2×)!")
+        st.info(
+            "🐴 Nessun titolo in corsa oggi: cassa al 100% pronta per il prossimo segnale MATRIX PRO!"
+            if _demo_cp
+            else "🐴 Nessun cavallo in corsa oggi: cassa al 100% pronta ad agganciare il prossimo Super-Spark DNA (+0.55×DNA e Vol ≥ 2.2×)!"
+        )
 
     # ==========================================================================
     # BOX 3: 🚀 RAMPA DI LANCIO SCUDERIA (IN EXPANDER APRIBILE/CHIUDIBILE)
@@ -1996,14 +2055,20 @@ def render_pagina_cavalli_pazzi(
     _n_spark_r = sum(1 for _x in rampa_list if "SUPER-SPARK" in str(_x.get("Stato") or "").upper())
     _n_caldi_r = sum(1 for _x in rampa_list if "SCALDA" in str(_x.get("Stato") or "").upper())
     _lbl_rampa_exp = (
-        f"🚀 Rampa di Lancio Scuderia ({len(rampa_list)} cavalli"
-        + (f" • 🟢 {_n_spark_r} Super-Spark" if _n_spark_r > 0 else "")
+        f"🚀 Rampa di Lancio Scuderia ({len(rampa_list)} titoli"
+        + (f" • 🟢 {_n_spark_r} Segnali" if (_n_spark_r > 0 and _demo_cp) else (f" • 🟢 {_n_spark_r} Super-Spark" if _n_spark_r > 0 else ""))
         + (f" • 🟡 {_n_caldi_r} si scaldano" if _n_caldi_r > 0 else "")
         + ")"
     )
     with st.expander(_lbl_rampa_exp, expanded=False):
         if rampa_list:
             df_r = pd.DataFrame(rampa_list)
+            if _demo_cp:
+                _cols_demo = [c for c in ("Ticker", "Tema", "Prezzo $", "Oggi %", "Score", "Stato") if c in df_r.columns]
+                if _cols_demo:
+                    df_r = df_r[_cols_demo].copy()
+                if "Stato" in df_r.columns:
+                    df_r["Stato"] = df_r["Stato"].astype(str).str.replace("Sopra SMA10", "Attivo", regex=False).str.replace("SUPER-SPARK!", "SEGNALE BUY", regex=False)
             st.dataframe(
                 df_r,
                 use_container_width=True,
@@ -2020,7 +2085,8 @@ def render_pagina_cavalli_pazzi(
         (st.session_state.get("_keep_cp_sim_open") and (st.session_state.get("sim_full_cfg") or {}).get("sorgente") != "cp_chk")
         or st.session_state.get("_cp_last_sim_singolo")
     )
-    with st.expander("📈 Simulatore 24 Mesi Singolo Cavallo (Grafico Entrata DNA / TP 50% / Trail SMA 20)", expanded=_esp_cp_sim):
+    _tit_exp_cp_sim = "📈 Simulatore 24 Mesi Singolo Titolo" if _demo_cp else "📈 Simulatore 24 Mesi Singolo Cavallo (Grafico Entrata DNA / TP 50% / Trail SMA 20)"
+    with st.expander(_tit_exp_cp_sim, expanded=_esp_cp_sim):
         if st.session_state.get("_keep_cp_sim_open") and (st.session_state.get("sim_full_cfg") or {}).get("sorgente") != "cp_chk":
             st.session_state.pop("_keep_cp_sim_open", None)
         scuderia_map = stato.get("scuderia") or SCUDERIA_DEFAULT
@@ -2108,11 +2174,18 @@ def render_pagina_cavalli_pazzi(
                 comm_c = float(sim_c.get("commissione_sim") if sim_c.get("commissione_sim") is not None else comm_attiva)
                 c_hd1, c_hd2 = st.columns([3.2, 1.0])
                 with c_hd1:
-                    st.markdown(
-                        f"**{sim_c['ticker']}** ({mesi_sc}M • 🧬 **DNA attuale {s_c:.1f}%** • Entrata `+{en_c:.1f}%` • Comm. `${comm_c:.2f}`): "
-                        f"`$ {cap_in_c:,.0f} → $ {cap_fin_c:,.2f}` (**$ {pnl_c:+,.2f} / {pct_c:+.1f}%**) • "
-                        f"Corse: **{sim_c['n_trades']}** • Win Rate: **{sim_c['win_rate']:.0f}%**"
-                    )
+                    if _demo_cp:
+                        st.markdown(
+                            f"**{sim_c['ticker']}** ({mesi_sc}M): "
+                            f"`$ {cap_in_c:,.0f} → $ {cap_fin_c:,.2f}` (**$ {pnl_c:+,.2f} / {pct_c:+.1f}%**) • "
+                            f"Operazioni: **{sim_c['n_trades']}** • Win Rate: **{sim_c['win_rate']:.0f}%**"
+                        )
+                    else:
+                        st.markdown(
+                            f"**{sim_c['ticker']}** ({mesi_sc}M • 🧬 **DNA attuale {s_c:.1f}%** • Entrata `+{en_c:.1f}%` • Comm. `${comm_c:.2f}`): "
+                            f"`$ {cap_in_c:,.0f} → $ {cap_fin_c:,.2f}` (**$ {pnl_c:+,.2f} / {pct_c:+.1f}%**) • "
+                            f"Corse: **{sim_c['n_trades']}** • Win Rate: **{sim_c['win_rate']:.0f}%**"
+                        )
                 with c_hd2:
                     if st.button("⛶ Schermo Intero", use_container_width=True, key="btn_cp_sim_singolo_full"):
                         st.session_state["sim_full_cfg"] = {
@@ -2138,7 +2211,11 @@ def render_pagina_cavalli_pazzi(
                         hide_index=True,
                     )
                 else:
-                    st.info(f"ℹ️ Negli ultimi {mesi_sc} mesi **{sim_c['ticker']}** non ha acceso nessun Super-Spark DNA (+{en_c:.1f}% e Vol ≥ 2.2×).")
+                    st.info(
+                        f"ℹ️ Negli ultimi {mesi_sc} mesi **{sim_c['ticker']}** non ha generato segnali operativi."
+                        if _demo_cp
+                        else f"ℹ️ Negli ultimi {mesi_sc} mesi **{sim_c['ticker']}** non ha acceso nessun Super-Spark DNA (+{en_c:.1f}% e Vol ≥ 2.2×)."
+                    )
 
     # ==========================================================================
     # BOX 4 & 5: STORICO OPERAZIONI + GESTIONE SCUDERIA / RESET
