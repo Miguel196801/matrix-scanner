@@ -183,10 +183,11 @@
         "Earnings": "⚪ Utili tra 78gg",
         "Variazione_Pct": 2.61,
         "Prezzo_Attuale_USD": 15.75,
-        "Stato_PAC": "🟢 PAC ATTIVO",
+        "Stato_PAC": "⏸️ PAC Sospeso — Long",
         "Ultimo_Segnale": "N/D",
         "Valore_Carico": 148.93,
         "Variazione_Abs": 0.4,
-        "Data_Acquisto": "2026-09-01"
+        "Data_Acquisto": "2026-09-01",
+        "PAC_Sospeso": true
     }
 ]
