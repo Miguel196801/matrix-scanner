@@ -97,11 +97,12 @@
         "Earnings": "⚪ Utili tra 62gg",
         "Variazione_Pct": 2.86,
         "Prezzo_Attuale_USD": 183.96,
-        "Stato_PAC": "🟢 PAC ATTIVO",
+        "Stato_PAC": "⏸️ PAC Sospeso — Long",
         "Ultimo_Segnale": "🔴 BY: 29/10/2026 (-25.3%)",
         "Valore_Carico": 541.28,
         "Variazione_Abs": 5.11,
-        "Data_Acquisto": "2026-09-01"
+        "Data_Acquisto": "2026-09-01",
+        "PAC_Sospeso": true
     },
     {
         "Ticker": "NVDA",
