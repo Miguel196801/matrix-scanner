@@ -1,9 +1,9 @@
 {
     "schema_version": "v2_a5_dna",
     "valuta": "USD",
-    "capitale_iniziale": 6000.0,
-    "capitale_attuale": 6000.0,
-    "cassa_libera": 6000.0,
+    "capitale_iniziale": 3000.0,
+    "capitale_attuale": 3000.0,
+    "cassa_libera": 3000.0,
     "commissione_ordine_usd": 12.95,
     "pool_minusvalenze": 10000.0,
     "tasse_pagate_tot": 0.0,
