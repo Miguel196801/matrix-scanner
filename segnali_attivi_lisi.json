@@ -1,6 +1,26 @@
 {
     "aperti": [
         {
+            "id": "GOOGL_BREAKOUT_20261209_175530",
+            "ticker": "GOOGL",
+            "fonte": "🎯 BREAKOUT MATRIX",
+            "fonte_code": "BREAKOUT",
+            "stato": "APERTO",
+            "data_segnale": "2026-12-09",
+            "prezzo_segnale": 284.72,
+            "prezzo_attuale": 284.72,
+            "trigger_y": 284.72,
+            "stop_loss": 258.45,
+            "target": 363.89,
+            "orizzonte": "3-8 Settimane",
+            "rischio": "🌶️🌶️ Medio",
+            "fase_attuale": "FASE 4 (Declino Strutturale)",
+            "motivazione": "🟠 BUY MEDIAZIONE (-) — Riconquista SMA 20 + Div. RSI (Confidenza 82%, R/R 1:3.01). Riconquista SMA 20 ($284.72) con divergenza rialzista RSI (14 → 44)",
+            "simbolo": "$",
+            "data_chiusura": "",
+            "rendimento_pct": 0.0
+        },
+        {
             "id": "APLD_INSIDER_20261207_214145",
             "ticker": "APLD",
             "fonte": "🏛️ CLUSTER INSIDER SEC — ultimo: 30/11/2026",
@@ -9,7 +29,7 @@
             "stato": "APERTO",
             "data_segnale": "2026-12-07",
             "prezzo_segnale": 13.18,
-            "prezzo_attuale": 12.95,
+            "prezzo_attuale": 12.89,
             "trigger_y": 13.18,
             "stop_loss": 11.6,
             "target": 54.31,
@@ -19,7 +39,7 @@
             "motivazione": "🏛️ Insider SEC (2 acq / $1,244,050 — ultimo: 30/11/2026) da 2 dirigenti (MILLER DOUGLAS S, Zhang Jason Gechen). Target su Fair Value analisti (+312.1%), S-Score: 45/100.",
             "simbolo": "$",
             "data_chiusura": "",
-            "rendimento_pct": -1.75
+            "rendimento_pct": -2.2
         },
         {
             "id": "TOST_BREAKOUT_20261205_205428",
@@ -29,7 +49,7 @@
             "stato": "APERTO",
             "data_segnale": "2026-12-05",
             "prezzo_segnale": 36.01,
-            "prezzo_attuale": 34.72,
+            "prezzo_attuale": 34.8,
             "trigger_y": 36.01,
             "stop_loss": 30.35,
             "target": 47.34,
@@ -39,7 +59,7 @@
             "motivazione": "⏳ PRE-BREAKOUT (In Preparazione) — Flat Base (Confidenza 77%, R/R 1:2.00). Base piatta ordinata (escursione 14.4%) sopra supporti chiave",
             "simbolo": "$",
             "data_chiusura": "",
-            "rendimento_pct": -3.58
+            "rendimento_pct": -3.36
         },
         {
             "id": "COHR_INSIDER_20261202_224906",
@@ -50,7 +70,7 @@
             "stato": "APERTO",
             "data_segnale": "2026-12-02",
             "prezzo_segnale": 260.64,
-            "prezzo_attuale": 230.89,
+            "prezzo_attuale": 237.85,
             "trigger_y": 260.64,
             "stop_loss": 229.36,
             "target": 367.12,
@@ -60,7 +80,7 @@
             "motivazione": "🏛️ Insider SEC (34 acq / $52,072,868 — ultimo: 25/11/2026) da 1 dirigente (PAGLIUCA STEPHEN G). Target su Fair Value analisti (+40.9%), S-Score: 90/100.",
             "simbolo": "$",
             "data_chiusura": "",
-            "rendimento_pct": -11.41
+            "rendimento_pct": -8.74
         },
         {
             "id": "PLTR_INSIDER_20261202_224906",
@@ -71,7 +91,7 @@
             "stato": "APERTO",
             "data_segnale": "2026-12-02",
             "prezzo_segnale": 183.84,
-            "prezzo_attuale": 184.96,
+            "prezzo_attuale": 186.73,
             "trigger_y": 183.84,
             "stop_loss": 161.78,
             "target": 223.06,
@@ -81,7 +101,7 @@
             "motivazione": "🏛️ Insider SEC (3 acq / $122,253,519 — ultimo: 20/11/2026) da 1 dirigente (THIEL PETER). Target su Fair Value analisti (+21.3%), S-Score: 100/100.",
             "simbolo": "$",
             "data_chiusura": "",
-            "rendimento_pct": 0.61
+            "rendimento_pct": 1.57
         },
         {
             "id": "COST_BREAKOUT_20261130_175416",
@@ -91,7 +111,7 @@
             "stato": "APERTO",
             "data_segnale": "2026-11-30",
             "prezzo_segnale": 1092.97,
-            "prezzo_attuale": 1084.41,
+            "prezzo_attuale": 1081.74,
             "trigger_y": 1092.97,
             "stop_loss": 1047.51,
             "target": 1328.23,
@@ -101,7 +121,7 @@
             "motivazione": "⏳ PRE-BREAKOUT (In Preparazione) — Cup & Handle (Confidenza 84%, R/R 1:5.18). Tazza (-21.5%) + manico 8gg (-3.6%)",
             "simbolo": "$",
             "data_chiusura": "",
-            "rendimento_pct": -0.78
+            "rendimento_pct": -1.03
         }
     ],
     "chiusi": [
