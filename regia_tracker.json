@@ -12,14 +12,14 @@
         "Avviso_SL": "",
         "Data_Ingresso": "2026-11-17",
         "Fonti": "Portafoglio Reale",
-        "Stato": "Attivo",
-        "Esito_Reale": "Tengo (vs Sistema)",
+        "Stato": "Chiuso (Trailing)",
+        "Esito_Reale": "Da Gestire",
         "Avviso_SL_Tipo": "",
         "Tipo_Posizione": "Spot",
         "Quantita_Spot": 3.547945,
         "Quantita_PAC": 0.0,
         "Origine": "Portafoglio Reale",
-        "Data_Uscita": "2026-12-03",
+        "Data_Uscita": "2026-12-10",
         "Data_Check_SL": "2026-12-09",
         "SL_Confermato_TR": 209.77,
         "SL_Notificato_Telegram": 209.77,
@@ -28,7 +28,8 @@
         "Avviso_SL_Motivo_Grafico": "-9,3% dal massimo, appena sotto il supporto della media a 20 giorni",
         "Avviso_SL_Dist_Max_Pct": 9.3,
         "Bivio_ID": "TTWO_2026-12-03_SL_AUTO",
-        "Bivio_Taglia_Ref": 665.42
+        "Bivio_Taglia_Ref": 665.42,
+        "Prezzo_Uscita": 209.77
     },
     {
         "Ticker": "ONDS",
@@ -46,7 +47,7 @@
         "Stato": "Attivo",
         "Esito_Reale": "Tengo (vs Sistema)",
         "Data_Uscita": "2026-12-02",
-        "Data_Check_SL": "2026-12-09",
+        "Data_Check_SL": "2026-12-11",
         "Tipo_Posizione": "Spot",
         "Quantita_Spot": 156.21147,
         "Quantita_PAC": 0.0,
@@ -109,7 +110,7 @@
         "Quantita_PAC": 0.29,
         "Origine": "Portafoglio Reale",
         "Protezione_Anti_Panico": "Termometro Macro (SCONTO)",
-        "Data_Check_SL": "2026-12-09",
+        "Data_Check_SL": "2026-12-11",
         "Avviso_SL_Tipo": "",
         "SL_Confermato_TR": 215.0,
         "SL_Personalizzato_TR": 215.0,
@@ -133,12 +134,12 @@
         "Stato": "Attivo",
         "Esito_Reale": "In Portafoglio",
         "Data_Uscita": "",
-        "Data_Check_SL": "2026-12-09",
+        "Data_Check_SL": "2026-12-11",
         "Tipo_Posizione": "Spot",
         "Quantita_Spot": 18.0,
         "Quantita_PAC": 0.0,
         "Origine": "Portafoglio Reale",
-        "Protezione_Anti_Panico": "Mercato SPY ROSSO (no vendite su correzione)"
+        "Protezione_Anti_Panico": "Termometro Macro (SCONTO)"
     },
     {
         "Ticker": "NVDA",
@@ -156,7 +157,7 @@
         "Stato": "Attivo",
         "Esito_Reale": "Tengo (vs Sistema)",
         "Data_Uscita": "2026-12-04",
-        "Data_Check_SL": "2026-12-09",
+        "Data_Check_SL": "2026-12-11",
         "Tipo_Posizione": "Spot",
         "Quantita_Spot": 4.0,
         "Quantita_PAC": 0.0,
@@ -164,7 +165,7 @@
         "Origine": "Portafoglio Reale",
         "Bivio_ID": "NVDA_2026-12-04_SL_AUTO",
         "Bivio_Taglia_Ref": 534.16,
-        "Protezione_Anti_Panico": "Mercato SPY ROSSO (no vendite su correzione)"
+        "Protezione_Anti_Panico": "Termometro Macro (SCONTO)"
     },
     {
         "Ticker": "APP",
