@@ -55,5 +55,20 @@
         "Tasse": 9.52,
         "PnL_Netto": 27.08,
         "Tipo": "plusvalenza"
+    },
+    {
+        "id": 5,
+        "Data": "2026-12-11",
+        "Ticker": "CRWD",
+        "Motivo_Segnale": "Stop Loss",
+        "Qta_Venduta": 1.0,
+        "Prezzo_Medio": 193.79,
+        "Prezzo_Vendita": 213.65,
+        "PnL_Lordo": 18.86,
+        "PnL_Pct": 10.25,
+        "Minusvalenze_Usate": 0.0,
+        "Tasse": 4.9,
+        "PnL_Netto": 13.96,
+        "Tipo": "plusvalenza"
     }
 ]
