@@ -1110,8 +1110,24 @@ def esegui_giro_stalla_eod(stato_raw, data_rif_iso=None, forza=False, info_fn=No
     eventi = []
     modificato = False
 
-    # Se oggi è già stato eseguito il giro EOD (o siamo in modalità solo_radar intraday), aggiorna solo la Rampa live
-    gia_eseguito_oggi = bool(solo_radar) or ((str(stato.get("ultima_data_eod") or "") == oggi_iso) and (not forza))
+    # Ancora la data della seduta all'ultima candela realmente chiusa di SPY:
+    # così cliccare 'Scansiona Stalla Ora' nel weekend, nei festivi USA o al mattino prima dell'apertura
+    # aggiorna Rampa e Termometro in totale sicurezza senza MAI ri-processare gli ordini dell'ultima seduta!
+    seduta_spy_iso = None
+    try:
+        df_spy_chk = ohlc_map.get("SPY")
+        if df_spy_chk is not None and not df_spy_chk.empty:
+            seduta_spy_iso = pd.Timestamp(df_spy_chk.index[-1]).strftime("%Y-%m-%d")
+    except Exception:
+        seduta_spy_iso = None
+    if data_rif_iso:
+        oggi_iso = str(data_rif_iso)[:10]
+    elif seduta_spy_iso:
+        oggi_iso = seduta_spy_iso
+
+    # Se la seduta effettiva è già stata processata (o siamo in modalità solo_radar intraday), aggiorna SOLO Rampa e Termometro
+    ult_eod_reg = str(stato.get("ultima_data_eod") or "")[:10]
+    gia_eseguito_oggi = bool(solo_radar) or (bool(ult_eod_reg) and (ult_eod_reg >= oggi_iso) and (not forza))
 
     # 1) Gestione uscite / trailing sulle posizioni aperte
     for tk in list(aperte.keys()):
