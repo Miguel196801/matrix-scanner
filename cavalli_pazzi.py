@@ -81,6 +81,8 @@ DNA_MOLT_ENTRY = 0.55  # Strappo d'ingresso personalizzato = +0.55 × S (+6.6% .
 DNA_MOLT_BE = 1.20     # Pareggio a +1.2 × S
 DNA_MOLT_TP50 = 2.00   # Incasso 50% a +2.0 × S
 DNA_MOLT_TRAIL = 1.10  # Trailing in chiusura a -1.1 × S dal max Close
+SOGLIA_GELO_TERMOMETRO_CP = 30.0  # Sotto 30% (MA10 Watchlist > SMA 50) sospende nuovi lanci momentum
+
 
 # 5 Temi fissi (max 1 cavallo per tema in portafoglio virtuale)
 TEMI_DISPONIBILI = [
@@ -1040,7 +1042,44 @@ def _valuta_spy_non_rosso(ohlc_map):
         return True, "GIALLO"
 
 
-def esegui_giro_stalla_eod(stato_raw, data_rif_iso=None, forza=False, info_fn=None, opt_fn=None, ohlc_precaricati=None, solo_radar=False):
+def _risolvi_termometro_watchlist_cp(ohlc_map, termometro_wl=None):
+    """
+    Recupera a 0 ms il Termometro Interno della Watchlist (% titoli > SMA 50 e media 10gg MA10):
+    1) Usa termometro_wl se passato direttamente;
+    2) Altrimenti legge lo snapshot fresco da staffetta_tracker.json (se disponibile su disco);
+    3) Fallback finale a 0 ms sugli OHLC già presenti in memoria.
+    """
+    if isinstance(termometro_wl, dict) and termometro_wl.get("disponibile"):
+        return dict(termometro_wl)
+    try:
+        base_dir = os.path.dirname(os.path.abspath(__file__))
+        st_fp = os.path.join(base_dir, "staffetta_tracker.json")
+        if os.path.exists(st_fp):
+            with open(st_fp, "r", encoding="utf-8") as fp:
+                trk_d = json.load(fp)
+            tw_rad = ((trk_d or {}).get("radar_eod") or {}).get("termometro_watchlist")
+            if isinstance(tw_rad, dict) and tw_rad.get("disponibile"):
+                return dict(tw_rad)
+    except Exception:
+        pass
+    try:
+        import staffetta_tom_nash as _stn_cp
+        if hasattr(_stn_cp, "calcola_termometro_interno_watchlist"):
+            return _stn_cp.calcola_termometro_interno_watchlist(ohlc_map, soglia_gelo=SOGLIA_GELO_TERMOMETRO_CP)
+    except Exception:
+        pass
+    return {
+        "disponibile": False,
+        "pct_oggi": 50.0,
+        "pct_ma10": 50.0,
+        "soglia_gelo": SOGLIA_GELO_TERMOMETRO_CP,
+        "in_gelo": False,
+        "zona": "neutro",
+        "badge": "⚪ Termometro N/D",
+    }
+
+
+def esegui_giro_stalla_eod(stato_raw, data_rif_iso=None, forza=False, info_fn=None, opt_fn=None, ohlc_precaricati=None, solo_radar=False, termometro_wl=None):
     """
     Esegue un giro EOD completo della Stalla Cavalli Pazzi $ 4.000 (2 Slot Autoalimentati • Tetto $ 4.000/slot):
     1) Scarica in batch tutti i cavalli della Scuderia + posizioni aperte + SPY + ^VIX;
@@ -1066,6 +1105,8 @@ def esegui_giro_stalla_eod(stato_raw, data_rif_iso=None, forza=False, info_fn=No
         ohlc_map.update(_scarica_batch_scuderia(mancanti, period="8mo"))
 
     spy_ok, spy_stato = _valuta_spy_non_rosso(ohlc_map)
+    termo_info = _risolvi_termometro_watchlist_cp(ohlc_map, termometro_wl=termometro_wl)
+    gelo_attivo = bool(termo_info.get("disponibile") and float(termo_info.get("pct_ma10", 50.0)) < SOGLIA_GELO_TERMOMETRO_CP)
     eventi = []
     modificato = False
 
@@ -1252,6 +1293,8 @@ def esegui_giro_stalla_eod(stato_raw, data_rif_iso=None, forza=False, info_fn=No
             stato_lbl = f"⏸️ Pausa ({corse_anno_map.get(tk, 0)}/{MAX_CORSE_ANNO_CAVALLO} anno)"
         elif trig and (tema in temi_attivi):
             stato_lbl = "🔒 Tema Occupato"
+        elif trig and gelo_attivo:
+            stato_lbl = "🧊 Pausa Gelo"
         elif trig:
             stato_lbl = "🟢 SUPER-SPARK!"
         elif c > sma10 and chg >= 3.0 and vol_r >= 1.3 and 40.0 <= rsi <= 75.0:
@@ -1281,8 +1324,8 @@ def esegui_giro_stalla_eod(stato_raw, data_rif_iso=None, forza=False, info_fn=No
         if trig and (not pausa_anno) and (tk not in aperte) and (tema not in temi_attivi):
             candidati_buy.append((score_c, tk, tema, c, chg, vol_r, rsi, short_p, opt_st, s_dna_r, be_r, tp50_r, trail_r))
 
-    # 3) Apertura nuovi slot virtuali autoalimentati (SPY non ROSSO, slot < MAX_SLOT_STALLA, tetto max $ 4.000/slot)
-    if (not gia_eseguito_oggi) and spy_ok and candidati_buy:
+    # 3) Apertura nuovi slot virtuali autoalimentati (SPY non ROSSO, Termometro NON in Gelo <30%, slot < MAX_SLOT_STALLA)
+    if (not gia_eseguito_oggi) and spy_ok and (not gelo_attivo) and candidati_buy:
         candidati_buy.sort(reverse=True)
         for score_c, tk, tema, entry_p, chg, vol_r, rsi, short_p, opt_st, s_dna_r, be_r, tp50_r, trail_r in candidati_buy:
             if len(aperte) >= MAX_SLOT_STALLA:
@@ -1364,6 +1407,7 @@ def esegui_giro_stalla_eod(stato_raw, data_rif_iso=None, forza=False, info_fn=No
     stato["aggiornato_il"] = now_str
     stato["radar_eod"] = {
         "spy_stato": spy_stato,
+        "termometro_watchlist": termo_info,
         "rampa_lancio": rampa,
         "aggiornato_il": now_str,
     }
@@ -1679,6 +1723,14 @@ def render_pagina_cavalli_pazzi(
     _demo_cp = _is_demo_cp()
     agg_s = stato.get("aggiornato_il") or "Mai"
     spy_s = (stato.get("radar_eod") or {}).get("spy_stato") or "N/D"
+    _termo_cp = (stato.get("radar_eod") or {}).get("termometro_watchlist")
+    if not isinstance(_termo_cp, dict) or not _termo_cp.get("disponibile"):
+        _termo_cp = _risolvi_termometro_watchlist_cp({})
+    _termo_lbl_cp = (
+        ("🧊 Regime Difensivo" if _termo_cp.get("in_gelo") else ("🟡 Selettivo" if _termo_cp.get("zona") == "selettivo" else "🟢 Favorevole"))
+        if _demo_cp
+        else str(_termo_cp.get("badge") or "⚪ N/D")
+    )
     comm_attiva = float(stato.get("commissione_ordine_usd") if stato.get("commissione_ordine_usd") is not None else COMMISSIONE_ORDINE_USD)
     tetto_attivo = float(stato.get("tetto_max_slot_usd") if stato.get("tetto_max_slot_usd") is not None else TETTO_MAX_SLOT_USD)
     zainetto_attivo = float(stato.get("pool_minusvalenze") or 0.0)
@@ -1686,11 +1738,11 @@ def render_pagina_cavalli_pazzi(
     fisc_lbl = f"0% tasse (Zainetto Minus $ {zainetto_attivo:,.0f})" if zainetto_attivo > 0 else "Tasse 26% attive"
     _cp_tit_h = "🐎 Stalla Virtuale — Cavalli Pazzi $ 4.000" if _demo_cp else "🐎 Stalla Virtuale — Cavalli Pazzi $ 4.000 (2 Slot Autoalimentati • Fineco USD)"
     _cp_sub_h = (
-        f"🔒 Motore Proprietario MATRIX PRO — Regole e parametri operativi riservati &nbsp;|&nbsp; SPY: <b>{spy_s}</b> &nbsp;|&nbsp; 🕒 <b>{agg_s}</b>"
+        f"🔒 Motore Proprietario MATRIX PRO — Regole e parametri operativi riservati &nbsp;|&nbsp; SPY: <b>{spy_s}</b> &nbsp;|&nbsp; 🌡️ <b>{_termo_lbl_cp}</b> &nbsp;|&nbsp; 🕒 <b>{agg_s}</b>"
         if _demo_cp
         else (
             f"Regola <b>V5 Super-Spark + 🧬 DNA Totale (120gg)</b> (2 Slot Autoalimentati • tetto max <b>$ {tetto_attivo:,.0f}/slot</b> • Fineco <b>$ {comm_attiva:.2f}</b> • <b>{fisc_lbl}</b> • max 1/tema • max 2 corse/anno) "
-            f"&nbsp;|&nbsp; SPY: <b>{spy_s}</b> &nbsp;|&nbsp; 🕒 <b>{agg_s}</b>"
+            f"&nbsp;|&nbsp; SPY: <b>{spy_s}</b> &nbsp;|&nbsp; 🌡️ Watchlist: <b>{_termo_lbl_cp}</b> &nbsp;|&nbsp; 🕒 <b>{agg_s}</b>"
         )
     )
     st.markdown(
@@ -1700,6 +1752,20 @@ def render_pagina_cavalli_pazzi(
         f"<div style='font-size:0.84rem; color:#CBD5E1; margin-top:4px;'>{_cp_sub_h}</div></div>",
         unsafe_allow_html=True,
     )
+    if _termo_cp.get("in_gelo"):
+        _msg_gelo_cp = (
+            "🧊 <b>Scudo Macro Interno Attivo:</b> nuovi ingressi momentum temporaneamente sospesi per protezione capitale; gestione normale sulle posizioni già aperte."
+            if _demo_cp
+            else (
+                f"🧊 <b>SCUDO GELO WATCHLIST ATTIVO (MA10 {_termo_cp.get('pct_ma10', 0):.0f}% &lt; {SOGLIA_GELO_TERMOMETRO_CP:.0f}% sopra SMA 50):</b> "
+                f"nuovi lanci momentum in pausa finché la temperatura interna non risale sopra il 30%; trailing e target attivi normalmente sui cavalli in corsa."
+            )
+        )
+        st.markdown(
+            f"<div style='background:#0F2436; border:1px solid #38BDF8; border-left:5px solid #38BDF8; "
+            f"border-radius:10px; padding:0.65rem 1.0rem; margin:0 0 0.75rem 0; color:#E0F2FE; font-size:0.86rem;'>{_msg_gelo_cp}</div>",
+            unsafe_allow_html=True,
+        )
 
     # Banner promemoria leggero Revisione Semestrale (solo 1–15 Gen / 1–15 Lug, 0 ms, 0 chiamate API)
     _mostra_rev, _cod_sem, _lbl_sem = _verifica_finestra_revisione_semestrale(stato)

@@ -1096,12 +1096,14 @@ def _formatta_msg_palestra_telegram(ev, capitale_att):
     tk = str(ev.get("ticker") or "")
     cur = str(ev.get("currency") or "USD").upper()
     simb = "$" if cur == "USD" else "€"
+    sid_ev = ev.get("slot_id")
+    slot_tag = f" [Slot {sid_ev}]" if sid_ev else ""
 
     if tipo in ("APERTURA_T1", "APERTURA"):
         el_tag = " 💎 ELITE TN" if ev.get("elite_tn") else ""
         dna_v = float(ev.get("dna_pct") or 10.0)
         return (
-            f"🧪 <b>PALESTRA FINECO USD A5 DNA — 🟢 ENTRATA T1 (1/3)</b>\n"
+            f"🧪 <b>PALESTRA FINECO USD A5 DNA{slot_tag} — 🟢 ENTRATA T1 (1/3)</b>\n"
             f"🚀 <b>{tk}</b>{el_tag} (🧬 DNA {dna_v:.1f}% • Sconto {float(ev.get('dd60_pct') or 0):+.1f}%)\n"
             f"📥 T1: <b>{simb}{float(ev.get('entry_nat') or 0):.2f}</b> ({_usd_it(ev.get('investito_eur') or 0)}) | "
             f"🏁 Target +15%: <b>{simb}{float(ev.get('target_15_nat') or 0):.2f}</b>\n"
@@ -1235,6 +1237,9 @@ def esegui_palestra_staffetta_eod(bot_token, profili_attivi, forza=False, data_r
         return False
 
     tks_dl = set(wl_tks) | {"SPY", "^VIX"}
+    for _sl_o in (trk.get("slots_attivi") or []):
+        if isinstance(_sl_o, dict) and _sl_o.get("ticker"):
+            tks_dl.add(str(_sl_o["ticker"]).strip().upper())
     tr_att = trk.get("trade_attivo")
     if isinstance(tr_att, dict) and tr_att.get("ticker"):
         tks_dl.add(str(tr_att["ticker"]).strip().upper())
@@ -1286,6 +1291,8 @@ def esegui_palestra_staffetta_eod(bot_token, profili_attivi, forza=False, data_r
         eurusd_rate=eurusd,
         target_pedina_eur=float(trk.get("capitale_attuale") or 3000.0),
         vix_val=vix_now,
+        max_slot=int(trk.get("max_slot") or 1),
+        commissione_usd=float(trk.get("commissione_ordine_usd") if trk.get("commissione_ordine_usd") is not None else 12.95),
     )
 
     nuovo_trk, modificato, eventi = stn.aggiorna_palestra_virtuale(
@@ -1313,6 +1320,7 @@ def esegui_palestra_staffetta_eod(bot_token, profili_attivi, forza=False, data_r
         "rampa_lancio": staff_res.get("rampa_lancio") or [],
         "fortezze_valide": staff_res.get("fortezze_valide") or [],
         "stats": staff_res.get("stats") or {},
+        "termometro_watchlist": staff_res.get("termometro_watchlist"),
         "aggiornato_il": _now_italia().strftime("%d/%m/%Y %H:%M"),
     }
     if radar_eod_snap != trk.get("radar_eod"):
@@ -1334,14 +1342,23 @@ def esegui_palestra_staffetta_eod(bot_token, profili_attivi, forza=False, data_r
         print(f"[PALESTRA] Nessuna variazione da salvare (SPY={spy_stato}).")
 
     # Invia eventuali notifiche Telegram SOLO a Fabio (mai a Lisi/Alessia)
+    inviati_tg = 0
     fabio_entry = (profili_attivi or {}).get("fabio")
     if eventi and bot_token and fabio_entry:
         _, cid_fabio = fabio_entry
         for ev in eventi:
-            msg = _formatta_msg_palestra_telegram(ev, nuovo_trk.get("capitale_attuale", 1000.0))
+            msg = _formatta_msg_palestra_telegram(ev, nuovo_trk.get("capitale_attuale", 3000.0))
             if msg:
                 ok_tg = _invia_telegram(bot_token, cid_fabio, msg)
+                if ok_tg:
+                    inviati_tg += 1
                 print(f"[PALESTRA] Telegram Fabio ({ev.get('tipo')} {ev.get('ticker')}): {'OK' if ok_tg else 'ERRORE'}")
+
+    if inviati_tg > 0:
+        st_tmp = _carica_json(STATE_FILE.name, {})
+        if isinstance(st_tmp, dict):
+            st_tmp.setdefault("fabio", {})["ultimo_evento_eod_data"] = oggi_iso
+            _salva_stato(st_tmp)
 
     return modificato
 
@@ -1439,6 +1456,7 @@ def esegui_stalla_cavalli_eod(bot_token, profili_attivi, forza=False, data_rif_i
     else:
         print("[CAVALLI] Nessuna variazione da salvare.")
 
+    inviati_cp = 0
     fabio_entry = (profili_attivi or {}).get("fabio")
     if eventi and bot_token and fabio_entry:
         _, cid_fabio = fabio_entry
@@ -1447,8 +1465,90 @@ def esegui_stalla_cavalli_eod(bot_token, profili_attivi, forza=False, data_rif_i
             msg = _formatta_msg_cavalli_telegram(ev, val_tot)
             if msg:
                 ok_tg = _invia_telegram(bot_token, cid_fabio, msg)
+                if ok_tg:
+                    inviati_cp += 1
                 print(f"[CAVALLI] Telegram Fabio ({ev.get('tipo')} {ev.get('ticker')}): {'OK' if ok_tg else 'ERRORE'}")
+    if inviati_cp > 0:
+        oggi_cp_iso = str(data_rif_iso or nuovo_s.get("ultima_data_eod") or _now_italia().strftime("%Y-%m-%d"))[:10]
+        st_tmp = _carica_json(STATE_FILE.name, {})
+        if isinstance(st_tmp, dict):
+            st_tmp.setdefault("fabio", {})["ultimo_evento_eod_data"] = oggi_cp_iso
+            _salva_stato(st_tmp)
     return modificato
+
+
+def _invia_heartbeat_serale_tutto_ok(bot_token, state, profili_attivi, target_iso):
+    """
+    Se il controllo EOD della seduta USA target_iso è stato completato sia su Palestra sia su Cavalli Pazzi
+    e NON è scattata alcuna operazione/notifica EOD, invia 1 solo messaggio serale di conferma a Fabio
+    così ha sempre la certezza che MATRIX è attivo e presidia il mercato.
+    """
+    fabio_entry = (profili_attivi or {}).get("fabio")
+    if not bot_token or not fabio_entry or not target_iso:
+        return False
+    if not isinstance(state, dict):
+        return False
+
+    f_st = state.setdefault("fabio", {})
+    if str(f_st.get("ultimo_heartbeat_eod") or "") >= target_iso:
+        return False
+
+    # Ricarica da disco per vedere anche eventuali flag scritti dalle funzioni EOD
+    st_disk = _carica_json(STATE_FILE.name, {})
+    ult_ev_disk = str(((st_disk or {}).get("fabio") or {}).get("ultimo_evento_eod_data") or "")
+    ult_ev_mem = str(f_st.get("ultimo_evento_eod_data") or "")
+    if ult_ev_disk >= target_iso or ult_ev_mem >= target_iso:
+        f_st["ultimo_evento_eod_data"] = max(ult_ev_disk, ult_ev_mem)
+        f_st["ultimo_heartbeat_eod"] = target_iso
+        return True
+
+    trk_pal = _carica_json(STAFFETTA_TRACKER_FILE.name, {})
+    trk_cav = _carica_json(CAVALLI_TRACKER_FILE.name, {})
+    chk_pal = str((trk_pal or {}).get("ultimo_check_data") or "")[:10]
+    chk_cav = str((trk_cav or {}).get("ultima_data_eod") or "")[:10]
+    if chk_pal < target_iso or chk_cav < target_iso:
+        # Attende che entrambi i check EOD della seduta siano registrati
+        return False
+
+    termo_d = (((trk_pal or {}).get("radar_eod") or {}).get("termometro_watchlist")) or (
+        ((trk_cav or {}).get("radar_eod") or {}).get("termometro_watchlist")
+    )
+    termo_txt = str((termo_d or {}).get("badge") or "N/D") if isinstance(termo_d, dict) else "N/D"
+
+    # Sintesi posizioni aperte Palestra
+    slots_p = list((trk_pal or {}).get("slots_attivi") or [])
+    if (not slots_p) and isinstance((trk_pal or {}).get("trade_attivo"), dict) and trk_pal["trade_attivo"].get("ticker"):
+        slots_p = [trk_pal["trade_attivo"]]
+    max_sl_p = int((trk_pal or {}).get("max_slot") or 1)
+    if slots_p:
+        pal_pos_txt = ", ".join([f"{s.get('ticker')} (T{int(s.get('tranche_corrente') or 1)}/3 • {float(s.get('pnl_live_pct') or 0):+.1f}%)" for s in slots_p])
+        pal_riga = f"{len(slots_p)}/{max_sl_p} slot attivi: <b>{pal_pos_txt}</b>"
+    else:
+        pal_riga = f"0/{max_sl_p} slot attivi (in attesa in cassa)"
+
+    # Sintesi posizioni aperte Cavalli Pazzi
+    ap_c = (trk_cav or {}).get("posizioni_aperte") or {}
+    if isinstance(ap_c, dict) and ap_c:
+        cav_pos_txt = ", ".join([f"{k}" for k in sorted(ap_c.keys())])
+        cav_riga = f"{len(ap_c)}/2 in corsa: <b>{cav_pos_txt}</b>"
+    else:
+        cav_riga = "0/2 in corsa (nessun Super-Spark oggi)"
+
+    _, cid_fabio = fabio_entry
+    now_lbl = _now_italia().strftime("%d/%m/%Y %H:%M")
+    msg_hb = (
+        f"✅ <b>MATRIX PRO — Check Serale Tutto OK ({now_lbl})</b>\n"
+        f"Controllo automatico EOD completato sulla seduta <b>{target_iso}</b>: "
+        f"<b>nessuna operazione richiesta stasera</b> (condizioni di ingresso/uscita non presenti).\n"
+        f"• 🌡️ Watchlist: <b>{termo_txt}</b>\n"
+        f"• 🧪 Palestra: {pal_riga}\n"
+        f"• 🐎 Cavalli Pazzi: {cav_riga}"
+    )
+    if _invia_telegram(bot_token, cid_fabio, msg_hb):
+        f_st["ultimo_heartbeat_eod"] = target_iso
+        print(f"[HEARTBEAT EOD] Messaggio serale 'Tutto OK' inviato a Fabio per seduta {target_iso}.")
+        return True
+    return False
 
 
 def _recupera_cavalli_se_mancante(bot_token, profili_attivi, now_it):
@@ -1545,6 +1645,9 @@ def main():
                 # Paracadute anti-ritardo GitHub Actions (es. cron notturno alle 04:26 o dopo le 22:35)
                 _recupera_palestra_se_mancante(bot_token, profili_attivi, now_it)
                 _recupera_cavalli_se_mancante(bot_token, profili_attivi, now_it)
+                st_para = _carica_json(STATE_FILE.name, {})
+                if isinstance(st_para, dict) and _invia_heartbeat_serale_tutto_ok(bot_token, st_para, profili_attivi, _ultima_seduta_usa_conclusa_iso(now_it)):
+                    _salva_stato(st_para)
                 print(f"[AUTO] {now_it.strftime('%H:%M')} italiane fuori fascia Wall Street: uscita.")
                 return 0
     elif mode_eff == "intraday":
@@ -1563,6 +1666,8 @@ def main():
         if hm >= inizio_eod:
             esegui_palestra_staffetta_eod(bot_token, profili_attivi, forza=False, data_rif_iso=oggi_d.isoformat())
             esegui_stalla_cavalli_eod(bot_token, profili_attivi, forza=False, data_rif_iso=oggi_d.isoformat())
+            if _invia_heartbeat_serale_tutto_ok(bot_token, state, profili_attivi, oggi_d.isoformat()):
+                mod = True
     elif mode_eff == "sabato":
         mod = esegui_report_sabato(bot_token, state, profili_attivi, forza=(args.mode == "sabato"))
         _recupera_palestra_se_mancante(bot_token, profili_attivi, now_it)

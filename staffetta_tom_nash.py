@@ -61,6 +61,9 @@ PESI_TRANCHE = (1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0)
 
 TARGET_PEDINA_DEFAULT_EUR = 3000.0
 SOGLIA_MIN_FONTE_A_EUR = 100.0
+MAX_SLOT_PALESTRA_DEFAULT = 1
+SOGLIA_GELO_TERMOMETRO_PCT = 30.0        # Sotto il 30% (MA10 Watchlist > SMA 50) segnala Gelo Sistemico
+
 
 
 def _safe_float(val, default=None):
@@ -117,6 +120,7 @@ def _calcola_indicatori_a5(df):
         return None
 
     d["EMA_10"] = d["Close"].ewm(span=10, adjust=False).mean()
+    d["EMA_10_3G"] = d["EMA_10"].shift(3)
     d["SMA_50"] = d["Close"].rolling(window=50, min_periods=30).mean()
     d["SMA_200"] = d["Close"].rolling(window=200, min_periods=100).mean()
     d["HI_60"] = d["High"].shift(1).rolling(window=60, min_periods=20).max()
@@ -222,11 +226,17 @@ def _valuta_riga_trigger_a5(r, prev_r):
         out["svolta_ok"] = svolta
 
         if in_sconto and anti_pallone and svolta:
-            sc_raw = abs(dd60) * 1.5 + max(0.0, rsi - rsi_m) + min(25.0, max(0.0, vol_r) * 5.0)
+            # Spareggio coda RANK_CAP anti-coltello (cap DD60 a 22% + inclinazione EMA 10 + vicinanza SMA 50)
+            sc_raw = min(abs(dd60), 22.0) * 1.5 + max(0.0, rsi - rsi_m) + min(25.0, max(0.0, vol_r) * 5.0)
+            if "EMA_10_3G" in r and pd.notna(r["EMA_10_3G"]) and ema10 > float(r["EMA_10_3G"]):
+                sc_raw += 8.0
+            if sma50 > 0:
+                dist50_abs = abs(((c / sma50) - 1.0) * 100.0)
+                sc_raw += max(0.0, 12.0 - dist50_abs * 0.75)
             out["pronto_t1"] = True
             out["score_raw"] = round(sc_raw, 2)
             # Normalizzazione leggibile 0..100 per la scheda UI
-            out["staffetta_score"] = int(max(55, min(100, round(48.0 + sc_raw * 0.72))))
+            out["staffetta_score"] = int(max(55, min(100, round(48.0 + sc_raw * 0.68))))
         elif in_sconto and anti_pallone:
             # In sconto reale, ma manca ancora la candela di svolta
             manca = []
@@ -305,6 +315,106 @@ def calcola_piano_pedina_staffetta(
     }
 
 
+def calcola_termometro_interno_watchlist(ohlc_map, tickers=None, soglia_gelo=SOGLIA_GELO_TERMOMETRO_PCT):
+    """
+    Calcola a 0 ms (sugli OHLC già in memoria, zero chiamate API) la Temperatura Interna della Watchlist:
+    - pct_oggi: % titoli validi con Close > SMA 50 sull'ultima seduta
+    - pct_ma10: media mobile a 10 sedute della % titoli sopra SMA 50 (usata per lo Scudo Gelo < 30%)
+    - n_sconto_15 / n_crollo_25: conteggio titoli in sconto (DD60 <= -15% e <= -25%)
+    """
+    escl_idx = {"SPY", "QQQ", "^VIX", "VIX"}
+    if tickers:
+        lista_t = [str(t).strip().upper() for t in tickers if str(t).strip() and str(t).strip().upper() not in escl_idx]
+    elif isinstance(ohlc_map, dict):
+        lista_t = [str(t).strip().upper() for t in ohlc_map.keys() if str(t).strip() and str(t).strip().upper() not in escl_idx]
+    else:
+        lista_t = []
+
+    serie_flags = []
+    n_validi = 0
+    n_sopra_oggi = 0
+    n_sconto_15 = 0
+    n_crollo_25 = 0
+
+    for tk in dict.fromkeys(lista_t):
+        df = (ohlc_map or {}).get(tk) if isinstance(ohlc_map, dict) else None
+        if df is None or not isinstance(df, pd.DataFrame) or len(df) < 35 or "Close" not in df.columns:
+            continue
+        c_s = pd.to_numeric(df["Close"], errors="coerce").dropna()
+        if len(c_s) < 35:
+            continue
+        sma50_s = c_s.rolling(window=50, min_periods=30).mean()
+        if pd.isna(sma50_s.iloc[-1]) or float(sma50_s.iloc[-1]) <= 0:
+            continue
+        n_validi += 1
+        c_last = float(c_s.iloc[-1])
+        if c_last > float(sma50_s.iloc[-1]):
+            n_sopra_oggi += 1
+        # Ultime 10 sedute per la media mobile MA10 del Termometro
+        tail_c = c_s.tail(10)
+        tail_m = sma50_s.reindex(tail_c.index)
+        fl = (tail_c > tail_m).astype(float)
+        serie_flags.append(fl.reset_index(drop=True))
+
+        if "High" in df.columns:
+            h_s = pd.to_numeric(df["High"], errors="coerce").dropna()
+            if len(h_s) >= 20:
+                hi60 = float(h_s.iloc[:-1].tail(60).max()) if len(h_s) > 1 else float(h_s.iloc[-1])
+                if hi60 > 0:
+                    dd60 = ((c_last / hi60) - 1.0) * 100.0
+                    if dd60 <= -15.0:
+                        n_sconto_15 += 1
+                    if dd60 <= -25.0:
+                        n_crollo_25 += 1
+
+    if n_validi == 0:
+        return {
+            "disponibile": False,
+            "n_validi": 0,
+            "n_sopra_sma50": 0,
+            "pct_oggi": 50.0,
+            "pct_ma10": 50.0,
+            "n_sconto_15": 0,
+            "n_crollo_25": 0,
+            "soglia_gelo": float(soglia_gelo),
+            "in_gelo": False,
+            "zona": "neutro",
+            "badge": "⚪ Termometro N/D",
+        }
+
+    pct_oggi = round((n_sopra_oggi / float(n_validi)) * 100.0, 1)
+    if serie_flags:
+        mat = pd.concat(serie_flags, axis=1)
+        pct_ma10 = round(float(mat.mean(axis=1).mean() * 100.0), 1)
+    else:
+        pct_ma10 = pct_oggi
+
+    in_gelo = bool(n_validi >= 8 and pct_ma10 < float(soglia_gelo))
+    if in_gelo:
+        zona = "gelo"
+        badge = f"🧊 GELO {pct_oggi:.0f}% (MA10 {pct_ma10:.0f}%)"
+    elif pct_ma10 < 50.0:
+        zona = "selettivo"
+        badge = f"🟡 SELETTIVO {pct_oggi:.0f}% (MA10 {pct_ma10:.0f}%)"
+    else:
+        zona = "favorevole"
+        badge = f"🟢 FAVOREVOLE {pct_oggi:.0f}% (MA10 {pct_ma10:.0f}%)"
+
+    return {
+        "disponibile": True,
+        "n_validi": n_validi,
+        "n_sopra_sma50": n_sopra_oggi,
+        "pct_oggi": pct_oggi,
+        "pct_ma10": pct_ma10,
+        "n_sconto_15": n_sconto_15,
+        "n_crollo_25": n_crollo_25,
+        "soglia_gelo": float(soglia_gelo),
+        "in_gelo": in_gelo,
+        "zona": zona,
+        "badge": badge,
+    }
+
+
 # ==============================================================================
 # MOTORE RADAR GIORNALIERO — MODELLO A5 DNA (PANCHINA PRONTA + AVVICINAMENTO)
 # ==============================================================================
@@ -326,6 +436,9 @@ def valuta_staffetta_tom_nash(
     cooldown_tickers=None,
     target_pedina_eur=TARGET_PEDINA_DEFAULT_EUR,
     vix_val=None,
+    max_slot=MAX_SLOT_PALESTRA_DEFAULT,
+    commissione_usd=COMMISSIONE_ORDINE_FINECO_USD,
+    max_prezzo_azione_usd=None,
 ):
     """
     Scansiona la Watchlist secondo il Modello A5 DNA:
@@ -359,8 +472,20 @@ def valuta_staffetta_tom_nash(
         "passa_cancello2_sma200": 0,          # Alias retrocompatibile (= passa_cancello1_dna)
         "passa_cancello2_qualita_candela": 0, # Alias retrocompatibile (= passa_cancello2_sconto)
         "esclusi_trimestrali": 0,
+        "esclusi_prezzo_azione": 0,
         "super_segnali_trovati": 0,
     }
+
+    # Budget netto di una singola tranche T1 per verifica acquisto >= 1 azione intera su Fineco/Directa
+    n_sl_eff = max(1, min(2, int(max_slot or 1)))
+    comm_eff = max(0.0, float(commissione_usd if commissione_usd is not None else COMMISSIONE_ORDINE_FINECO_USD))
+    cap_per_slot = max(300.0, float(target_pedina_eur or TARGET_PEDINA_DEFAULT_EUR) / float(n_sl_eff))
+    soglia_prezzo_intera = (
+        float(max_prezzo_azione_usd)
+        if (max_prezzo_azione_usd is not None and float(max_prezzo_azione_usd) > 0)
+        else max(50.0, round((cap_per_slot * PESI_TRANCHE[0]) - comm_eff, 2))
+    )
+    termometro_wl = calcola_termometro_interno_watchlist(ohlc_map, tickers=watchlist_tickers)
 
     campioni = []
     in_avvicinamento = []
@@ -454,6 +579,30 @@ def valuta_staffetta_tom_nash(
         target_nat = round(p_now * (1.0 + TARGET_STAFFETTA_PCT / 100.0), 2)
 
         if ev_a5["pronto_t1"] and (not panico_vix):
+            # Verifica acquisto >= 1 azione intera su Fineco/Directa (evita titoli da $ 2.000/$ 5.000 su tranche piccole)
+            p_usd_chk = p_now if currency == "USD" else (p_now * conv_default)
+            if p_usd_chk > soglia_prezzo_intera:
+                stats_cancelli["esclusi_prezzo_azione"] += 1
+                in_avvicinamento.append({
+                    "ticker": tk,
+                    "rampa_score": round(ev_a5["score_raw"], 1),
+                    "prezzo_nat": round(p_now, 2),
+                    "prezzo_eur": round(p_now / conv, 2),
+                    "var_oggi_pct": var_oggi,
+                    "rsi": rsi_now,
+                    "rsi_min10": rsi_m10,
+                    "dd60_pct": dd60,
+                    "dna_pct": dna_cl,
+                    "ema10_nat": ema10_now,
+                    "currency": currency,
+                    "s_score": s_sc,
+                    "elite_tn": elite_tn,
+                    "dist_sma50_pct": dist_sma50,
+                    "dist_sma200_pct": dist_sma200,
+                    "giorni_utili": int(gg_ut) if gg_ut is not None else None,
+                    "motivo": f"⏸️ 1 azione (${p_usd_chk:,.0f}) supera la singola tranche T1 (${soglia_prezzo_intera:,.0f} netti): non acquistabile intera",
+                })
+                continue
             if blocco_utili:
                 stats_cancelli["esclusi_trimestrali"] += 1
                 in_avvicinamento.append({
@@ -555,7 +704,7 @@ def valuta_staffetta_tom_nash(
     in_avvicinamento.sort(key=lambda x: (-x["rampa_score"], -x["s_score"], x["ticker"]))
 
     campione_top = campioni[0] if campioni else None
-    panchina_top3 = campioni[:3]
+    panchina_top3 = campioni[:4]
     rampa_top5 = in_avvicinamento[:5]
 
     pedina = calcola_piano_pedina_staffetta(
@@ -596,6 +745,8 @@ def valuta_staffetta_tom_nash(
         "fortezze_valide": sorted(fortezze_valide),
         "pedina": pedina,
         "stats": stats_cancelli,
+        "termometro_watchlist": termometro_wl,
+        "soglia_prezzo_intera_usd": soglia_prezzo_intera,
     }
 
 
@@ -720,21 +871,26 @@ def stato_iniziale_palestra(
     capitale_iniziale=CAPITALE_DEFAULT_PALESTRA_USD,
     commissione_usd=COMMISSIONE_ORDINE_FINECO_USD,
     zainetto_minus_usd=ZAINETTO_MINUS_DEFAULT_USD,
+    max_slot=MAX_SLOT_PALESTRA_DEFAULT,
 ):
-    """Restituisce la struttura JSON pulita iniziale per staffetta_tracker.json (v2_a5_dna • Fineco USD)."""
+    """Restituisce la struttura JSON pulita iniziale per staffetta_tracker.json (v2_a5_dna • Fineco USD • 1 o 2 Slot)."""
     cap = round(float(capitale_iniziale or CAPITALE_DEFAULT_PALESTRA_USD), 2)
     comm = round(max(0.0, float(commissione_usd if commissione_usd is not None else COMMISSIONE_ORDINE_FINECO_USD)), 2)
     zain = round(max(0.0, float(zainetto_minus_usd if zainetto_minus_usd is not None else ZAINETTO_MINUS_DEFAULT_USD)), 2)
+    n_sl = max(1, min(2, int(max_slot or MAX_SLOT_PALESTRA_DEFAULT)))
     return {
         "schema_version": SCHEMA_VERSION_PALESTRA,
         "valuta": VALUTA_PALESTRA,
+        "max_slot": n_sl,
         "capitale_iniziale": cap,
         "capitale_attuale": cap,
         "cassa_libera": cap,
+        "cassa_non_assegnata": cap,
         "commissione_ordine_usd": comm,
         "pool_minusvalenze": zain,
         "tasse_pagate_tot": 0.0,
         "commissioni_tot": 0.0,
+        "slots_attivi": [],
         "trade_attivo": None,
         "storico": [],
         "ultimo_check_data": "",
@@ -745,9 +901,8 @@ def stato_iniziale_palestra(
 def _normalizza_tracker_palestra(tracker_data):
     """
     Normalizza e mette in sicurezza la struttura letta da staffetta_tracker.json.
-    - Auto-migrazione pulita da vecchio tracker v1 vuoto (€ 1.000) -> v2_a5_dna $ 3.000 Fineco USD.
-    - Auto-migrazione trasparente da v2 EUR -> Fineco Multicurrency USD ($ 12,95 + Zainetto $ 10.000)
-      preservando integralmente l'eventuale trade aperto (es. META) e lo storico.
+    - Supporta 1 o 2 Slot (A5 DNA Puro 33/33/34%) mantenendo sincronizzati slots_attivi e trade_attivo.
+    - Preserva SEMPRE eventuali posizioni aperte (es. META) e lo storico.
     """
     base = stato_iniziale_palestra(CAPITALE_DEFAULT_PALESTRA_USD)
     if not isinstance(tracker_data, dict):
@@ -755,8 +910,32 @@ def _normalizza_tracker_palestra(tracker_data):
 
     schema = str(tracker_data.get("schema_version") or "").strip()
     valuta_raw = str(tracker_data.get("valuta") or "").strip().upper()
+
+    # Raccoglie posizioni aperte sia da slots_attivi (nuovo multi-slot) sia da trade_attivo (legacy singolo slot)
+    slots_raw = tracker_data.get("slots_attivi")
     tr_raw = tracker_data.get("trade_attivo")
-    has_trade = bool(isinstance(tr_raw, dict) and tr_raw.get("ticker"))
+    slots_clean = []
+    visti_tk = set()
+    if isinstance(slots_raw, list):
+        for idx_s, s_item in enumerate(slots_raw, start=1):
+            if isinstance(s_item, dict) and s_item.get("ticker"):
+                tk_s = str(s_item["ticker"]).strip().upper()
+                if tk_s and tk_s not in visti_tk:
+                    cp_s = dict(s_item)
+                    cp_s["ticker"] = tk_s
+                    cp_s["slot_id"] = int(cp_s.get("slot_id") or idx_s)
+                    slots_clean.append(cp_s)
+                    visti_tk.add(tk_s)
+    if isinstance(tr_raw, dict) and tr_raw.get("ticker"):
+        tk_t = str(tr_raw["ticker"]).strip().upper()
+        if tk_t and tk_t not in visti_tk:
+            cp_t = dict(tr_raw)
+            cp_t["ticker"] = tk_t
+            cp_t["slot_id"] = int(cp_t.get("slot_id") or 1)
+            slots_clean.insert(0, cp_t)
+            visti_tk.add(tk_t)
+
+    has_trade = len(slots_clean) > 0
     stor_raw = tracker_data.get("storico")
     has_storico = bool(isinstance(stor_raw, list) and len(stor_raw) > 0)
     cap_in_raw = _safe_float(tracker_data.get("capitale_iniziale"), CAPITALE_DEFAULT_PALESTRA_USD) or CAPITALE_DEFAULT_PALESTRA_USD
@@ -770,9 +949,14 @@ def _normalizza_tracker_palestra(tracker_data):
             out["radar_eod"] = dict(rad)
         return out
 
+    n_slot_cfg = max(1, min(2, int(_safe_float(tracker_data.get("max_slot"), 1) or 1)))
+    if len(slots_clean) > n_slot_cfg:
+        n_slot_cfg = min(2, len(slots_clean))
+
     out = dict(base)
     out["schema_version"] = SCHEMA_VERSION_PALESTRA
     out["valuta"] = VALUTA_PALESTRA
+    out["max_slot"] = n_slot_cfg
     out["capitale_iniziale"] = round(cap_in_raw, 2)
     out["capitale_attuale"] = round(_safe_float(tracker_data.get("capitale_attuale"), out["capitale_iniziale"]) or out["capitale_iniziale"], 2)
 
@@ -781,29 +965,75 @@ def _normalizza_tracker_palestra(tracker_data):
 
     pool_raw = _safe_float(tracker_data.get("pool_minusvalenze"), None)
     if valuta_raw != VALUTA_PALESTRA and (pool_raw is None or pool_raw <= 0.0):
-        # Prima migrazione da EUR -> Fineco USD: attiva lo Zainetto Minusvalenze predefinito ($ 10.000)
         out["pool_minusvalenze"] = ZAINETTO_MINUS_DEFAULT_USD
     else:
         out["pool_minusvalenze"] = round(max(0.0, pool_raw if pool_raw is not None else ZAINETTO_MINUS_DEFAULT_USD), 2)
 
     out["tasse_pagate_tot"] = round(max(0.0, _safe_float(tracker_data.get("tasse_pagate_tot"), 0.0) or 0.0), 2)
     out["commissioni_tot"] = round(max(0.0, _safe_float(tracker_data.get("commissioni_tot"), 0.0) or 0.0), 2)
-    out["trade_attivo"] = dict(tr_raw) if has_trade else None
 
-    if out["trade_attivo"] is not None:
-        c_ris = _safe_float(out["trade_attivo"].get("cassa_riserva_eur"), None)
-        if c_ris is not None:
-            out["cassa_libera"] = round(max(0.0, c_ris), 2)
-        else:
-            out["cassa_libera"] = round(max(0.0, _safe_float(tracker_data.get("cassa_libera"), 0.0) or 0.0), 2)
+    out["slots_attivi"] = slots_clean[:2]
+    out["trade_attivo"] = dict(out["slots_attivi"][0]) if out["slots_attivi"] else None
+
+    # Contabilità cassa multi-slot: cassa_riserva dei singoli slot + cassa_non_assegnata per gli slot liberi
+    impegnato_slots = 0.0
+    riserva_slots_tot = 0.0
+    for s_tr in out["slots_attivi"]:
+        inv_s = max(0.0, _safe_float(s_tr.get("investito_eur"), 0.0) or 0.0)
+        comm_s = max(0.0, _safe_float(s_tr.get("comm_entrata_eur"), out["commissione_ordine_usd"]) or 0.0)
+        ris_s = max(0.0, _safe_float(s_tr.get("cassa_riserva_eur"), 0.0) or 0.0)
+        impegnato_slots += (inv_s + comm_s + ris_s)
+        riserva_slots_tot += ris_s
+
+    cassa_non_ass_raw = _safe_float(tracker_data.get("cassa_non_assegnata"), None)
+    if cassa_non_ass_raw is not None:
+        cassa_non_ass = round(max(0.0, cassa_non_ass_raw), 2)
     else:
-        out["cassa_libera"] = out["capitale_attuale"]
+        cassa_non_ass = round(max(0.0, out["capitale_attuale"] - impegnato_slots), 2)
+
+    out["cassa_non_assegnata"] = cassa_non_ass
+    out["cassa_libera"] = round(riserva_slots_tot + cassa_non_ass, 2)
 
     out["storico"] = [dict(x) for x in stor_raw if isinstance(x, dict)] if isinstance(stor_raw, list) else []
     out["ultimo_check_data"] = str(tracker_data.get("ultimo_check_data") or "").strip()
     rad = tracker_data.get("radar_eod")
     out["radar_eod"] = dict(rad) if isinstance(rad, dict) else None
     return out
+
+
+def aggiorna_configurazione_palestra(
+    tracker_data,
+    nuovo_budget=None,
+    nuovo_max_slot=None,
+    nuova_commissione_usd=None,
+    nuovo_zainetto_usd=None,
+):
+    """
+    Aggiorna Budget, Numero Slot (1 o 2), Commissione Fineco e Zainetto Minusvalenze
+    SENZA MAI cancellare le posizioni aperte (slots_attivi / trade_attivo) né lo storico!
+    """
+    st = _normalizza_tracker_palestra(tracker_data)
+    if nuova_commissione_usd is not None:
+        st["commissione_ordine_usd"] = round(max(0.0, float(nuova_commissione_usd)), 2)
+    if nuovo_zainetto_usd is not None:
+        st["pool_minusvalenze"] = round(max(0.0, float(nuovo_zainetto_usd)), 2)
+    if nuovo_max_slot is not None:
+        n_req = max(1, min(2, int(nuovo_max_slot)))
+        # Non scende mai sotto il numero di posizioni già aperte in corso
+        st["max_slot"] = max(n_req, len(st["slots_attivi"]))
+    if nuovo_budget is not None:
+        bg_new = round(max(300.0, float(nuovo_budget)), 2)
+        delta_bg = round(bg_new - float(st["capitale_iniziale"]), 2)
+        st["capitale_iniziale"] = bg_new
+        st["capitale_attuale"] = round(max(300.0, float(st["capitale_attuale"]) + delta_bg), 2)
+        # Se aumenta il budget, i nuovi dollari vanno in cassa_non_assegnata pronti per il 2° slot (o prossimo ciclo)
+        # Se diminuisce il budget, riduce solo la cassa non assegnata senza toccare la riserva T2/T3 dei trade già aperti!
+        st["cassa_non_assegnata"] = round(max(0.0, float(st["cassa_non_assegnata"]) + delta_bg), 2)
+
+    riserva_slots_tot = sum(max(0.0, _safe_float(x.get("cassa_riserva_eur"), 0.0) or 0.0) for x in st["slots_attivi"])
+    st["cassa_libera"] = round(riserva_slots_tot + float(st["cassa_non_assegnata"]), 2)
+    st["trade_attivo"] = dict(st["slots_attivi"][0]) if st["slots_attivi"] else None
+    return st
 
 
 def _giorni_trascorsi(data_start_iso, data_end_iso):
@@ -859,20 +1089,25 @@ def _calcola_netto_chiusura_tranche(
 
 def calcola_kpi_palestra(tracker_data, ohlc_map=None, eurusd_rate=1.10):
     """
-    Calcola tutti i KPI live della Nuova Palestra Modello A5 DNA:
-    capitale iniziale, realizzato, valore totale live (cassa riserva + valore posizione netta),
-    P&L netto, Win Rate, durata media e dettagli delle 3 tranche del trade aperto.
+    Calcola tutti i KPI live della Nuova Palestra Modello A5 DNA (1 o 2 Slot):
+    capitale iniziale, realizzato, valore totale live (cassa non assegnata + riserve slot + incasso netto posizioni),
+    P&L netto, Win Rate, durata media e dettagli live di tutti gli slot aperti (slots_live + trade_live).
     """
     st = _normalizza_tracker_palestra(tracker_data)
     cap_init = st["capitale_iniziale"]
     cap_att = st["capitale_attuale"]
     storico = st["storico"]
-    tr = dict(st["trade_attivo"]) if isinstance(st["trade_attivo"], dict) else None
+    max_slot = int(st.get("max_slot") or 1)
+    comm_att = float(st.get("commissione_ordine_usd") if st.get("commissione_ordine_usd") is not None else COMMISSIONE_ORDINE_FINECO_USD)
+    pool_rem = float(st.get("pool_minusvalenze") or 0.0)
 
-    trade_live = None
-    valore_totale = cap_att
-    if tr is not None:
+    slots_live = []
+    val_slots_tot = 0.0
+    for idx_s, tr_in in enumerate(st.get("slots_attivi") or [], start=1):
+        tr = dict(tr_in)
         tk = str(tr.get("ticker") or "").strip().upper()
+        if not tk:
+            continue
         pmc_nat = _safe_float(tr.get("pmc_nat"), _safe_float(tr.get("entry_nat"), 0.0)) or 0.0
         primo_nat = _safe_float(tr.get("primo_entry_nat"), pmc_nat) or pmc_nat
         p_live_nat = _safe_float(tr.get("prezzo_live_nat"), pmc_nat) or pmc_nat
@@ -886,22 +1121,21 @@ def calcola_kpi_palestra(tracker_data, ohlc_map=None, eurusd_rate=1.10):
 
         cur = str(tr.get("currency") or "USD").upper()
         conv = float(eurusd_rate) if (cur == "USD" and float(eurusd_rate or 0) > 0) else 1.0
-        inv_eur = _safe_float(tr.get("investito_eur"), _safe_float(tr.get("taglia_eur"), cap_att)) or cap_att
-        cassa_ris = _safe_float(tr.get("cassa_riserva_eur"), st.get("cassa_libera", 0.0)) or 0.0
+        inv_eur = _safe_float(tr.get("investito_eur"), _safe_float(tr.get("taglia_eur"), cap_att / float(max_slot))) or 0.0
+        cassa_ris = _safe_float(tr.get("cassa_riserva_eur"), 0.0) or 0.0
         tranche_n = int(tr.get("tranche_corrente") or 1)
-        comm_att = float(st.get("commissione_ordine_usd") if st.get("commissione_ordine_usd") is not None else COMMISSIONE_ORDINE_FINECO_USD)
         comm_ent = _safe_float(tr.get("comm_entrata_eur"), float(tranche_n) * comm_att) or (float(tranche_n) * comm_att)
         dna_cl = _safe_float(tr.get("dna_pct"), 10.0) or 10.0
 
-        pnl_pct, _, _, pnl_net, incasso_net, _ = _calcola_netto_chiusura_tranche(
+        pnl_pct, _, _, pnl_net, incasso_net, pool_rem = _calcola_netto_chiusura_tranche(
             pmc_nat=pmc_nat,
             exit_nat=p_live_nat,
             investito_eur=inv_eur,
             comm_entrata_tot=comm_ent,
-            pool_mv=st.get("pool_minusvalenze", 0.0),
+            pool_mv=pool_rem,
             comm_vendita=comm_att,
         )
-        valore_totale = round(cassa_ris + incasso_net, 2)
+        val_slots_tot += (cassa_ris + incasso_net)
 
         t15_nat = round(pmc_nat * (1.0 + TARGET_STAFFETTA_PCT / 100.0), 2)
         pav13_nat = round(pmc_nat * (1.0 + PAVIMENTO_CORSA_PCT / 100.0), 2)
@@ -915,8 +1149,9 @@ def calcola_kpi_palestra(tracker_data, ohlc_map=None, eurusd_rate=1.10):
         sp_pct = round(((sp_nat / pmc_nat) - 1.0) * 100.0, 1) if (sp_nat and pmc_nat > 0) else None
         pronto_cambio = bool(pnl_pct >= SOGLIA_PRONTO_CAMBIO_PCT)
 
-        trade_live = {
+        slots_live.append({
             **tr,
+            "slot_id": int(tr.get("slot_id") or idx_s),
             "pmc_nat": round(pmc_nat, 2),
             "pmc_eur": round(pmc_nat / conv, 2),
             "primo_entry_nat": round(primo_nat, 2),
@@ -943,7 +1178,10 @@ def calcola_kpi_palestra(tracker_data, ohlc_map=None, eurusd_rate=1.10):
             "pronto_cambio": pronto_cambio,
             "stop_fondamentale_attivo": bool(tr.get("stop_fondamentale_attivo", False)),
             "scudo_attivo_live": bool(tr.get("scudo_attivo_live", True)),
-        }
+        })
+
+    valore_totale = round(float(st.get("cassa_non_assegnata", 0.0)) + val_slots_tot, 2) if slots_live else round(cap_att, 2)
+    trade_live = slots_live[0] if slots_live else None
 
     pnl_tot_eur = round(valore_totale - cap_init, 2)
     pnl_tot_pct = round(((valore_totale / cap_init) - 1.0) * 100.0, 2) if cap_init > 0 else 0.0
@@ -957,13 +1195,15 @@ def calcola_kpi_palestra(tracker_data, ohlc_map=None, eurusd_rate=1.10):
     return {
         "schema_version": SCHEMA_VERSION_PALESTRA,
         "valuta": VALUTA_PALESTRA,
-        "commissione_ordine_usd": float(st.get("commissione_ordine_usd") if st.get("commissione_ordine_usd") is not None else COMMISSIONE_ORDINE_FINECO_USD),
+        "max_slot": max_slot,
+        "commissione_ordine_usd": comm_att,
         "pool_minusvalenze": float(st.get("pool_minusvalenze") or 0.0),
         "tasse_pagate_tot": float(st.get("tasse_pagate_tot") or 0.0),
         "commissioni_tot": float(st.get("commissioni_tot") or 0.0),
         "capitale_iniziale": cap_init,
         "capitale_realizzato": cap_att,
         "cassa_libera": round(st.get("cassa_libera", cap_att), 2),
+        "cassa_non_assegnata": round(st.get("cassa_non_assegnata", 0.0), 2),
         "valore_totale_live": valore_totale,
         "pnl_tot_eur": pnl_tot_eur,
         "pnl_tot_pct": pnl_tot_pct,
@@ -971,6 +1211,7 @@ def calcola_kpi_palestra(tracker_data, ohlc_map=None, eurusd_rate=1.10):
         "n_vinti": n_vinti,
         "win_rate_pct": win_rate,
         "durata_media_gg": durata_media,
+        "slots_live": slots_live,
         "trade_live": trade_live,
         "storico": storico,
         "ultimo_check_data": st["ultimo_check_data"],
@@ -989,15 +1230,13 @@ def aggiorna_palestra_virtuale(
     tom_nash_fn=None,
 ):
     """
-    Aggiorna automaticamente (End-of-Day) la Nuova Palestra Virtuale Modello A5 DNA:
-    1) Se esiste trade_attivo:
-       - Verifica lo Scudo Tom Nash live (Stop Fondamentale): se spento, blocca T2/T3 e notifica.
-       - Controlla eventuale mediazione T2 (-1x DNA) o T3 (-2x DNA) immediata in chiusura.
-       - Controlla uscita secca +15.0% sul PMC (anche intraday -> ordine Take Profit limite),
-         calcola tasse 26% + TR € 1, aggiorna capitale in compound e libera lo slot.
-       - Se ancora aperto ma P&L >= +10% (prima volta), segnala "Pronto al Cambio" col N.1 in Panchina.
-    2) Se lo slot è libero e c'è un N.1 Pronto in staffetta_res:
-       - Apre automaticamente la 1ª Tranche T1 (1/3 del capitale in compound) e conserva 2/3 in cassa riserva.
+    Aggiorna automaticamente (End-of-Day) la Nuova Palestra Virtuale Modello A5 DNA (1 o 2 Slot indipendenti):
+    1) Per ciascuno slot aperto in slots_attivi:
+       - Verifica Scudo Tom Nash live (Stop Fondamentale).
+       - Controlla mediazione T2 (-1x DNA) o T3 (-2x DNA) con acquisto di azioni intere.
+       - Gestisce Modalità Corsa (+15% -> Pavimento +13% + EMA 10) e chiusura sul trailing.
+    2) Se ci sono slot liberi (< max_slot) e candidati pronti in panchina_pronta:
+       - Apre 1ª Tranche T1 (1/3 del budget per slot, azioni intere >= 1) e conserva 2/3 in cassa_riserva dello slot.
     """
     oggi_iso = str(data_oggi or datetime.now().strftime("%Y-%m-%d"))[:10]
     st = _normalizza_tracker_palestra(tracker_data)
@@ -1006,303 +1245,354 @@ def aggiorna_palestra_virtuale(
 
     eventi = []
     modificato = False
-    tr = st.get("trade_attivo")
+    max_slot = max(1, min(2, int(st.get("max_slot") or 1)))
+    slots_attivi = [dict(x) for x in (st.get("slots_attivi") or []) if isinstance(x, dict) and x.get("ticker")]
     conv_default = float(eurusd_rate) if float(eurusd_rate or 0) > 0 else 1.10
     comm_att = float(st.get("commissione_ordine_usd") if st.get("commissione_ordine_usd") is not None else COMMISSIONE_ORDINE_FINECO_USD)
+    chiusi_oggi_tks = set()
 
-    # 1) Gestione trade virtuale aperto
-    if isinstance(tr, dict) and tr.get("ticker"):
+    # 1) Gestione di tutti gli slot virtuali aperti
+    nuovi_slots = []
+    for idx_sl, tr in enumerate(slots_attivi, start=1):
         tk = str(tr.get("ticker")).strip().upper()
+        slot_id = int(tr.get("slot_id") or idx_sl)
+        tr["slot_id"] = slot_id
         df_raw = (ohlc_map or {}).get(tk) if isinstance(ohlc_map, dict) else None
-        if df_raw is not None and isinstance(df_raw, pd.DataFrame) and not df_raw.empty and "Close" in df_raw.columns:
-            df_c = df_raw.dropna(subset=["Close"]).copy()
-            if not df_c.empty:
-                c_s = pd.to_numeric(df_c["Close"], errors="coerce").dropna()
-                h_s = pd.to_numeric(df_c["High"], errors="coerce").dropna() if "High" in df_c.columns else c_s
-                l_s = pd.to_numeric(df_c["Low"], errors="coerce").dropna() if "Low" in df_c.columns else c_s
-                close_now = round(float(c_s.iloc[-1]), 2)
-                high_now = round(float(h_s.iloc[-1]), 2) if not h_s.empty else close_now
-                low_now = round(float(l_s.iloc[-1]), 2) if not l_s.empty else close_now
-                ema10_now = round(float(c_s.ewm(span=10, adjust=False).mean().iloc[-1]), 2)
+        if df_raw is None or not isinstance(df_raw, pd.DataFrame) or df_raw.empty or "Close" not in df_raw.columns:
+            nuovi_slots.append(tr)
+            continue
+        df_c = df_raw.dropna(subset=["Close"]).copy()
+        if df_c.empty:
+            nuovi_slots.append(tr)
+            continue
 
-                cur = str(tr.get("currency") or "USD").upper()
-                conv = conv_default if cur == "USD" else 1.0
-                primo_nat = _safe_float(tr.get("primo_entry_nat"), _safe_float(tr.get("entry_nat"), close_now)) or close_now
-                pmc_nat = _safe_float(tr.get("pmc_nat"), primo_nat) or primo_nat
-                inv_eur = _safe_float(tr.get("investito_eur"), _safe_float(tr.get("taglia_eur"), st["capitale_attuale"] / 3.0)) or (st["capitale_attuale"] / 3.0)
-                cap_ciclo = _safe_float(tr.get("capitale_ciclo_eur"), st["capitale_attuale"]) or st["capitale_attuale"]
-                cassa_ris = _safe_float(tr.get("cassa_riserva_eur"), max(0.0, cap_ciclo - inv_eur - comm_att)) or 0.0
-                tranche_n = int(tr.get("tranche_corrente") or 1)
-                comm_ent = _safe_float(tr.get("comm_entrata_eur"), float(tranche_n) * comm_att) or (float(tranche_n) * comm_att)
-                dna_cl = _safe_float(tr.get("dna_pct"), 10.0) or 10.0
-                qty_eff = _safe_float(tr.get("quantita_effettiva"), inv_eur / pmc_nat if pmc_nat > 0 else 0.0) or 0.0
+        c_s = pd.to_numeric(df_c["Close"], errors="coerce").dropna()
+        h_s = pd.to_numeric(df_c["High"], errors="coerce").dropna() if "High" in df_c.columns else c_s
+        l_s = pd.to_numeric(df_c["Low"], errors="coerce").dropna() if "Low" in df_c.columns else c_s
+        close_now = round(float(c_s.iloc[-1]), 2)
+        high_now = round(float(h_s.iloc[-1]), 2) if not h_s.empty else close_now
+        low_now = round(float(l_s.iloc[-1]), 2) if not l_s.empty else close_now
+        ema10_now = round(float(c_s.ewm(span=10, adjust=False).mean().iloc[-1]), 2)
 
-                # Verifica Stop Fondamentale (solo se abbiamo info valide)
-                scudo_ok = bool(tr.get("scudo_attivo_live", True))
-                if callable(info_getter):
-                    try:
-                        inf_tk = info_getter(tk) or {}
-                        if isinstance(inf_tk, dict) and len(inf_tk) >= 5:
-                            s_fn = s_score_fn if callable(s_score_fn) else calcola_s_score_standalone
-                            tn_fn = tom_nash_fn if callable(tom_nash_fn) else valuta_fondamentali_tom_nash_standalone
-                            s_live = int(s_fn(inf_tk) or 50)
-                            tn_live = tn_fn(inf_tk, s_score=s_live)
-                            scudo_ok = bool(s_live >= MIN_SSCORE_STAFFETTA and tn_live.get("scudo_tom_nash"))
-                            tr["s_score"] = s_live
-                            tr["scudo_attivo_live"] = scudo_ok
-                            if not scudo_ok and not bool(tr.get("stop_fondamentale_attivo")):
-                                tr["stop_fondamentale_attivo"] = True
-                                eventi.append({
-                                    "tipo": "STOP_FONDAMENTALE",
-                                    "ticker": tk,
-                                    "data": oggi_iso,
-                                    "prezzo_nat": close_now,
-                                    "pmc_nat": round(pmc_nat, 2),
-                                    "s_score": s_live,
-                                    "currency": cur,
-                                })
-                            elif scudo_ok:
-                                tr["stop_fondamentale_attivo"] = False
-                    except Exception:
-                        pass
+        cur = str(tr.get("currency") or "USD").upper()
+        conv = conv_default if cur == "USD" else 1.0
+        primo_nat = _safe_float(tr.get("primo_entry_nat"), _safe_float(tr.get("entry_nat"), close_now)) or close_now
+        pmc_nat = _safe_float(tr.get("pmc_nat"), primo_nat) or primo_nat
+        inv_eur = _safe_float(tr.get("investito_eur"), _safe_float(tr.get("taglia_eur"), st["capitale_attuale"] / (3.0 * max_slot))) or 0.0
+        cap_ciclo = _safe_float(tr.get("capitale_ciclo_eur"), st["capitale_attuale"] / float(max_slot)) or (st["capitale_attuale"] / float(max_slot))
+        cassa_ris = _safe_float(tr.get("cassa_riserva_eur"), max(0.0, cap_ciclo - inv_eur - comm_att)) or 0.0
+        tranche_n = int(tr.get("tranche_corrente") or 1)
+        comm_ent = _safe_float(tr.get("comm_entrata_eur"), float(tranche_n) * comm_att) or (float(tranche_n) * comm_att)
+        dna_cl = _safe_float(tr.get("dna_pct"), 10.0) or 10.0
+        qty_eff = _safe_float(tr.get("quantita_effettiva"), inv_eur / pmc_nat if pmc_nat > 0 else 0.0) or 0.0
 
-                stop_fond = bool(tr.get("stop_fondamentale_attivo", False))
-                in_corsa = bool(tr.get("in_corsa", False))
-
-                # Controllo Mediazione T2 (-1x DNA) o T3 (-2x DNA) immediata in chiusura (solo prima della Modalità Corsa)
-                if (not in_corsa) and tranche_n < 3 and (not stop_fond) and str(tr.get("data_ingresso") or "")[:10] < oggi_iso:
-                    soglia_drop = -dna_cl if tranche_n == 1 else -(2.0 * dna_cl)
-                    drop_pct = ((close_now / primo_nat) - 1.0) * 100.0 if primo_nat > 0 else 0.0
-                    tr_target_eur = cap_ciclo * PESI_TRANCHE[tranche_n]
-                    if drop_pct <= soglia_drop and cassa_ris >= 50.0:
-                        agg_eur = round(min(tr_target_eur - comm_att, cassa_ris - comm_att), 2)
-                        if agg_eur >= 50.0:
-                            cassa_ris = round(max(0.0, cassa_ris - agg_eur - comm_att), 2)
-                            comm_ent = round(comm_ent + comm_att, 2)
-                            qty_eff += agg_eur / close_now
-                            inv_eur = round(inv_eur + agg_eur, 2)
-                            pmc_nat = round(inv_eur / qty_eff, 4) if qty_eff > 0 else close_now
-                            tranche_n += 1
-                            lista_tr = list(tr.get("tranche_eseguite") or [])
-                            lista_tr.append({
-                                "n": tranche_n,
-                                "data": oggi_iso,
-                                "prezzo_nat": close_now,
-                                "importo_eur": agg_eur,
-                                "comm_eur": comm_att,
-                            })
-                            tr["tranche_eseguite"] = lista_tr
-                            tr["tranche_corrente"] = tranche_n
-                            tr["investito_eur"] = inv_eur
-                            tr["cassa_riserva_eur"] = cassa_ris
-                            tr["comm_entrata_eur"] = comm_ent
-                            tr["quantita_effettiva"] = round(qty_eff, 6)
-                            tr["pmc_nat"] = round(pmc_nat, 2)
-                            tr["pmc_eur"] = round(pmc_nat / conv, 2)
-                            tr["target_15_nat"] = round(pmc_nat * (1.0 + TARGET_STAFFETTA_PCT / 100.0), 2)
-                            tr["target_15_eur"] = round(tr["target_15_nat"] / conv, 2)
-                            st["cassa_libera"] = cassa_ris
-                            modificato = True
-                            eventi.append({
-                                "tipo": f"MEDIAZIONE_T{tranche_n}",
-                                "ticker": tk,
-                                "data": oggi_iso,
-                                "tranche_n": tranche_n,
-                                "prezzo_nat": close_now,
-                                "importo_eur": agg_eur,
-                                "pmc_nat": round(pmc_nat, 2),
-                                "target_15_nat": tr["target_15_nat"],
-                                "dna_pct": dna_cl,
-                                "drop_pct": round(drop_pct, 1),
-                                "cassa_riserva_eur": cassa_ris,
-                                "currency": cur,
-                            })
-
-                # Aggiornamento campi live del trade
-                t15_nat = round(pmc_nat * (1.0 + TARGET_STAFFETTA_PCT / 100.0), 2)
-                tr["prezzo_live_nat"] = close_now
-                tr["prezzo_live_eur"] = round(close_now / conv, 2)
-                tr["ema10_nat"] = ema10_now
-                tr["target_15_nat"] = t15_nat
-                tr["target_15_eur"] = round(t15_nat / conv, 2)
-                tr["max_price_nat"] = round(max(_safe_float(tr.get("max_price_nat"), primo_nat) or primo_nat, high_now, close_now), 2)
-                pnl_pct_now, _, _, netto_now, _, _ = _calcola_netto_chiusura_tranche(
-                    pmc_nat=pmc_nat, exit_nat=close_now, investito_eur=inv_eur,
-                    comm_entrata_tot=comm_ent, pool_mv=st["pool_minusvalenze"], comm_vendita=comm_att,
-                )
-                tr["pnl_live_pct"] = pnl_pct_now
-                tr["ultimo_agg"] = oggi_iso
-                st["cassa_libera"] = round(cassa_ris, 2)
-                modificato = True
-
-                # Gestione Uscita / Modalità Corsa (Pavimento +13% + Stop Profit a scalini su EMA 10)
-                pav13_nat = round(pmc_nat * (1.0 + PAVIMENTO_CORSA_PCT / 100.0), 2)
-                stesso_giorno_corsa = (str(tr.get("data_inizio_corsa") or "")[:10] == oggi_iso)
-                if in_corsa:
-                    sp_curr = round(max(pav13_nat, _safe_float(tr.get("stop_profit_nat"), pav13_nat) or pav13_nat), 2)
-                    # Verifica eventuale chiusura automatica sul pavimento / stop profit a scalini
-                    if (not stesso_giorno_corsa) and low_now <= sp_curr:
-                        exit_p = sp_curr
-                        pnl_pct_f, lordo_f, tasse_f, netto_f, incasso_net_f, nuovo_pool = _calcola_netto_chiusura_tranche(
-                            pmc_nat=pmc_nat,
-                            exit_nat=exit_p,
-                            investito_eur=inv_eur,
-                            comm_entrata_tot=comm_ent,
-                            pool_mv=st["pool_minusvalenze"],
-                            comm_vendita=comm_att,
-                        )
-                        nuovo_cap = round(cassa_ris + incasso_net_f, 2)
-                        giorni_d = _giorni_trascorsi(tr.get("data_ingresso"), oggi_iso)
-                        esito_code = "TRAILING_EMA10" if pnl_pct_f > (PAVIMENTO_CORSA_PCT + 1.5) else "TARGET_15"
-                        mot_lbl = (
-                            f"Stop Profit EMA 10 eseguito ({exit_p:.2f} | {pnl_pct_f:+.1f}% su PMC • {tranche_n}/3 tranche)"
-                            if esito_code == "TRAILING_EMA10"
-                            else f"Pavimento Blindato +13% eseguito ({exit_p:.2f} | {pnl_pct_f:+.1f}% su PMC • {tranche_n}/3 tranche)"
-                        )
-                        comm_tot_ch = round(comm_ent + comm_att, 2)
-                        chiuso_rec = {
-                            "ticker": tk,
-                            "segnale": tr.get("segnale", "Rimbalzo da Sconto (A5 DNA)"),
-                            "elite_tn": bool(tr.get("elite_tn")),
-                            "data_ingresso": tr.get("data_ingresso", oggi_iso),
-                            "data_uscita": oggi_iso,
-                            "giorni_durata": giorni_d,
-                            "currency": cur,
-                            "tranche_usate": tranche_n,
-                            "dna_pct": dna_cl,
-                            "entry_nat": round(primo_nat, 2),
-                            "pmc_nat": round(pmc_nat, 2),
-                            "exit_nat": exit_p,
-                            "investito_eur": round(inv_eur, 2),
-                            "pnl_pct": pnl_pct_f,
-                            "pnl_lordo_eur": lordo_f,
-                            "tasse_eur": tasse_f,
-                            "commissioni_eur": comm_tot_ch,
-                            "pnl_netto_eur": netto_f,
-                            "capitale_dopo": nuovo_cap,
-                            "pool_minusvalenze_dopo": nuovo_pool,
-                            "commissione_ordine_usd": comm_att,
-                            "esito": esito_code,
-                            "motivo_uscita": mot_lbl,
-                        }
-                        st["storico"].insert(0, chiuso_rec)
-                        st["capitale_attuale"] = nuovo_cap
-                        st["cassa_libera"] = nuovo_cap
-                        st["pool_minusvalenze"] = nuovo_pool
-                        st["tasse_pagate_tot"] = round(float(st.get("tasse_pagate_tot") or 0.0) + tasse_f, 2)
-                        st["commissioni_tot"] = round(float(st.get("commissioni_tot") or 0.0) + comm_tot_ch, 2)
-                        st["trade_attivo"] = None
-                        tr = None
+        # Verifica Stop Fondamentale (Scudo Tom Nash live)
+        scudo_ok = bool(tr.get("scudo_attivo_live", True))
+        if callable(info_getter):
+            try:
+                inf_tk = info_getter(tk) or {}
+                if isinstance(inf_tk, dict) and len(inf_tk) >= 5:
+                    s_fn = s_score_fn if callable(s_score_fn) else calcola_s_score_standalone
+                    tn_fn = tom_nash_fn if callable(tom_nash_fn) else valuta_fondamentali_tom_nash_standalone
+                    s_live = int(s_fn(inf_tk) or 50)
+                    tn_live = tn_fn(inf_tk, s_score=s_live)
+                    scudo_ok = bool(s_live >= MIN_SSCORE_STAFFETTA and tn_live.get("scudo_tom_nash"))
+                    tr["s_score"] = s_live
+                    tr["scudo_attivo_live"] = scudo_ok
+                    if not scudo_ok and not bool(tr.get("stop_fondamentale_attivo")):
+                        tr["stop_fondamentale_attivo"] = True
                         eventi.append({
-                            "tipo": "CHIUSURA_TRAILING_EMA10" if esito_code == "TRAILING_EMA10" else "CHIUSURA_TARGET_15",
-                            **chiuso_rec,
+                            "tipo": "STOP_FONDAMENTALE",
+                            "slot_id": slot_id,
+                            "ticker": tk,
+                            "data": oggi_iso,
+                            "prezzo_nat": close_now,
+                            "pmc_nat": round(pmc_nat, 2),
+                            "s_score": s_live,
+                            "currency": cur,
                         })
-                    else:
-                        # Resta in corsa: alza lo Stop Profit a scalini dietro EMA 10 (-1%, solo a salire!)
-                        sp_nuovo = round(max(sp_curr, ema10_now * MARGINE_STOP_EMA10), 2)
-                        tr["stop_profit_nat"] = sp_nuovo
-                        tr["stop_profit_eur"] = round(sp_nuovo / conv, 2)
-                        ult_not = _safe_float(tr.get("ultimo_sp_notificato"), sp_curr) or sp_curr
-                        if sp_nuovo >= round(ult_not * 1.01, 2):
-                            tr["ultimo_sp_notificato"] = sp_nuovo
-                            sp_gain_pct = round(((sp_nuovo / pmc_nat) - 1.0) * 100.0, 1) if pmc_nat > 0 else PAVIMENTO_CORSA_PCT
-                            eventi.append({
-                                "tipo": "ALZA_STOP_PROFIT",
-                                "ticker": tk,
-                                "data": oggi_iso,
-                                "prezzo_nat": close_now,
-                                "pmc_nat": round(pmc_nat, 2),
-                                "stop_profit_nat": sp_nuovo,
-                                "stop_profit_pct": sp_gain_pct,
-                                "ema10_nat": ema10_now,
-                                "pnl_pct": pnl_pct_now,
-                                "currency": cur,
-                            })
-                elif close_now >= t15_nat:
-                    # Chiusura >= +15% su PMC: accende Modalità Corsa con Pavimento +13% blindato!
-                    sp_init = round(max(pav13_nat, ema10_now * MARGINE_STOP_EMA10), 2)
-                    sp_gain_pct = round(((sp_init / pmc_nat) - 1.0) * 100.0, 1) if pmc_nat > 0 else PAVIMENTO_CORSA_PCT
-                    tr["in_corsa"] = True
-                    tr["data_inizio_corsa"] = oggi_iso
-                    tr["stop_profit_nat"] = sp_init
-                    tr["stop_profit_eur"] = round(sp_init / conv, 2)
-                    tr["ultimo_sp_notificato"] = sp_init
-                    tr["fase"] = "CORSA_EMA10"
+                    elif scudo_ok:
+                        tr["stop_fondamentale_attivo"] = False
+            except Exception:
+                pass
+
+        stop_fond = bool(tr.get("stop_fondamentale_attivo", False))
+        in_corsa = bool(tr.get("in_corsa", False))
+
+        # Controllo Mediazione T2 (-1x DNA) o T3 (-2x DNA) immediata in chiusura (azioni intere)
+        if (not in_corsa) and tranche_n < 3 and (not stop_fond) and str(tr.get("data_ingresso") or "")[:10] < oggi_iso:
+            soglia_drop = -dna_cl if tranche_n == 1 else -(2.0 * dna_cl)
+            drop_pct = ((close_now / primo_nat) - 1.0) * 100.0 if primo_nat > 0 else 0.0
+            tr_target_eur = cap_ciclo * PESI_TRANCHE[tranche_n]
+            if drop_pct <= soglia_drop and cassa_ris > comm_att:
+                disp_tr = min(tr_target_eur - comm_att, cassa_ris - comm_att)
+                qty_add = float(math.floor(disp_tr / close_now)) if close_now > 0 else 0.0
+                agg_eur = round(qty_add * close_now, 2)
+                if qty_add >= 1.0 and agg_eur >= 25.0:
+                    cassa_ris = round(max(0.0, cassa_ris - agg_eur - comm_att), 2)
+                    comm_ent = round(comm_ent + comm_att, 2)
+                    qty_eff += qty_add
+                    inv_eur = round(inv_eur + agg_eur, 2)
+                    pmc_nat = round(inv_eur / qty_eff, 4) if qty_eff > 0 else close_now
+                    tranche_n += 1
+                    lista_tr = list(tr.get("tranche_eseguite") or [])
+                    lista_tr.append({
+                        "n": tranche_n,
+                        "data": oggi_iso,
+                        "prezzo_nat": close_now,
+                        "qty": int(qty_add),
+                        "importo_eur": agg_eur,
+                        "comm_eur": comm_att,
+                    })
+                    tr["tranche_eseguite"] = lista_tr
+                    tr["tranche_corrente"] = tranche_n
+                    tr["investito_eur"] = inv_eur
+                    tr["cassa_riserva_eur"] = cassa_ris
+                    tr["comm_entrata_eur"] = comm_ent
+                    tr["quantita_effettiva"] = round(qty_eff, 6)
+                    tr["pmc_nat"] = round(pmc_nat, 2)
+                    tr["pmc_eur"] = round(pmc_nat / conv, 2)
+                    tr["target_15_nat"] = round(pmc_nat * (1.0 + TARGET_STAFFETTA_PCT / 100.0), 2)
+                    tr["target_15_eur"] = round(tr["target_15_nat"] / conv, 2)
+                    modificato = True
                     eventi.append({
-                        "tipo": "ATTIVA_CORSA_15",
+                        "tipo": f"MEDIAZIONE_T{tranche_n}",
+                        "slot_id": slot_id,
+                        "ticker": tk,
+                        "data": oggi_iso,
+                        "tranche_n": tranche_n,
+                        "prezzo_nat": close_now,
+                        "importo_eur": agg_eur,
+                        "pmc_nat": round(pmc_nat, 2),
+                        "target_15_nat": tr["target_15_nat"],
+                        "dna_pct": dna_cl,
+                        "drop_pct": round(drop_pct, 1),
+                        "cassa_riserva_eur": cassa_ris,
+                        "currency": cur,
+                    })
+
+        # Aggiornamento campi live dello slot
+        t15_nat = round(pmc_nat * (1.0 + TARGET_STAFFETTA_PCT / 100.0), 2)
+        tr["prezzo_live_nat"] = close_now
+        tr["prezzo_live_eur"] = round(close_now / conv, 2)
+        tr["ema10_nat"] = ema10_now
+        tr["target_15_nat"] = t15_nat
+        tr["target_15_eur"] = round(t15_nat / conv, 2)
+        tr["max_price_nat"] = round(max(_safe_float(tr.get("max_price_nat"), primo_nat) or primo_nat, high_now, close_now), 2)
+        pnl_pct_now, _, _, netto_now, _, _ = _calcola_netto_chiusura_tranche(
+            pmc_nat=pmc_nat, exit_nat=close_now, investito_eur=inv_eur,
+            comm_entrata_tot=comm_ent, pool_mv=st["pool_minusvalenze"], comm_vendita=comm_att,
+        )
+        tr["pnl_live_pct"] = pnl_pct_now
+        tr["ultimo_agg"] = oggi_iso
+        modificato = True
+
+        # Gestione Uscita / Modalità Corsa (Pavimento +13% + Stop Profit a scalini su EMA 10)
+        pav13_nat = round(pmc_nat * (1.0 + PAVIMENTO_CORSA_PCT / 100.0), 2)
+        stesso_giorno_corsa = (str(tr.get("data_inizio_corsa") or "")[:10] == oggi_iso)
+        slot_chiuso = False
+        if in_corsa:
+            sp_curr = round(max(pav13_nat, _safe_float(tr.get("stop_profit_nat"), pav13_nat) or pav13_nat), 2)
+            if (not stesso_giorno_corsa) and low_now <= sp_curr:
+                exit_p = sp_curr
+                pnl_pct_f, lordo_f, tasse_f, netto_f, incasso_net_f, nuovo_pool = _calcola_netto_chiusura_tranche(
+                    pmc_nat=pmc_nat,
+                    exit_nat=exit_p,
+                    investito_eur=inv_eur,
+                    comm_entrata_tot=comm_ent,
+                    pool_mv=st["pool_minusvalenze"],
+                    comm_vendita=comm_att,
+                )
+                rientro_slot = round(cassa_ris + incasso_net_f, 2)
+                st["cassa_non_assegnata"] = round(float(st.get("cassa_non_assegnata") or 0.0) + rientro_slot, 2)
+                st["capitale_attuale"] = round(float(st["capitale_attuale"]) + netto_f, 2)
+                st["pool_minusvalenze"] = nuovo_pool
+                comm_tot_ch = round(comm_ent + comm_att, 2)
+                st["tasse_pagate_tot"] = round(float(st.get("tasse_pagate_tot") or 0.0) + tasse_f, 2)
+                st["commissioni_tot"] = round(float(st.get("commissioni_tot") or 0.0) + comm_tot_ch, 2)
+
+                giorni_d = _giorni_trascorsi(tr.get("data_ingresso"), oggi_iso)
+                esito_code = "TRAILING_EMA10" if pnl_pct_f > (PAVIMENTO_CORSA_PCT + 1.5) else "TARGET_15"
+                mot_lbl = (
+                    f"Stop Profit EMA 10 eseguito ({exit_p:.2f} | {pnl_pct_f:+.1f}% su PMC • {tranche_n}/3 tranche)"
+                    if esito_code == "TRAILING_EMA10"
+                    else f"Pavimento Blindato +13% eseguito ({exit_p:.2f} | {pnl_pct_f:+.1f}% su PMC • {tranche_n}/3 tranche)"
+                )
+                chiuso_rec = {
+                    "slot_id": slot_id,
+                    "ticker": tk,
+                    "segnale": tr.get("segnale", "Rimbalzo da Sconto (A5 DNA)"),
+                    "elite_tn": bool(tr.get("elite_tn")),
+                    "data_ingresso": tr.get("data_ingresso", oggi_iso),
+                    "data_uscita": oggi_iso,
+                    "giorni_durata": giorni_d,
+                    "currency": cur,
+                    "tranche_usate": tranche_n,
+                    "dna_pct": dna_cl,
+                    "entry_nat": round(primo_nat, 2),
+                    "pmc_nat": round(pmc_nat, 2),
+                    "exit_nat": exit_p,
+                    "investito_eur": round(inv_eur, 2),
+                    "pnl_pct": pnl_pct_f,
+                    "pnl_lordo_eur": lordo_f,
+                    "tasse_eur": tasse_f,
+                    "commissioni_eur": comm_tot_ch,
+                    "pnl_netto_eur": netto_f,
+                    "capitale_dopo": st["capitale_attuale"],
+                    "pool_minusvalenze_dopo": nuovo_pool,
+                    "commissione_ordine_usd": comm_att,
+                    "esito": esito_code,
+                    "motivo_uscita": mot_lbl,
+                }
+                st["storico"].insert(0, chiuso_rec)
+                chiusi_oggi_tks.add(tk)
+                slot_chiuso = True
+                eventi.append({
+                    "tipo": "CHIUSURA_TRAILING_EMA10" if esito_code == "TRAILING_EMA10" else "CHIUSURA_TARGET_15",
+                    **chiuso_rec,
+                })
+            else:
+                sp_nuovo = round(max(sp_curr, ema10_now * MARGINE_STOP_EMA10), 2)
+                tr["stop_profit_nat"] = sp_nuovo
+                tr["stop_profit_eur"] = round(sp_nuovo / conv, 2)
+                ult_not = _safe_float(tr.get("ultimo_sp_notificato"), sp_curr) or sp_curr
+                if sp_nuovo >= round(ult_not * 1.01, 2):
+                    tr["ultimo_sp_notificato"] = sp_nuovo
+                    sp_gain_pct = round(((sp_nuovo / pmc_nat) - 1.0) * 100.0, 1) if pmc_nat > 0 else PAVIMENTO_CORSA_PCT
+                    eventi.append({
+                        "tipo": "ALZA_STOP_PROFIT",
+                        "slot_id": slot_id,
                         "ticker": tk,
                         "data": oggi_iso,
                         "prezzo_nat": close_now,
                         "pmc_nat": round(pmc_nat, 2),
-                        "stop_profit_nat": sp_init,
+                        "stop_profit_nat": sp_nuovo,
                         "stop_profit_pct": sp_gain_pct,
                         "ema10_nat": ema10_now,
                         "pnl_pct": pnl_pct_now,
-                        "pnl_netto_eur": netto_now,
                         "currency": cur,
                     })
-                elif pnl_pct_now >= SOGLIA_PRONTO_CAMBIO_PCT and not bool(tr.get("avviso_vicino_target_inviato")):
-                    tr["avviso_vicino_target_inviato"] = True
-                    panch = (staffetta_res or {}).get("panchina_pronta") or []
-                    n1_panch = panch[0]["ticker"] if panch else "Nessuno oggi (attesa in cassa)"
-                    eventi.append({
-                        "tipo": "VICINO_TARGET_15",
-                        "ticker": tk,
-                        "data": oggi_iso,
-                        "prezzo_nat": close_now,
-                        "pmc_nat": round(pmc_nat, 2),
-                        "target_15_nat": t15_nat,
-                        "pnl_pct": pnl_pct_now,
-                        "pnl_netto_eur": netto_now,
-                        "n1_panchina": n1_panch,
-                        "currency": cur,
-                    })
+        elif close_now >= t15_nat:
+            sp_init = round(max(pav13_nat, ema10_now * MARGINE_STOP_EMA10), 2)
+            sp_gain_pct = round(((sp_init / pmc_nat) - 1.0) * 100.0, 1) if pmc_nat > 0 else PAVIMENTO_CORSA_PCT
+            tr["in_corsa"] = True
+            tr["data_inizio_corsa"] = oggi_iso
+            tr["stop_profit_nat"] = sp_init
+            tr["stop_profit_eur"] = round(sp_init / conv, 2)
+            tr["ultimo_sp_notificato"] = sp_init
+            tr["fase"] = "CORSA_EMA10"
+            eventi.append({
+                "tipo": "ATTIVA_CORSA_15",
+                "slot_id": slot_id,
+                "ticker": tk,
+                "data": oggi_iso,
+                "prezzo_nat": close_now,
+                "pmc_nat": round(pmc_nat, 2),
+                "stop_profit_nat": sp_init,
+                "stop_profit_pct": sp_gain_pct,
+                "ema10_nat": ema10_now,
+                "pnl_pct": pnl_pct_now,
+                "pnl_netto_eur": netto_now,
+                "currency": cur,
+            })
+        elif pnl_pct_now >= SOGLIA_PRONTO_CAMBIO_PCT and not bool(tr.get("avviso_vicino_target_inviato")):
+            tr["avviso_vicino_target_inviato"] = True
+            panch = (staffetta_res or {}).get("panchina_pronta") or []
+            n1_panch = panch[0]["ticker"] if panch else "Nessuno oggi (attesa in cassa)"
+            eventi.append({
+                "tipo": "VICINO_TARGET_15",
+                "slot_id": slot_id,
+                "ticker": tk,
+                "data": oggi_iso,
+                "prezzo_nat": close_now,
+                "pmc_nat": round(pmc_nat, 2),
+                "target_15_nat": t15_nat,
+                "pnl_pct": pnl_pct_now,
+                "pnl_netto_eur": netto_now,
+                "n1_panchina": n1_panch,
+                "currency": cur,
+            })
 
-    # 2) Apertura automatica 1ª Tranche T1 se slot libero e c'è un N.1 Pronto in Panchina
-    if st.get("trade_attivo") is None and isinstance(staffetta_res, dict):
-        camp = staffetta_res.get("campione")
+        if not slot_chiuso:
+            nuovi_slots.append(tr)
+
+    # 2) Apertura automatica 1ª Tranche T1 sugli eventuali slot liberi (< max_slot)
+    if len(nuovi_slots) < max_slot and isinstance(staffetta_res, dict):
         st_box = str(staffetta_res.get("stato_box") or "")
-        if st_box == "SEGNALE_ATTIVO" and isinstance(camp, dict) and camp.get("ticker") and st["capitale_attuale"] >= 300.0:
-            tk_new = str(camp["ticker"]).strip().upper()
-            # Evita riapertura nello stesso giorno sullo stesso ticker appena chiuso
-            appena_chiuso_oggi = any(
-                x.get("ticker") == tk_new and x.get("data_uscita") == oggi_iso
+        coda_pronti = list(staffetta_res.get("panchina_pronta") or [])
+        if (not coda_pronti) and isinstance(staffetta_res.get("campione"), dict):
+            coda_pronti = [staffetta_res["campione"]]
+
+        if st_box == "SEGNALE_ATTIVO" and coda_pronti:
+            tks_gia_aperti = {str(x.get("ticker")).strip().upper() for x in nuovi_slots}
+            tks_chiusi_oggi = set(chiusi_oggi_tks) | {
+                str(x.get("ticker")).strip().upper()
                 for x in (st.get("storico") or [])
-            )
-            if not appena_chiuso_oggi:
-                cap_ciclo = round(float(st["capitale_attuale"]), 2)
-                inv1 = round((cap_ciclo * PESI_TRANCHE[0]) - comm_att, 2)
+                if str(x.get("data_uscita") or "")[:10] == oggi_iso
+            }
+            usati_ids = {int(x.get("slot_id") or 1) for x in nuovi_slots}
+
+            for cand in coda_pronti:
+                if len(nuovi_slots) >= max_slot:
+                    break
+                if not isinstance(cand, dict) or not cand.get("ticker"):
+                    continue
+                tk_new = str(cand["ticker"]).strip().upper()
+                if tk_new in tks_gia_aperti or tk_new in tks_chiusi_oggi:
+                    continue
+
+                n_liberi = max(1, max_slot - len(nuovi_slots))
+                cassa_disp_tot = float(st.get("cassa_non_assegnata") or 0.0)
+                cap_ciclo = round(cassa_disp_tot / float(n_liberi), 2)
+                if cap_ciclo < 300.0:
+                    break
+
+                en_nat = round(float(cand["prezzo_nat"]), 2)
+                if en_nat <= 0:
+                    continue
+                disp_t1 = (cap_ciclo * PESI_TRANCHE[0]) - comm_att
+                qty1 = float(math.floor(disp_t1 / en_nat))
+                if qty1 < 1.0:
+                    # Prezzo singola azione superiore alla tranche T1: passa al candidato successivo
+                    continue
+
+                inv1 = round(qty1 * en_nat, 2)
                 cassa_ris = round(max(0.0, cap_ciclo - inv1 - comm_att), 2)
-                en_nat = round(float(camp["prezzo_nat"]), 2)
-                cur_n = str(camp.get("currency") or "USD").upper()
+                st["cassa_non_assegnata"] = round(max(0.0, cassa_disp_tot - cap_ciclo), 2)
+
+                nuovo_sid = 1 if 1 not in usati_ids else 2
+                usati_ids.add(nuovo_sid)
+                cur_n = str(cand.get("currency") or "USD").upper()
                 conv_n = conv_default if cur_n == "USD" else 1.0
-                dna_n = round(float(camp.get("dna_pct") or 10.0), 1)
+                dna_n = round(float(cand.get("dna_pct") or 10.0), 1)
                 t2_nat = round(en_nat * (1.0 - dna_n / 100.0), 2)
                 t3_nat = round(en_nat * (1.0 - 2.0 * dna_n / 100.0), 2)
                 t15_nat = round(en_nat * (1.0 + TARGET_STAFFETTA_PCT / 100.0), 2)
 
                 nuovo_tr = {
+                    "slot_id": nuovo_sid,
                     "ticker": tk_new,
                     "data_ingresso": oggi_iso,
                     "ultimo_agg": oggi_iso,
-                    "segnale": str(camp.get("segnale_principale") or "Rimbalzo da Sconto (A5 DNA)"),
-                    "staffetta_score": int(camp.get("staffetta_score") or 75),
-                    "s_score": int(camp.get("s_score") or 70),
-                    "elite_tn": bool(camp.get("elite_tn")),
+                    "segnale": str(cand.get("segnale_principale") or "Rimbalzo da Sconto (A5 DNA)"),
+                    "staffetta_score": int(cand.get("staffetta_score") or 75),
+                    "s_score": int(cand.get("s_score") or 70),
+                    "elite_tn": bool(cand.get("elite_tn")),
                     "currency": cur_n,
                     "dna_pct": dna_n,
-                    "dd60_pct": float(camp.get("dd60_pct") or 0.0),
+                    "dd60_pct": float(cand.get("dd60_pct") or 0.0),
                     "capitale_ciclo_eur": cap_ciclo,
                     "taglia_eur": inv1,
                     "investito_eur": inv1,
                     "cassa_riserva_eur": cassa_ris,
                     "comm_entrata_eur": comm_att,
-                    "quantita_effettiva": round(inv1 / en_nat, 6) if en_nat > 0 else 0.0,
+                    "quantita_effettiva": round(qty1, 6),
                     "tranche_corrente": 1,
                     "tranche_eseguite": [{
                         "n": 1,
                         "data": oggi_iso,
                         "prezzo_nat": en_nat,
+                        "qty": int(qty1),
                         "importo_eur": inv1,
                         "comm_eur": comm_att,
                     }],
@@ -1317,7 +1607,7 @@ def aggiorna_palestra_virtuale(
                     "livello_t3_nat": t3_nat,
                     "target_15_nat": t15_nat,
                     "target_15_eur": round(t15_nat / conv_n, 2),
-                    "ema10_nat": float(camp.get("ema10_nat") or en_nat),
+                    "ema10_nat": float(cand.get("ema10_nat") or en_nat),
                     "max_price_nat": en_nat,
                     "scudo_attivo_live": True,
                     "stop_fondamentale_attivo": False,
@@ -1325,17 +1615,23 @@ def aggiorna_palestra_virtuale(
                     "stop_profit_nat": None,
                     "ultimo_sp_notificato": None,
                     "avviso_vicino_target_inviato": False,
-                    "dettaglio": str(camp.get("dettaglio") or ""),
+                    "dettaglio": str(cand.get("dettaglio") or ""),
                     "fase": "TRANCHE_1",
                     "pnl_live_pct": 0.0,
                 }
-                st["trade_attivo"] = nuovo_tr
-                st["cassa_libera"] = cassa_ris
+                nuovi_slots.append(nuovo_tr)
+                tks_gia_aperti.add(tk_new)
                 modificato = True
                 eventi.append({
                     "tipo": "APERTURA_T1",
                     **nuovo_tr,
                 })
+
+    nuovi_slots.sort(key=lambda x: int(x.get("slot_id") or 1))
+    st["slots_attivi"] = nuovi_slots
+    st["trade_attivo"] = dict(nuovi_slots[0]) if nuovi_slots else None
+    ris_tot = sum(max(0.0, _safe_float(x.get("cassa_riserva_eur"), 0.0) or 0.0) for x in nuovi_slots)
+    st["cassa_libera"] = round(ris_tot + float(st.get("cassa_non_assegnata") or 0.0), 2)
 
     if st.get("ultimo_check_data") != oggi_iso:
         st["ultimo_check_data"] = oggi_iso

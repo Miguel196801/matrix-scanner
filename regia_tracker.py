@@ -1700,6 +1700,72 @@ def imposta_stop_manuale_tr(ticker, prezzo_sl=0.0, qty_stop=None, pmc_eur=0.0, r
     return True
 
 
+def sincronizza_stop_dopo_vendita_tr(ticker, qty_venduta=0.0, pos_residua=None):
+    """
+    Aggiorna istantaneamente regia_tracker*.json al momento di una vendita (parziale o totale)
+    o rimozione dal portafoglio reale:
+    - Se la posizione è chiusa o non restano quote Spot (> 0), azzera subito lo Stop TR e chiude il record.
+    - Se la vendita è parziale, scala immediatamente Qty_Stop_TR della quantità venduta (azzerando lo stop se Qty_Stop_TR arriva a 0).
+    """
+    tk = str(ticker or '').strip().upper()
+    if not tk:
+        return False
+    sh_list = _load_j(SHADOW_FILE, [])
+    if not isinstance(sh_list, list) or not sh_list:
+        return False
+
+    q_vend = max(0.0, float(qty_venduta or 0.0))
+    q_tot_res = 0.0
+    q_spot_res = 0.0
+    if isinstance(pos_residua, dict):
+        q_tot_res = max(0.0, float(pos_residua.get('Quantita') or 0.0))
+        _, q_spot_res = _ripartizione_pac_spot_tracker(pos_residua)
+
+    chiudi_tutto = (pos_residua is None) or (q_tot_res <= 1e-6) or (q_spot_res <= 1e-6)
+    mod = False
+    for rec in sh_list:
+        if not isinstance(rec, dict):
+            continue
+        if str(rec.get('Ticker') or '').strip().upper() != tk:
+            continue
+        if not _is_operazione_portafoglio_reale(rec):
+            continue
+        st_rec = str(rec.get('Stato') or '')
+        if st_rec not in ('Attivo', 'Chiuso (SL)', 'Chiuso (Trailing)'):
+            continue
+
+        if chiudi_tutto:
+            rec['SL_Confermato_TR'] = 0.0
+            rec['SL_Personalizzato_TR'] = 0.0
+            rec['Qty_Stop_TR'] = 0.0
+            rec['Data_Conferma_SL'] = ''
+            rec['Avviso_SL'] = ''
+            if st_rec == 'Attivo':
+                rec['Stato'] = 'Chiuso (Venduto Reale)'
+                rec['Esito_Reale'] = 'Venduto Reale'
+            mod = True
+        else:
+            old_q_sl = max(0.0, float(rec.get('Qty_Stop_TR') or 0.0))
+            has_sl = (float(rec.get('SL_Personalizzato_TR') or 0.0) > 0) or (float(rec.get('SL_Confermato_TR') or 0.0) > 0)
+            if has_sl:
+                if old_q_sl > 1e-6:
+                    nuova_q_sl = round(max(0.0, min(q_spot_res, old_q_sl - q_vend)), 6)
+                else:
+                    nuova_q_sl = round(q_spot_res, 6)
+                if nuova_q_sl <= 1e-6:
+                    rec['SL_Confermato_TR'] = 0.0
+                    rec['SL_Personalizzato_TR'] = 0.0
+                    rec['Qty_Stop_TR'] = 0.0
+                    rec['Data_Conferma_SL'] = ''
+                else:
+                    rec['Qty_Stop_TR'] = nuova_q_sl
+                mod = True
+
+    if mod:
+        _save_j(SHADOW_FILE, sh_list)
+    return mod
+
+
 def render_tracker_regia(piano_ok, port_ok, eurusd_rate, taglia_ok):
     rate = float(eurusd_rate or 1.12)
     fin_oggi = [x for x in (piano_ok or []) if x[-1] <= 0]

@@ -463,19 +463,20 @@ def _get_data_giornaliera_auth_italia():
         from datetime import timezone
         return datetime.now(timezone(timedelta(hours=1))).strftime("%Y-%m-%d")
 
-def _genera_firma_token_auth(username_lower, hashes_utente, data_str):
-    """Genera una firma SHA-256 giornaliera legata all'utente e agli hash delle sue credenziali."""
+def _genera_firma_token_auth(username_lower, hashes_utente, data_str, is_demo=False):
+    """Genera una firma SHA-256 giornaliera legata all'utente, alle credenziali e al flag Demo."""
     segreto_extra = ""
     try:
         segreto_extra = str(st.secrets.get("GITHUB_TOKEN", "") or st.secrets.get("AUTH_SECRET", ""))[:16]
     except Exception:
         segreto_extra = ""
     base_hashes = "|".join(sorted([str(h).lower() for h in (hashes_utente or [])]))
-    payload = f"MATRIX_PRO_MOBILE_AUTH_V1|{username_lower}|{data_str}|{base_hashes}|{segreto_extra}"
+    demo_tag = "|DEMO_LOCKED" if is_demo else ""
+    payload = f"MATRIX_PRO_MOBILE_AUTH_V1|{username_lower}|{data_str}|{base_hashes}|{segreto_extra}{demo_tag}"
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:32]
 
-def _genera_token_auth_url(username):
-    """Crea il token firmato '<utente>:<firma_sha256_giornaliera>' da salvare in st.query_params['auth']."""
+def _genera_token_auth_url(username, is_demo=False):
+    """Crea il token firmato '<utente>:<firma>' (o '<utente>:demo:<firma>') da salvare in st.query_params['auth']."""
     u_key = str(username or "").strip().lower()
     if not u_key:
         return ""
@@ -484,28 +485,36 @@ def _genera_token_auth_url(username):
     if not info:
         return ""
     data_oggi = _get_data_giornaliera_auth_italia()
-    firma = _genera_firma_token_auth(u_key, info.get("hashes", []), data_oggi)
-    return f"{u_key}:{firma}"
+    firma = _genera_firma_token_auth(u_key, info.get("hashes", []), data_oggi, is_demo=bool(is_demo))
+    return f"{u_key}:demo:{firma}" if is_demo else f"{u_key}:{firma}"
 
 def _verifica_token_auth_url(token_raw):
-    """Verifica il token firmato letto da st.query_params['auth'] e restituisce (valido, nome_canonico)."""
+    """Verifica il token firmato letto da st.query_params['auth'] e restituisce (valido, nome_canonico, is_demo)."""
     tok = str(token_raw or "").strip()
     if ":" not in tok:
-        return False, ""
-    u_part, sig_part = tok.split(":", 1)
-    u_key = u_part.strip().lower()
-    sig_clean = sig_part.strip().lower()
+        return False, "", False
+    parti = tok.split(":")
+    if len(parti) == 3 and parti[1].strip().lower() == "demo":
+        u_key = parti[0].strip().lower()
+        sig_clean = parti[2].strip().lower()
+        is_demo = True
+    elif len(parti) == 2:
+        u_key = parti[0].strip().lower()
+        sig_clean = parti[1].strip().lower()
+        is_demo = False
+    else:
+        return False, "", False
     if not u_key or not sig_clean:
-        return False, ""
+        return False, "", False
     mappa = _carica_mappa_credenziali()
     info = mappa.get(u_key)
     if not info:
-        return False, ""
+        return False, "", False
     data_oggi = _get_data_giornaliera_auth_italia()
-    firma_attesa = _genera_firma_token_auth(u_key, info.get("hashes", []), data_oggi)
+    firma_attesa = _genera_firma_token_auth(u_key, info.get("hashes", []), data_oggi, is_demo=is_demo)
     if hmac.compare_digest(sig_clean, firma_attesa):
-        return True, info["username"]
-    return False, ""
+        return True, info["username"], is_demo
+    return False, "", False
 
 def richiedi_login_matrix():
     """
@@ -526,11 +535,12 @@ def richiedi_login_matrix():
         if isinstance(tok_url, list):
             tok_url = tok_url[0] if tok_url else ""
         if tok_url:
-            ok_tok, nome_tok = _verifica_token_auth_url(tok_url)
+            ok_tok, nome_tok, demo_tok = _verifica_token_auth_url(tok_url)
             if ok_tok:
                 st.session_state["autenticato"] = True
                 st.session_state["utente_corrente"] = nome_tok
                 st.session_state["utente_autenticato"] = nome_tok
+                st.session_state["demo_mode"] = bool(demo_tok)
                 return
             else:
                 # Token scaduto o non valido: ripulisce il parametro URL
@@ -695,9 +705,9 @@ def richiedi_login_matrix():
                         st.session_state["utente_corrente"] = nome_valido
                         st.session_state["utente_autenticato"] = nome_valido
                         st.session_state["demo_mode"] = bool(demo_login_chk)
-                        # Salva il token firmato giornaliero nei parametri URL per sessione persistente su Mobile
+                        # Salva il token firmato giornaliero nei parametri URL (sigillando anche l'eventuale Modalità Demo)
                         try:
-                            tok_nuovo = _genera_token_auth_url(nome_valido)
+                            tok_nuovo = _genera_token_auth_url(nome_valido, is_demo=bool(demo_login_chk))
                             if tok_nuovo:
                                 st.query_params["auth"] = tok_nuovo
                         except Exception:
@@ -724,7 +734,7 @@ def _is_demo_mode():
 
 
 def render_box_account_sidebar():
-    """Mostra nella sidebar l'utente autenticato, la Modalità Demo, il cambio password locale e il tasto Esci."""
+    """Mostra nella sidebar l'utente autenticato (con eventuale Demo bloccata dal login), il cambio password e il tasto Esci."""
     st.sidebar.markdown("---")
     utente_corrente = st.session_state.get("utente_corrente") or st.session_state.get("utente_autenticato") or UTENTE_PREDEFINITO_AUTH
     st.sidebar.markdown(
@@ -734,36 +744,30 @@ def render_box_account_sidebar():
         unsafe_allow_html=True,
     )
     _demo_on = _is_demo_mode()
-    _lbl_demo = "🕶️ Demo ATTIVA (Disattiva)" if _demo_on else "🕶️ Modalità Demo (Ospite)"
-    _hlp_demo = (
-        "Modalità Ospite attiva: formule e parametri interni del motore sono mascherati. Clicca per tornare alla vista completa."
-        if _demo_on
-        else "Attiva la Modalità Ospite per mostrare MATRIX mascherando formule e parametri proprietari del motore."
-    )
-    if st.sidebar.button(
-        _lbl_demo,
-        type=("primary" if _demo_on else "secondary"),
-        use_container_width=True,
-        key="btn_toggle_demo_matrix",
-        help=_hlp_demo,
-    ):
-        st.session_state["demo_mode"] = not _demo_on
-        st.rerun()
-    with st.sidebar.expander("🔐 Cambia Password", expanded=False):
-        with st.form("matrix_change_pwd_form", clear_on_submit=True):
-            pwd_att = st.text_input("Password attuale", type="password", key="chg_pwd_old")
-            pwd_new = st.text_input("Nuova password", type="password", key="chg_pwd_new")
-            pwd_cnf = st.text_input("Conferma nuova password", type="password", key="chg_pwd_cnf")
-            salva_pwd_btn = st.form_submit_button("💾 Aggiorna Password", use_container_width=True)
-            if salva_pwd_btn:
-                if pwd_new != pwd_cnf:
-                    st.error("❌ Le nuove password non coincidono.")
-                else:
-                    ok_c, msg_c = _cambia_password_utente_locale(utente_corrente, pwd_att, pwd_new)
-                    if ok_c:
-                        st.success(f"✅ {msg_c}")
+    if _demo_on:
+        # Modalità Demo selezionata al login: resta bloccata per l'intera sessione (nessun pulsante per disattivarla)
+        st.sidebar.markdown(
+            "<div style='background:#1E293B; border:1px solid #38BDF8; border-left:3px solid #38BDF8; "
+            "border-radius:6px; padding:0.45rem 0.75rem; margin-bottom:0.55rem; font-size:0.81rem; color:#E0F2FE;'>"
+            "🕶️ <b>Modalità Demo (Ospite)</b> attiva</div>",
+            unsafe_allow_html=True,
+        )
+    else:
+        with st.sidebar.expander("🔐 Cambia Password", expanded=False):
+            with st.form("matrix_change_pwd_form", clear_on_submit=True):
+                pwd_att = st.text_input("Password attuale", type="password", key="chg_pwd_old")
+                pwd_new = st.text_input("Nuova password", type="password", key="chg_pwd_new")
+                pwd_cnf = st.text_input("Conferma nuova password", type="password", key="chg_pwd_cnf")
+                salva_pwd_btn = st.form_submit_button("💾 Aggiorna Password", use_container_width=True)
+                if salva_pwd_btn:
+                    if pwd_new != pwd_cnf:
+                        st.error("❌ Le nuove password non coincidono.")
                     else:
-                        st.error(f"❌ {msg_c}")
+                        ok_c, msg_c = _cambia_password_utente_locale(utente_corrente, pwd_att, pwd_new)
+                        if ok_c:
+                            st.success(f"✅ {msg_c}")
+                        else:
+                            st.error(f"❌ {msg_c}")
     if st.sidebar.button("🚪 Esci (Logout)", use_container_width=True, key="btn_logout_matrix"):
         st.session_state["autenticato"] = False
         st.session_state.pop("utente_corrente", None)
@@ -1049,6 +1053,17 @@ SALUTO_UTENTE_CORRENTE = PROFILO_ATTIVO["saluto"]
 CAPITALE_VERSATO_DEFAULT = float(PROFILO_ATTIVO["capitale_versato_default"])
 USA_PORTAFOGLIO_INIZIALE = bool(PROFILO_ATTIVO.get("usa_portafoglio_iniziale", False))
 LOG_PROPOSTE_FILE = "log_proposte.json"
+FONTI_TITOLI_FILE = "fonti_titoli.json"
+OPZIONI_FONTI_TITOLI = [
+    "Watchlist Storica",
+    "Tom Nash",
+    "Joseph Carlson",
+    "Matt McCall",
+    "Screening MATRIX",
+    "Insider SEC",
+    "YouTube / Analisi",
+    "Altra Fonte (scrivi sotto)",
+]
 
 def _is_file_sincronizzabile_github(fname):
     """Consente il sync GitHub per i file operativi multi-utente, bloccando SEMPRE file auth/segreti."""
@@ -1070,6 +1085,7 @@ def _is_file_sincronizzabile_github(fname):
         "telegram_monitor_state",
         "staffetta_tracker",
         "cavalli_pazzi_tracker",
+        "fonti_titoli",
     )
     if fn == "insider_promossi.json":
         return True
@@ -4074,18 +4090,107 @@ def _formatta_badge_semaforo_opzioni(opt, prezzo_nat=None, in_portafoglio=False)
     return html, ""
 
 
+def _carica_fonti_titoli():
+    """Carica il dizionario persistente fonti_titoli.json (TICKER -> fonte, data_inserimento, prezzo_inserimento_usd, note)."""
+    try:
+        raw = carica_json(FONTI_TITOLI_FILE, default={})
+        return dict(raw) if isinstance(raw, dict) else {}
+    except Exception:
+        return {}
+
+
+def _maschera_fonte_demo(nome_fonte):
+    """Maschera riferimenti ad autori riservati quando è attiva la Modalità Demo."""
+    s = str(nome_fonte or "Watchlist Storica").strip()
+    if not _is_demo_mode():
+        return s
+    if "tom nash" in s.lower():
+        return "Ricerca Fondamentale"
+    return s
+
+
+def _get_fonte_titolo_label(ticker, fonti_map=None):
+    """Restituisce l'etichetta della fonte associata a un ticker (default 'Watchlist Storica')."""
+    tk = str(ticker or "").strip().upper()
+    fmap = fonti_map if isinstance(fonti_map, dict) else _carica_fonti_titoli()
+    rec = fmap.get(tk)
+    if isinstance(rec, dict) and str(rec.get("fonte") or "").strip():
+        return _maschera_fonte_demo(rec["fonte"])
+    return "Watchlist Storica"
+
+
+def _salva_fonti_titoli_tickers(tickers_list, nome_fonte, prezzo_map_usd=None, nota=""):
+    """Salva o aggiorna in fonti_titoli.json la fonte di uno o più ticker, preservando data/prezzo iniziale se già presenti."""
+    src_clean = str(nome_fonte or "").strip()
+    if not src_clean:
+        return 0
+    fmap = _carica_fonti_titoli()
+    oggi_s = _now_italia().strftime("%Y-%m-%d")
+    agg = 0
+    for tk_r in (tickers_list or []):
+        tk = str(tk_r or "").strip().upper()
+        if not tk:
+            continue
+        prev = fmap.get(tk) if isinstance(fmap.get(tk), dict) else {}
+        p_in = prev.get("prezzo_inserimento_usd")
+        if (p_in is None or float(p_in or 0) <= 0) and isinstance(prezzo_map_usd, dict) and prezzo_map_usd.get(tk):
+            p_in = round(float(prezzo_map_usd[tk]), 2)
+        if p_in is None or float(p_in or 0) <= 0:
+            try:
+                df_q = _get_single_ohlc_cached(tk, period="5d")
+                if df_q is not None and not df_q.empty and "Close" in df_q.columns:
+                    p_in = round(float(df_q["Close"].dropna().iloc[-1]), 2)
+            except Exception:
+                p_in = None
+        fmap[tk] = {
+            "fonte": src_clean,
+            "data_inserimento": str(prev.get("data_inserimento") or oggi_s)[:10],
+            "prezzo_inserimento_usd": round(float(p_in), 2) if (p_in is not None and float(p_in or 0) > 0) else None,
+            "note": str(nota if nota != "" else (prev.get("note") or "")).strip(),
+            "aggiornato_il": oggi_s,
+        }
+        agg += 1
+    if agg > 0:
+        salva_json(FONTI_TITOLI_FILE, fmap)
+    return agg
+
+
 def _leggi_mappa_stop_tr_attivi(portafoglio_ref=None):
     """
-    Legge gli Stop Loss confermati/personalizzati su Trade Republic dal file tracker utente.
-    Garantisce coerenza assoluta tra la 3a KPI card e le schede portafoglio:
-    dà priorità ai record reali di portafoglio e allo stop personalizzato SL_Personalizzato_TR.
+    Legge gli Stop Loss manuali attivi su Trade Republic dando PRIORITÀ ASSOLUTA a portafoglio*.json
+    (campi Stop_TR_EUR e Stop_TR_Qty):
+    - Finchè il titolo è in portafoglio con quote Spot > 0, lo Stop NON sparisce mai da solo per oscillazioni Yahoo/cambio.
+    - Quando una vendita parziale o totale riduce/azzera lo stop in portafoglio*.json, l'aggiornamento è istantaneo (0,0s).
+    - Mantiene fallback retrocompatibile su regia_tracker*.json per eventuali stop salvati prima della migrazione.
     """
     mappa = {}
-    tks_port = {
-        str(p.get("Ticker") or "").strip().upper()
-        for p in (portafoglio_ref or [])
-        if isinstance(p, dict) and p.get("Ticker")
-    }
+    tks_port = set()
+    esplicito_rimosso = set()
+
+    for p in (portafoglio_ref or []):
+        if not isinstance(p, dict) or not p.get("Ticker"):
+            continue
+        tk_p = str(p.get("Ticker")).strip().upper()
+        q_tot_p = float(p.get("Quantita") or 0.0)
+        if q_tot_p <= 1e-6:
+            continue
+        _, q_spot_p = _calcola_ripartizione_pac_spot(p)
+        if q_spot_p <= 1e-6:
+            esplicito_rimosso.add(tk_p)
+            continue
+        tks_port.add(tk_p)
+        if "Stop_TR_EUR" in p:
+            sl_p = float(p.get("Stop_TR_EUR") or 0.0)
+            qty_p = float(p.get("Stop_TR_Qty") or 0.0)
+            if sl_p > 0:
+                mappa[tk_p] = {
+                    "prezzo": round(sl_p, 2),
+                    "qty": round(min(q_spot_p, qty_p if qty_p > 1e-6 else q_spot_p), 6),
+                }
+            else:
+                esplicito_rimosso.add(tk_p)
+
+    # Fallback retrocompatibile su regia_tracker*.json solo per i ticker che non hanno ancora Stop_TR_EUR in portafoglio.json
     try:
         if "regia_tracker" in globals() and hasattr(regia_tracker, "_load_j"):
             rows = regia_tracker._load_j(getattr(regia_tracker, "SHADOW_FILE", "shadow_regia.json"), [])
@@ -4096,36 +4201,40 @@ def _leggi_mappa_stop_tr_attivi(portafoglio_ref=None):
     if not isinstance(rows, list):
         return mappa
 
+    tmp_fb = {}
     for rec in rows:
         if not isinstance(rec, dict):
             continue
-        if str(rec.get("Stato") or "").strip() != "Attivo":
-            continue
         tk = str(rec.get("Ticker") or "").strip().upper()
-        if not tk:
+        if not tk or tk in mappa or tk in esplicito_rimosso:
             continue
         if tks_port and tk not in tks_port:
             continue
-        sl_pers = float(rec.get("SL_Personalizzato_TR") or 0.0)
-        sl_conf = float(rec.get("SL_Confermato_TR") or 0.0)
-        # Se presente uno stop personalizzato esplicito dall'utente, vince sempre sul vecchio confermato
-        sl_eff = sl_pers if sl_pers > 0 else sl_conf
-        if sl_eff <= 0:
-            continue
-        qty_sl = float(rec.get("Qty_Stop_TR") or 0.0)
+        st_rec = str(rec.get("Stato") or "").strip()
         is_reale = (
             str(rec.get("Origine") or "").strip() == "Portafoglio Reale"
             or "PORTAFOGLIO REALE" in str(rec.get("Segnale") or "").upper()
         )
-        priorita = (2 if is_reale else 1, 2 if sl_pers > 0 else 1, 1 if qty_sl > 0 else 0)
-        prev = mappa.get(tk)
+        da_gestire_reale = is_reale and st_rec in ("Chiuso (SL)", "Chiuso (Trailing)") and str(rec.get("Esito_Reale") or "") == "Da Gestire"
+        if st_rec != "Attivo" and not da_gestire_reale:
+            continue
+        sl_pers = float(rec.get("SL_Personalizzato_TR") or 0.0)
+        sl_conf = float(rec.get("SL_Confermato_TR") or 0.0)
+        sl_eff = sl_pers if sl_pers > 0 else (sl_conf if st_rec == "Attivo" else 0.0)
+        if sl_eff <= 0:
+            continue
+        qty_sl = float(rec.get("Qty_Stop_TR") or 0.0)
+        priorita = (2 if is_reale else 1, 2 if sl_pers > 0 else 1, 1 if st_rec == "Attivo" else 0, 1 if qty_sl > 0 else 0)
+        prev = tmp_fb.get(tk)
         if (prev is None) or (priorita >= prev["prio"]):
-            mappa[tk] = {
+            tmp_fb[tk] = {
                 "prezzo": round(sl_eff, 2),
                 "qty": round(qty_sl, 6) if qty_sl > 0 else (prev["qty"] if prev else 0.0),
                 "prio": priorita,
             }
-    return {k: {"prezzo": v["prezzo"], "qty": v["qty"]} for k, v in mappa.items()}
+    for k, v in tmp_fb.items():
+        mappa[k] = {"prezzo": v["prezzo"], "qty": v["qty"]}
+    return mappa
 
 
 # Mappa settoriale veloce (0 ms) per la torta settori della Watchlist senza attese Yahoo
@@ -10229,6 +10338,10 @@ def _esegui_cascata_home_cached(
             met_scan_staff = (st.session_state.get("dashboard_stats") or {}).get("metriche_scan") or {}
             escl_staff = _get_esclusioni_switch_attive()
             cd_staff = list((_get_tickers_cooldown_vendite(21) or {}).keys())
+            _trk_p_cfg = _carica_staffetta_tracker_ro()
+            _cap_p_cfg = float((_trk_p_cfg or {}).get("capitale_attuale") or 3000.0)
+            _msl_p_cfg = int((_trk_p_cfg or {}).get("max_slot") or 1)
+            _cmm_p_cfg = float((_trk_p_cfg or {}).get("commissione_ordine_usd") if (_trk_p_cfg or {}).get("commissione_ordine_usd") is not None else 12.95)
             staffetta_snap = staffetta_tom_nash.valuta_staffetta_tom_nash(
                 watchlist_tickers=wl_tks_staff,
                 ohlc_map=ohlc_staff,
@@ -10245,7 +10358,9 @@ def _esegui_cascata_home_cached(
                 liq_libera=liq_reale_alloc,
                 esclusioni=escl_staff,
                 cooldown_tickers=cd_staff,
-                target_pedina_eur=3000.0,
+                target_pedina_eur=_cap_p_cfg,
+                max_slot=_msl_p_cfg,
+                commissione_usd=_cmm_p_cfg,
             )
     except Exception:
         staffetta_snap = None
@@ -10421,25 +10536,40 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
     if staffetta_tom_nash is not None and hasattr(staffetta_tom_nash, "_normalizza_tracker_palestra"):
         tracker_pal = staffetta_tom_nash._normalizza_tracker_palestra(tracker_pal)
     cap_init_lbl = float(tracker_pal.get("capitale_iniziale") or 3000.0)
+    max_slot_pal = max(1, min(2, int(tracker_pal.get("max_slot") or 1)))
     comm_pal_att = float(tracker_pal.get("commissione_ordine_usd") if tracker_pal.get("commissione_ordine_usd") is not None else 12.95)
     zain_pal_att = float(tracker_pal.get("pool_minusvalenze") or 0.0)
     fisc_pal_lbl = f"0% tasse (Zainetto Minus $ {zain_pal_att:,.0f})" if zain_pal_att > 0 else "Tasse 26% attive"
+    _lbl_nslot_hdr = f"{max_slot_pal} Slot in 3 colpi (33/33/34%)"
 
     # Barra superiore compatta con passaggio diretto alla Stalla Cavalli Pazzi, Aggiorna (0,3s) e Home Reale
     _demo_pal = _is_demo_mode()
     c_top_l, c_top_cp, c_top_upd, c_top_r = st.columns([2.35, 0.85, 0.85, 0.85])
     with c_top_l:
+        _termo_pal_hdr = ((tracker_pal.get("radar_eod") or {}).get("termometro_watchlist")) or (
+            (st.session_state.get("staffetta_tom_nash") or {}).get("termometro_watchlist")
+            if isinstance(st.session_state.get("staffetta_tom_nash"), dict) else None
+        )
+        _termo_pal_tag = ""
+        if isinstance(_termo_pal_hdr, dict) and _termo_pal_hdr.get("disponibile"):
+            _t_b_p = (
+                ("🧊 Regime Difensivo" if _termo_pal_hdr.get("in_gelo") else ("🟡 Selettivo" if _termo_pal_hdr.get("zona") == "selettivo" else "🟢 Favorevole"))
+                if _demo_pal
+                else str(_termo_pal_hdr.get("badge") or "")
+            )
+            if _t_b_p:
+                _termo_pal_tag = f" • 🌡️ Watchlist: <b>{_t_b_p}</b>"
         _pal_tit_h = (
-            f"🧪 Palestra Virtuale $ {cap_init_lbl:,.0f} — Motore Strategico MATRIX PRO"
+            f"🧪 Palestra Virtuale $ {cap_init_lbl:,.0f} ({max_slot_pal} Slot) — Motore Strategico MATRIX PRO"
             if _demo_pal
-            else f"🧪 Palestra Virtuale $ {cap_init_lbl:,.0f} — Staffetta Tom Nash (+15% • 🧬 A5 DNA • Fineco USD)"
+            else f"🧪 Palestra Virtuale $ {cap_init_lbl:,.0f} ({max_slot_pal} Slot) — Staffetta Tom Nash (+15% • 🧬 A5 DNA • Fineco USD)"
         )
         _pal_sub_h = (
-            "🔒 Algoritmo Proprietario MATRIX PRO — Regole e parametri operativi riservati."
+            f"🔒 Algoritmo Proprietario MATRIX PRO — Regole e parametri operativi riservati{_termo_pal_tag}."
             if _demo_pal
             else (
-                f"1 Slot in 3 colpi (33/33/34%) • Mediazione DNA -1×/-2× • ZERO stop prezzo (solo Stop Fondamentale) • "
-                f"Corsa libera (+15% → Pav +13% + EMA 10) • Fineco <b>$ {comm_pal_att:.2f}</b> • <b>{fisc_pal_lbl}</b>."
+                f"{_lbl_nslot_hdr} • Mediazione DNA -1×/-2× • ZERO stop prezzo (solo Stop Fondamentale) • "
+                f"Corsa libera (+15% → Pav +13% + EMA 10) • Fineco <b>$ {comm_pal_att:.2f}</b> • <b>{fisc_pal_lbl}</b>{_termo_pal_tag}."
             )
         )
         st.markdown(
@@ -10502,15 +10632,18 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
 
     eurusd_live = get_live_eurusd()
     ohlc_trade = {}
-    tr_att = tracker_pal.get("trade_attivo")
-    if isinstance(tr_att, dict) and tr_att.get("ticker"):
-        tk_a = str(tr_att["ticker"]).strip().upper()
-        try:
-            df_a = _get_single_ohlc_cached(tk_a, period="3mo")
-            if df_a is not None and not df_a.empty:
-                ohlc_trade[tk_a] = df_a
-        except Exception:
-            pass
+    _slots_open_raw = list(tracker_pal.get("slots_attivi") or [])
+    if (not _slots_open_raw) and isinstance(tracker_pal.get("trade_attivo"), dict) and tracker_pal["trade_attivo"].get("ticker"):
+        _slots_open_raw = [tracker_pal["trade_attivo"]]
+    for _tr_o in _slots_open_raw:
+        if isinstance(_tr_o, dict) and _tr_o.get("ticker"):
+            tk_a = str(_tr_o["ticker"]).strip().upper()
+            try:
+                df_a = _get_single_ohlc_cached(tk_a, period="3mo")
+                if df_a is not None and not df_a.empty:
+                    ohlc_trade[tk_a] = df_a
+            except Exception:
+                pass
 
     if staffetta_tom_nash is not None and hasattr(staffetta_tom_nash, "calcola_kpi_palestra"):
         kpi = staffetta_tom_nash.calcola_kpi_palestra(tracker_pal, ohlc_map=ohlc_trade, eurusd_rate=eurusd_live)
@@ -10531,10 +10664,12 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
             "ultimo_check_data": str(tracker_pal.get("ultimo_check_data") or ""),
         }
 
-    # 1) 4 KPI principali della Nuova Palestra Modello A5 DNA
+    # 1) 4 KPI principali della Nuova Palestra Modello A5 DNA (1 o 2 Slot)
     col_pnl = "#4ADE80" if kpi["pnl_tot_eur"] >= 0 else "#F87171"
-    tr_live = kpi.get("trade_live")
-    if tr_live:
+    slots_live = list(kpi.get("slots_live") or ([] if not kpi.get("trade_live") else [kpi["trade_live"]]))
+    tr_live = slots_live[0] if slots_live else None
+    n_aperti_pal = len(slots_live)
+    if n_aperti_pal == 1 and max_slot_pal == 1:
         trn_l = int(tr_live.get("tranche_corrente") or 1)
         if tr_live.get("stop_fondamentale_attivo"):
             stato_ped_lbl = f"🚨 STOP FONDAMENTALE ({tr_live['ticker']})"
@@ -10560,9 +10695,17 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
             stato_ped_lbl = f"🚀 IN CORSO T{trn_l}/3 ({tr_live['ticker']})"
             stato_ped_sub = f"Ingresso {tr_live.get('data_ingresso', '')} • P&L {tr_live['pnl_live_pct']:+.1f}%"
             col_ped = "#10B981"
+    elif n_aperti_pal > 0:
+        tks_open_lbl = ", ".join([f"{s['ticker']} (T{int(s.get('tranche_corrente') or 1)}/3)" for s in slots_live])
+        stato_ped_lbl = f"🚀 {n_aperti_pal}/{max_slot_pal} SLOT ATTIVI"
+        cassa_disp_sl = float(kpi.get("cassa_non_assegnata") or 0.0)
+        extra_free = f" • 1 libero ($ {cassa_disp_sl:,.0f})" if n_aperti_pal < max_slot_pal else ""
+        stato_ped_sub = f"{tks_open_lbl}{extra_free}"
+        col_ped = "#10B981"
     else:
-        stato_ped_lbl = "🟢 SLOT LIBERO (3/3 pronte)"
-        stato_ped_sub = f"Pronto per N.1 in Panchina (T1 $ {kpi['capitale_realizzato']/3.0:,.0f})"
+        stato_ped_lbl = f"🟢 {max_slot_pal}/{max_slot_pal} SLOT LIBERI" if max_slot_pal > 1 else "🟢 SLOT LIBERO (3/3 pronte)"
+        t1_stima = (kpi["capitale_realizzato"] / float(max_slot_pal)) / 3.0
+        stato_ped_sub = f"Pronto per Panchina (T1 ≈ $ {t1_stima:,.0f}/slot)"
         col_ped = "#F59E0B"
 
     ult_chk = kpi.get("ultimo_check_data") or "In attesa primo check EOD"
@@ -10642,73 +10785,78 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                     )
                     st.rerun()
 
-    # 2) Trade Virtuale in Corso (3 Tranche + Livelli DNA T2/T3 + Target +15% + Stop Fondamentale)
+    # 2) Posizioni Virtuali in Corso (1 o 2 Slot • 3 Tranche + Livelli DNA T2/T3 + Target +15% + Stop Fondamentale)
     panchina_top3 = (staffetta_res.get("panchina_pronta") or []) if isinstance(staffetta_res, dict) else []
-    if tr_live:
-        simb_t = "$" if str(tr_live.get("currency", "USD")).upper() == "USD" else "€"
-        col_tl = "#4ADE80" if tr_live["pnl_live_pct"] >= 0 else "#F87171"
-        trn_n = int(tr_live.get("tranche_corrente") or 1)
-        el_t = (" • 💎 ELITE PRO" if _demo_pal else " • 💎 ELITE TN") if tr_live.get("elite_tn") else ""
+    _fonti_map_pal = _carica_fonti_titoli()
+    for _idx_sl_c, _sl_cur in enumerate(slots_live, start=1):
+        simb_t = "$" if str(_sl_cur.get("currency", "USD")).upper() == "USD" else "€"
+        col_tl = "#4ADE80" if _sl_cur["pnl_live_pct"] >= 0 else "#F87171"
+        trn_n = int(_sl_cur.get("tranche_corrente") or 1)
+        sid_lbl = int(_sl_cur.get("slot_id") or _idx_sl_c)
+        el_t = (" • 💎 ELITE PRO" if _demo_pal else " • 💎 ELITE TN") if _sl_cur.get("elite_tn") else ""
+        _f_lbl_p = _get_fonte_titolo_label(_sl_cur.get("ticker"), _fonti_map_pal)
+        _f_pill_p = f" • <span style='color:#94A3B8; font-size:0.82rem; font-weight:600;'>🏷️ {_f_lbl_p}</span>" if _f_lbl_p != "Watchlist Storica" else ""
         scudo_tag = (
             "<span style='background:#7F1D1D; color:#FCA5A5; padding:2px 8px; border-radius:6px; font-weight:800;'>🚨 STOP FONDAMENTALE (Scudo OFF)</span>"
-            if tr_live.get("stop_fondamentale_attivo")
+            if _sl_cur.get("stop_fondamentale_attivo")
             else f"<span style='background:#064E3B; color:#6EE7B7; padding:2px 8px; border-radius:6px; font-weight:700;'>{'🛡️ Scudo Fondamentale ATTIVO' if _demo_pal else '🛡️ Scudo Tom Nash ATTIVO'}</span>"
         )
-        t2_stato = "✅ Eseguita" if trn_n >= 2 else (f"🎯 {simb_t}{tr_live['livello_t2_nat']:.2f}" if _demo_pal else f"🎯 {simb_t}{tr_live['livello_t2_nat']:.2f} (-{tr_live['dna_pct']:.1f}% da T1)")
-        t3_stato = "✅ Eseguita" if trn_n >= 3 else (f"🎯 {simb_t}{tr_live['livello_t3_nat']:.2f}" if _demo_pal else f"🎯 {simb_t}{tr_live['livello_t3_nat']:.2f} (-{tr_live['dna_pct']*2:.1f}% da T1)")
+        t2_stato = "✅ Eseguita" if trn_n >= 2 else (f"🎯 {simb_t}{_sl_cur['livello_t2_nat']:.2f}" if _demo_pal else f"🎯 {simb_t}{_sl_cur['livello_t2_nat']:.2f} (-{_sl_cur['dna_pct']:.1f}% da T1)")
+        t3_stato = "✅ Eseguita" if trn_n >= 3 else (f"🎯 {simb_t}{_sl_cur['livello_t3_nat']:.2f}" if _demo_pal else f"🎯 {simb_t}{_sl_cur['livello_t3_nat']:.2f} (-{_sl_cur['dna_pct']*2:.1f}% da T1)")
         banner_cambio = ""
-        if tr_live.get("in_corsa") and tr_live.get("stop_profit_nat"):
+        if _sl_cur.get("in_corsa") and _sl_cur.get("stop_profit_nat"):
             riga_target_html = (
-                f"🔥 <b>PROTEZIONE PROFITTO ATTIVA:</b> <b style='color:#4ADE80;'>{simb_t}{tr_live['stop_profit_nat']:.2f}</b><br>"
+                f"🔥 <b>PROTEZIONE PROFITTO ATTIVA:</b> <b style='color:#4ADE80;'>{simb_t}{_sl_cur['stop_profit_nat']:.2f}</b><br>"
                 if _demo_pal
                 else (
                     f"🔥 <b>MODALITÀ CORSA ATTIVA — Stop Profit Blindato (EMA 10):</b> "
-                    f"<b style='color:#4ADE80;'>{simb_t}{tr_live['stop_profit_nat']:.2f}</b> "
-                    f"(<b>+{tr_live.get('stop_profit_pct', 13.0):.1f}% garantiti</b> • EMA 10 live {simb_t}{tr_live.get('ema10_live_nat') or tr_live['prezzo_live_nat']:.2f})<br>"
+                    f"<b style='color:#4ADE80;'>{simb_t}{_sl_cur['stop_profit_nat']:.2f}</b> "
+                    f"(<b>+{_sl_cur.get('stop_profit_pct', 13.0):.1f}% garantiti</b> • EMA 10 live {simb_t}{_sl_cur.get('ema10_live_nat') or _sl_cur['prezzo_live_nat']:.2f})<br>"
                 )
             )
             if not _demo_pal:
                 banner_cambio = (
                     "<div style='background:#052E16; border:1px solid #22C55E; border-radius:8px; "
                     "padding:0.55rem 0.85rem; margin-top:0.55rem; color:#DCFCE7; font-size:0.87rem;'>"
-                    f"🛡️ <b>STOP PROFIT IN CASSAFORTE ({simb_t}{tr_live['stop_profit_nat']:.2f} = +{tr_live.get('stop_profit_pct', 13.0):.1f}%):</b> "
+                    f"🛡️ <b>STOP PROFIT IN CASSAFORTE ({simb_t}{_sl_cur['stop_profit_nat']:.2f} = +{_sl_cur.get('stop_profit_pct', 13.0):.1f}%):</b> "
                     f"lascia correre finché sale e alza lo stop ogni sera quando MATRIX segnala EMA 10 più alta!</div>"
                 )
         else:
             riga_target_html = (
-                f"🏁 <b>Obiettivo Dinamico:</b> <b style='color:#4ADE80;'>{simb_t}{tr_live['target_15_nat']:.2f}</b><br>"
+                f"🏁 <b>Obiettivo Dinamico:</b> <b style='color:#4ADE80;'>{simb_t}{_sl_cur['target_15_nat']:.2f}</b><br>"
                 if _demo_pal
                 else (
                     f"🏁 <b>Soglia Attivazione Corsa (+15% in chiusura → Pavimento +13% + EMA 10):</b> "
-                    f"<b style='color:#4ADE80;'>{simb_t}{tr_live['target_15_nat']:.2f}</b> "
-                    f"(manca {tr_live['dist_target15_pct']:+.1f}%)<br>"
+                    f"<b style='color:#4ADE80;'>{simb_t}{_sl_cur['target_15_nat']:.2f}</b> "
+                    f"(manca {_sl_cur['dist_target15_pct']:+.1f}%)<br>"
                 )
             )
-            if tr_live.get("pronto_cambio") and (not _demo_pal):
+            if _sl_cur.get("pronto_cambio") and (not _demo_pal):
                 n1_txt = panchina_top3[0]["ticker"] if panchina_top3 else "nessun candidato oggi (attesa in cassa)"
                 banner_cambio = (
                     "<div style='background:#0F2436; border:1px solid #38BDF8; border-radius:8px; "
                     "padding:0.55rem 0.85rem; margin-top:0.55rem; color:#E0F2FE; font-size:0.87rem;'>"
-                    f"🏃‍♂️ <b>QUASI IN MODALITÀ CORSA (+{tr_live['pnl_live_pct']:.1f}%):</b> appena chiude sopra +15% blindiamo il Pavimento +13% + EMA 10! "
+                    f"🏃‍♂️ <b>QUASI IN MODALITÀ CORSA (+{_sl_cur['pnl_live_pct']:.1f}%):</b> appena chiude sopra +15% blindiamo il Pavimento +13% + EMA 10! "
                     f"Prossimo N.1 in panchina oggi: <b style='color:#4ADE80;'>{n1_txt}</b>.</div>"
                 )
-        _dna_meta_tr = "" if _demo_pal else f" • <b>🧬 DNA congelato:</b> {tr_live['dna_pct']:.1f}%"
+        _dna_meta_tr = "" if _demo_pal else f" • <b>🧬 DNA congelato:</b> {_sl_cur['dna_pct']:.1f}%"
         _lbl_t2_tr = "2° Livello (T2)" if _demo_pal else "2ª Munizione (T2 -1×DNA)"
         _lbl_t3_tr = "3° Livello (T3)" if _demo_pal else "3ª Munizione (T3 -2×DNA)"
+        _slot_hdr_lbl = f"SLOT {sid_lbl}/{max_slot_pal}" if max_slot_pal > 1 else "POSIZIONE PALESTRA"
         card_tr = "".join([
             f"<div style='background:#0B0E11; border:1px solid {col_ped}; border-left:5px solid {col_ped}; "
             "border-radius:10px; padding:1.0rem 1.2rem; margin-bottom:1rem; color:#F8FAFC;'>",
             f"<div style='font-size:1.06rem; font-weight:800; margin-bottom:0.45rem;'>"
-            f"🎯 POSIZIONE PALESTRA IN CORSO: <span style='color:#38BDF8;'>{tr_live['ticker']}</span>{el_t} "
-            f"&nbsp;|&nbsp; <span style='color:{col_tl};'>{tr_live['pnl_live_pct']:+.2f}% ($ {tr_live['pnl_live_netto_eur']:+,.2f} netti)</span>"
+            f"🎯 {_slot_hdr_lbl} IN CORSO: <span style='color:#38BDF8;'>{_sl_cur['ticker']}</span>{el_t}{_f_pill_p} "
+            f"&nbsp;|&nbsp; <span style='color:{col_tl};'>{_sl_cur['pnl_live_pct']:+.2f}% ($ {_sl_cur['pnl_live_netto_eur']:+,.2f} netti)</span>"
             f" &nbsp;&nbsp;{scudo_tag}</div>",
             f"<div style='font-size:0.86rem; color:#CBD5E1; margin-bottom:0.50rem;'>"
-            f"<b>Tranche:</b> T{trn_n}/3 • <b>Investito:</b> $ {tr_live['investito_eur']:,.2f} • "
-            f"<b>Riserva pronta:</b> $ {tr_live['cassa_riserva_eur']:,.2f}{_dna_meta_tr} • "
-            f"<b>Ingresso:</b> {tr_live.get('data_ingresso', '')}</div>",
+            f"<b>Tranche:</b> T{trn_n}/3 • <b>Investito:</b> $ {_sl_cur['investito_eur']:,.2f} • "
+            f"<b>Riserva pronta:</b> $ {_sl_cur['cassa_riserva_eur']:,.2f}{_dna_meta_tr} • "
+            f"<b>Ingresso:</b> {_sl_cur.get('data_ingresso', '')}</div>",
             "<div style='background:#131722; border:1px solid #334155; border-radius:8px; padding:0.70rem 0.90rem; font-size:0.89rem; line-height:1.70;'>",
-            f"📥 <b>PMC Attuale:</b> {simb_t}{tr_live['pmc_nat']:.2f} (1ª entrata {simb_t}{tr_live['primo_entry_nat']:.2f}) &nbsp;|&nbsp; "
-            f"📍 <b>Prezzo Live:</b> {simb_t}{tr_live['prezzo_live_nat']:.2f} ({tr_live['drop_da_t1_pct']:+.1f}% da T1)<br>",
+            f"📥 <b>PMC Attuale:</b> {simb_t}{_sl_cur['pmc_nat']:.2f} (1ª entrata {simb_t}{_sl_cur['primo_entry_nat']:.2f}) &nbsp;|&nbsp; "
+            f"📍 <b>Prezzo Live:</b> {simb_t}{_sl_cur['prezzo_live_nat']:.2f} ({_sl_cur['drop_da_t1_pct']:+.1f}% da T1)<br>",
             riga_target_html,
             f"🔵 <b>{_lbl_t2_tr}:</b> {t2_stato} &nbsp;|&nbsp; "
             f"🟣 <b>{_lbl_t3_tr}:</b> {t3_stato}",
@@ -10739,7 +10887,7 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                     f"border-radius:6px; font-size:0.76rem;'>{'💎 ELITE PRO' if _demo_pal else '💎 ELITE TN'}</span>"
                     if cand.get("elite_tn") else ""
                 )
-                tr1_eur_st = kpi["capitale_realizzato"] / 3.0
+                tr1_eur_st = (kpi["capitale_realizzato"] / float(max_slot_pal)) / 3.0
                 if _demo_pal:
                     card_p = "".join([
                         f"<div style='background:{bg_c}; border:1px solid {brd_c}; border-left:5px solid {brd_c}; "
@@ -11093,27 +11241,60 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
         st.info(f"📭 Nessuna operazione ancora chiusa: lo slot da $ {cap_init_lbl:,.0f} (3 × $ {cap_init_lbl/3.0:,.0f}) partirà automaticamente al primo segnale N.1 in chiusura Wall Street!")
 
     if not _demo_pal:
-        with st.expander("⚙️ Configura Budget Palestra USD (es. $ 1.500 / $ 2.000 / $ 3.000)", expanded=False):
+        with st.expander(f"⚙️ Configura Budget ($ {cap_init_lbl:,.0f}) & Numero Slot ({max_slot_pal} Slot) — Senza perdita posizioni", expanded=False):
             st.caption(
-                f"Modifica il capitale di partenza della Palestra Virtuale USD (re-imposta la simulazione pulita mantenendo "
-                f"Fineco $ {comm_pal_att:.2f} e Zainetto Minus $ {zain_pal_att:,.0f})."
+                "Modifica in qualsiasi momento il **Budget Totale USD** o il **Numero di Slot (1 o 2, entrambi A5 DNA Puro 33/33/34%)** "
+                "**SENZA MAI perdere o chiudere le posizioni già aperte né lo storico**."
             )
-            c_bg1, c_bg2 = st.columns([1.4, 1.0])
+            c_bg1, c_bg2, c_bg3 = st.columns([1.2, 1.2, 1.0])
             with c_bg1:
-                nuovo_bg = st.number_input("Nuovo Budget Palestra ($):", min_value=600, max_value=25000, value=int(round(cap_init_lbl)), step=500, key="num_palestra_budget_cfg")
+                nuovo_bg = st.number_input("Budget Totale Palestra ($):", min_value=600, max_value=50000, value=int(round(cap_init_lbl)), step=500, key="num_palestra_budget_cfg")
             with c_bg2:
+                nuovo_nslot = st.selectbox(
+                    "Numero Slot Simultanei (A5 DNA Puro):",
+                    options=[1, 2],
+                    index=(1 if max_slot_pal >= 2 else 0),
+                    format_func=lambda n: "1 Slot (3 munizioni 33/33/34%)" if n == 1 else "2 Slot Indipendenti (33/33/34% ciascuno)",
+                    key="sel_palestra_nslot_cfg",
+                )
+            _tranche_stima_cfg = (float(nuovo_bg) / float(nuovo_nslot)) / 3.0
+            if comm_pal_att >= 5.0 and _tranche_stima_cfg < 800.0:
+                st.warning(
+                    f"💡 Con commissione Fineco **$ {comm_pal_att:.2f}** e **{nuovo_nslot} Slot**, ogni cartuccia T1/T2/T3 sarebbe "
+                    f"**$ {_tranche_stima_cfg:,.0f}** ({(comm_pal_att * 2.0 / max(1.0, _tranche_stima_cfg) * 100.0):.1f}% A/R). "
+                    f"Per 2 Slot con Conto Corrente Fineco è consigliato un budget totale ≥ **$ 5.000 – $ 6.000**."
+                )
+            with c_bg3:
                 st.markdown("<div style='height:26px;'></div>", unsafe_allow_html=True)
-                if st.button("💾 Applica Nuovo Budget", use_container_width=True, key="btn_palestra_applica_budget"):
+                if st.button("💾 Salva Budget & Slot", type="primary", use_container_width=True, key="btn_palestra_applica_budget"):
+                    if staffetta_tom_nash is not None and hasattr(staffetta_tom_nash, "aggiorna_configurazione_palestra"):
+                        nuovo_trk_b = staffetta_tom_nash.aggiorna_configurazione_palestra(
+                            tracker_pal,
+                            nuovo_budget=float(nuovo_bg),
+                            nuovo_max_slot=int(nuovo_nslot),
+                            nuova_commissione_usd=comm_pal_att,
+                            nuovo_zainetto_usd=zain_pal_att,
+                        )
+                        salva_json(STAFFETTA_TRACKER_FILE, nuovo_trk_b)
+                        st.toast(f"✅ Palestra aggiornata: $ {nuovo_bg:,.0f} • {nuovo_nslot} Slot (posizioni aperte preservate)!", icon="🧪")
+                        st.rerun()
+            st.markdown("---")
+            _c_rst1, _c_rst2 = st.columns([1.8, 1.0])
+            with _c_rst1:
+                _chk_rst_pal = st.checkbox("Confermo di voler azzerare posizioni aperte e storico da zero", value=False, key="chk_palestra_hard_reset")
+            with _c_rst2:
+                if st.button("🔄 Reset da Zero", disabled=(not _chk_rst_pal), use_container_width=True, key="btn_palestra_hard_reset"):
                     if staffetta_tom_nash is not None and hasattr(staffetta_tom_nash, "stato_iniziale_palestra"):
-                        nuovo_trk_b = staffetta_tom_nash.stato_iniziale_palestra(
+                        trk_zero = staffetta_tom_nash.stato_iniziale_palestra(
                             float(nuovo_bg),
                             commissione_usd=comm_pal_att,
                             zainetto_minus_usd=zain_pal_att,
+                            max_slot=int(nuovo_nslot),
                         )
                         if isinstance(tracker_pal.get("radar_eod"), dict):
-                            nuovo_trk_b["radar_eod"] = tracker_pal["radar_eod"]
-                        salva_json(STAFFETTA_TRACKER_FILE, nuovo_trk_b)
-                        st.toast(f"✅ Budget Palestra aggiornato a $ {nuovo_bg:,.0f}!", icon="🧪")
+                            trk_zero["radar_eod"] = tracker_pal["radar_eod"]
+                        salva_json(STAFFETTA_TRACKER_FILE, trk_zero)
+                        st.toast("🔄 Simulazione Palestra ripartita da zero.", icon="🔄")
                         st.rerun()
 
     st.caption(
@@ -13279,23 +13460,31 @@ if _sez_att == "portafoglio":
                             _c_slb1, _c_slb2 = st.columns(2)
                             with _c_slb1:
                                 if st.button("💾 Salva Stop TR", key=f"btn_save_sl_tr_{ticker}_{idx_pos}", use_container_width=True):
+                                    pos["Stop_TR_EUR"] = round(float(_in_sl_tr), 2)
+                                    pos["Stop_TR_Qty"] = round(float(_in_qty_tr), 6)
+                                    st.session_state.portafoglio = portafoglio
+                                    salva_json(PORTAFOGLIO_FILE, portafoglio)
                                     if "regia_tracker" in globals() and hasattr(regia_tracker, "imposta_stop_manuale_tr"):
-                                        if regia_tracker.imposta_stop_manuale_tr(
+                                        regia_tracker.imposta_stop_manuale_tr(
                                             ticker,
                                             prezzo_sl=_in_sl_tr,
                                             qty_stop=_in_qty_tr,
                                             pmc_eur=prezzo_medio,
                                             rimuovi=False,
-                                        ):
-                                            st.toast(f"🛡️ Stop TR salvato su {ticker}: € {_in_sl_tr:.2f} su {_in_qty_tr:.2f} az.!", icon="✅")
-                                            st.rerun()
+                                        )
+                                    st.toast(f"🛡️ Stop TR salvato su {ticker}: € {_in_sl_tr:.2f} su {_in_qty_tr:.2f} az.!", icon="✅")
+                                    st.rerun()
                             with _c_slb2:
                                 if _sl_tr_val_c > 0:
                                     if st.button("🗑️ Rimuovi Stop", key=f"btn_del_sl_tr_{ticker}_{idx_pos}", use_container_width=True):
+                                        pos["Stop_TR_EUR"] = 0.0
+                                        pos["Stop_TR_Qty"] = 0.0
+                                        st.session_state.portafoglio = portafoglio
+                                        salva_json(PORTAFOGLIO_FILE, portafoglio)
                                         if "regia_tracker" in globals() and hasattr(regia_tracker, "imposta_stop_manuale_tr"):
                                             regia_tracker.imposta_stop_manuale_tr(ticker, rimuovi=True)
-                                            st.toast(f"🗑️ Stop TR rimosso da {ticker}.", icon="🗑️")
-                                            st.rerun()
+                                        st.toast(f"🗑️ Stop TR rimosso da {ticker}.", icon="🗑️")
+                                        st.rerun()
 
                         with st.expander("📋 Operazioni & PAC"):
                             st.markdown(f"<div style='background:#0B0E11;border:1px solid #2A2E39;border-radius:6px;padding:8px 10px;font-size:0.82rem;margin-bottom:6px;'><div style='display:flex;justify-content:space-between;'><span>Quantità: <b>{quantita:.4f}</b> ({_badge_tipo_c})</span><span>Prezzo: <b>€ {prezzo_display}</b></span></div><div style='display:flex;justify-content:space-between;margin-top:4px;'><span>P&L: <b style='color:{acqu_color};'>{netto_label}</b></span><span>Var: <b style='color:{acqu_color};'>{var_acquisto:+.1f}%</b></span></div></div>", unsafe_allow_html=True)
@@ -13386,10 +13575,30 @@ if _sez_att == "portafoglio":
                                         if risultato:
                                             _aggiorna_ripartizione_vendita(pos, qta_da_vendere)
                                             pos['Quantita'] = round(quantita - qta_da_vendere, 6)
+                                            _, _q_spot_post_v = _calcola_ripartizione_pac_spot(pos)
+                                            # Scala o azzera istantaneamente l'eventuale Stop TR registrato sulla posizione
+                                            _old_sl_eur = float(pos.get("Stop_TR_EUR") or _sl_tr_val_c or 0.0)
+                                            _old_sl_qty = float(pos.get("Stop_TR_Qty") or _sl_tr_qty_c or 0.0)
+                                            if pos['Quantita'] <= 1e-6 or _q_spot_post_v <= 1e-6:
+                                                pos["Stop_TR_EUR"] = 0.0
+                                                pos["Stop_TR_Qty"] = 0.0
+                                            elif _old_sl_eur > 0:
+                                                _rem_sl_q = round(max(0.0, min(_q_spot_post_v, (_old_sl_qty - qta_da_vendere) if _old_sl_qty > 1e-6 else _q_spot_post_v)), 6)
+                                                if _rem_sl_q <= 1e-6:
+                                                    pos["Stop_TR_EUR"] = 0.0
+                                                    pos["Stop_TR_Qty"] = 0.0
+                                                else:
+                                                    pos["Stop_TR_EUR"] = round(_old_sl_eur, 2)
+                                                    pos["Stop_TR_Qty"] = _rem_sl_q
+                                            _pos_residua_ref = None
                                             if pos['Quantita'] <= 0:
                                                 portafoglio = [p for p in portafoglio if p['Ticker'] != ticker]
+                                            else:
+                                                _pos_residua_ref = pos
                                             st.session_state.portafoglio = portafoglio
                                             salva_json(PORTAFOGLIO_FILE, portafoglio)
+                                            if 'regia_tracker' in globals() and hasattr(regia_tracker, 'sincronizza_stop_dopo_vendita_tr'):
+                                                regia_tracker.sincronizza_stop_dopo_vendita_tr(ticker, qty_venduta=qta_da_vendere, pos_residua=_pos_residua_ref)
                                             st.success(f"✅ Vendute {qta_da_vendere:.6f} quote di {ticker}. P&L Netto: €{risultato['pnl_netto']:+.2f}")
                                             st.rerun()
                             st.markdown("---")
@@ -13397,6 +13606,8 @@ if _sez_att == "portafoglio":
                                 portafoglio = [p for p in portafoglio if p['Ticker'] != ticker]
                                 st.session_state.portafoglio = portafoglio
                                 salva_json(PORTAFOGLIO_FILE, portafoglio)
+                                if 'regia_tracker' in globals() and hasattr(regia_tracker, 'sincronizza_stop_dopo_vendita_tr'):
+                                    regia_tracker.sincronizza_stop_dopo_vendita_tr(ticker, qty_venduta=quantita, pos_residua=None)
                                 st.success(f"✅ {ticker} rimosso dal portafoglio")
                                 st.rerun()
 
@@ -13949,6 +14160,32 @@ elif _sez_att == "analisi":
         )
         # Card 🎯 Sonar Opzioni Balene subito attaccata al box Tom Nash (gratis via Yahoo Finance, cache 15 min)
         render_card_sonar_opzioni(_tk_an)
+        # Box rapido 🏷️ Fonte Segnalazione Titolo (per valutare a 6 mesi quali autori/fonti rendono di più)
+        if not _demo_an:
+            _fmap_an = _carica_fonti_titoli()
+            _frec_an = _fmap_an.get(_tk_an) if isinstance(_fmap_an.get(_tk_an), dict) else {}
+            _f_att_an = str(_frec_an.get("fonte") or "Watchlist Storica")
+            with st.expander(f"🏷️ Fonte Segnalazione {_tk_an}: {_f_att_an}", expanded=False):
+                _cf1, _cf2, _cf3, _cf4 = st.columns([1.2, 1.2, 1.3, 0.8])
+                with _cf1:
+                    _idx_fa = OPZIONI_FONTI_TITOLI.index(_f_att_an) if _f_att_an in OPZIONI_FONTI_TITOLI else (len(OPZIONI_FONTI_TITOLI) - 1)
+                    _sel_fa = st.selectbox("Fonte:", OPZIONI_FONTI_TITOLI, index=_idx_fa, key=f"sel_fonte_an_{_tk_an}")
+                with _cf2:
+                    _cust_fa = st.text_input(
+                        "Fonte personalizzata (se 'Altra'):",
+                        value=(_f_att_an if _f_att_an not in OPZIONI_FONTI_TITOLI else ""),
+                        key=f"txt_fonte_cust_an_{_tk_an}",
+                    )
+                with _cf3:
+                    _nota_fa = st.text_input("Nota breve (opzionale):", value=str(_frec_an.get("note") or ""), key=f"txt_fonte_nota_an_{_tk_an}")
+                with _cf4:
+                    st.markdown("<div style='height:26px;'></div>", unsafe_allow_html=True)
+                    if st.button("💾 Salva Fonte", type="primary", use_container_width=True, key=f"btn_save_fonte_an_{_tk_an}"):
+                        _src_fin = _cust_fa.strip() if _sel_fa.startswith("Altra") else _sel_fa
+                        if _src_fin:
+                            _salva_fonti_titoli_tickers([_tk_an], _src_fin, prezzo_map_usd={_tk_an: float(r.get("prezzo_usd") or 0.0)}, nota=_nota_fa)
+                            st.toast(f"🏷️ Fonte '{_src_fin}' salvata su {_tk_an}!", icon="✅")
+                            st.rerun()
         st.markdown("---")
         st.subheader("💰 Simulatore di Acquisto Intelligente")
         col_sim1, col_sim2 = st.columns([2, 1])
@@ -14273,6 +14510,7 @@ elif _sez_att == "radar":
 
     # Costruisce l'elenco completo della Watchlist (anche prima di una scansione manuale)
     _sal_map_wl = st.session_state.get("home_salute_portafoglio") or {}
+    _fonti_map_wl = _carica_fonti_titoli()
     _righe_wl_unif = []
     for _tk_w in _wl_all_tks:
         _sc_d = _scan_rows_map.get(_tk_w)
@@ -14309,6 +14547,7 @@ elif _sez_att == "radar":
         _righe_wl_unif.append({
             "Ticker": _tk_w,
             "Port.": "💼" if _tk_w in _port_tks_set else "",
+            "Fonte": _get_fonte_titolo_label(_tk_w, _fonti_map_wl),
             "Settore": _sett_w,
             "Prezzo €": round(float(_prezzo_w), 2) if _prezzo_w is not None and str(_prezzo_w) != "" else None,
             "S-Score": int(float(_sscore_w)) if _sscore_w is not None and str(_sscore_w) != "" else None,
@@ -14370,7 +14609,7 @@ elif _sez_att == "radar":
     if _cerca_wl:
         _righe_filtrate = [
             r for r in _righe_filtrate
-            if (_cerca_wl in r["Ticker"].upper()) or (_cerca_wl in r["Settore"].upper()) or (_cerca_wl in str(r["Motivo / Segnale"]).upper())
+            if (_cerca_wl in r["Ticker"].upper()) or (_cerca_wl in r["Settore"].upper()) or (_cerca_wl in str(r.get("Fonte", "")).upper()) or (_cerca_wl in str(r["Motivo / Segnale"]).upper())
         ]
 
     # Ordina per S-Score decrescente (prima i titoli con score noto)
@@ -14397,6 +14636,88 @@ elif _sez_att == "radar":
         st.caption(f"Mostrati **{len(_df_wl_show)}** titoli su **{_n_tot_wl}** totali in Watchlist. Per aggiornare tutti i punteggi clicca **🚀 AVVIA SCANSIONE** nella barra laterale.")
     else:
         st.info("Nessun titolo corrisponde al filtro selezionato.")
+
+    # 2B) ARCHIVIO FONTI TITOLI & VALUTAZIONE RENDIMENTO PER FONTE A 6 MESI (nascosto in Demo)
+    if not _demo_wl:
+        with st.expander("🏷️ Gestione Fonti Titoli & Classifica Rendimento per Fonte (Valutazione 6 Mesi)", expanded=False):
+            st.caption(
+                "Registra da quale fonte proviene ogni nuovo titolo (es. **Tom Nash**, **Joseph Carlson**, **Matt McCall**, **Screening MATRIX**): "
+                "MATRIX salva automaticamente **data e prezzo USD di inserimento** per misurare nel tempo quale fonte genera il rendimento migliore."
+            )
+            _gf1, _gf2, _gf3, _gf4 = st.columns([1.4, 1.1, 1.2, 0.8])
+            with _gf1:
+                _in_tks_f = st.text_input("Ticker (anche multipli separati da virgola):", placeholder="es. TER, FORM, FN", key="inp_batch_fonti_tks")
+            with _gf2:
+                _sel_f_b = st.selectbox("Fonte:", OPZIONI_FONTI_TITOLI, index=1, key="sel_batch_fonti_src")
+            with _gf3:
+                _nota_Or_cust = st.text_input(
+                    "Fonte libera (se 'Altra') o Nota:",
+                    placeholder="es. Video dic 2026...",
+                    key="inp_batch_fonti_note",
+                )
+            with _gf4:
+                st.markdown("<div style='height:26px;'></div>", unsafe_allow_html=True)
+                if st.button("💾 Assegna Fonte", type="primary", use_container_width=True, key="btn_batch_save_fonti"):
+                    _lista_tf = [x.strip().upper() for x in re.split(r"[,;\s]+", str(_in_tks_f or "")) if x.strip()]
+                    if _lista_tf:
+                        _src_b_eff = _nota_Or_cust.strip() if _sel_f_b.startswith("Altra") else _sel_f_b
+                        _nt_b_eff = "" if _sel_f_b.startswith("Altra") else _nota_Or_cust.strip()
+                        if _src_b_eff:
+                            _n_sv = _salva_fonti_titoli_tickers(_lista_tf, _src_b_eff, nota=_nt_b_eff)
+                            st.toast(f"🏷️ Fonte '{_src_b_eff}' registrata su {_n_sv} titoli!", icon="✅")
+                            st.rerun()
+
+            if _fonti_map_wl:
+                _righe_f_det = []
+                _agg_per_fonte = {}
+                for _tk_f, _rc_f in sorted(_fonti_map_wl.items()):
+                    if not isinstance(_rc_f, dict):
+                        continue
+                    _fn_s = str(_rc_f.get("fonte") or "Watchlist Storica")
+                    _dt_s = str(_rc_f.get("data_inserimento") or "")
+                    _pin_s = _rc_f.get("prezzo_inserimento_usd")
+                    _pnow_u = None
+                    _rw_match = _scan_rows_map.get(_tk_f)
+                    if _rw_match and _rw_match.get("Prezzo €"):
+                        _pnow_u = round(float(_rw_match["Prezzo €"]) * float(eurusd_rate or 1.10), 2)
+                    if _pnow_u is None:
+                        try:
+                            _df_qf = _get_single_ohlc_cached(_tk_f, period="5d")
+                            if _df_qf is not None and not _df_qf.empty:
+                                _pnow_u = round(float(_df_qf["Close"].dropna().iloc[-1]), 2)
+                        except Exception:
+                            _pnow_u = None
+                    _ret_f = None
+                    if _pin_s and float(_pin_s) > 0 and _pnow_u and float(_pnow_u) > 0:
+                        _ret_f = round(((float(_pnow_u) / float(_pin_s)) - 1.0) * 100.0, 2)
+                        _agg_per_fonte.setdefault(_fn_s, []).append((_tk_f, _ret_f))
+                    _righe_f_det.append({
+                        "Ticker": _tk_f,
+                        "Fonte": _fn_s,
+                        "Data Segnalazione": _dt_s,
+                        "Prezzo Iniziale $": round(float(_pin_s), 2) if _pin_s else None,
+                        "Prezzo Attuale $": _pnow_u,
+                        "Rendimento %": f"{_ret_f:+.2f}%" if _ret_f is not None else "N/D",
+                        "Note": str(_rc_f.get("note") or ""),
+                    })
+                if _agg_per_fonte:
+                    _cls_rows = []
+                    for _fn_k, _vals_k in _agg_per_fonte.items():
+                        _rets = [v[1] for v in _vals_k]
+                        _best_tk, _best_v = max(_vals_k, key=lambda x: x[1])
+                        _cls_rows.append({
+                            "Fonte": _fn_k,
+                            "N. Titoli": len(_rets),
+                            "Rend. Medio %": round(sum(_rets) / len(_rets), 2),
+                            "% in Profitto": f"{(sum(1 for x in _rets if x > 0) / len(_rets) * 100.0):.0f}%",
+                            "Miglior Titolo": f"{_best_tk} ({_best_v:+.1f}%)",
+                        })
+                    _cls_rows.sort(key=lambda x: x["Rend. Medio %"], reverse=True)
+                    st.markdown("**🏆 Classifica Rendimento per Fonte (dal giorno di inserimento):**")
+                    st.dataframe(pd.DataFrame(_cls_rows), use_container_width=True, hide_index=True)
+                if _righe_f_det:
+                    st.markdown("**📋 Elenco Titoli Tracciati per Fonte:**")
+                    st.dataframe(pd.DataFrame(_righe_f_det), use_container_width=True, hide_index=True)
 
     # 3) TORTA SETTORI WATCHLIST (0 ms — bilancio settoriale immediato!)
     st.markdown("#### 🥧 Distribuzione Settoriale della Watchlist")
