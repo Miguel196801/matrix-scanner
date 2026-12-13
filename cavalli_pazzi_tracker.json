@@ -5,7 +5,7 @@
     "cassa_eur": 4000.0,
     "pool_minusvalenze": 10000.0,
     "commissione_ordine_usd": 12.95,
-    "tetto_max_slot_usd": 4000.0,
+    "tetto_max_slot_usd": 2000.0,
     "tasse_pagate_tot": 0.0,
     "commissioni_tot": 0.0,
     "posizioni_aperte": {},
@@ -47,7 +47,7 @@
     },
     "ultima_data_eod": "2026-12-11",
     "ultima_revisione_semestre": "",
-    "aggiornato_il": "13/12/2026 08:31",
+    "aggiornato_il": "13/12/2026 08:35",
     "radar_eod": {
         "spy_stato": "GIALLO (VIX 23.9)",
         "rampa_lancio": [
