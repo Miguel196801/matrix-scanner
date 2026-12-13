@@ -62,6 +62,7 @@ PESI_TRANCHE = (1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0)
 TARGET_PEDINA_DEFAULT_EUR = 3000.0
 SOGLIA_MIN_FONTE_A_EUR = 100.0
 MAX_SLOT_PALESTRA_DEFAULT = 1
+MAX_SLOT_PALESTRA_CAP = 3                 # Supporta 1, 2 o 3 Slot indipendenti (A5 DNA Puro 33/33/34%)
 SOGLIA_GELO_TERMOMETRO_PCT = 30.0        # Sotto il 30% (MA10 Watchlist > SMA 50) segnala Gelo Sistemico
 
 
@@ -477,7 +478,7 @@ def valuta_staffetta_tom_nash(
     }
 
     # Budget netto di una singola tranche T1 per verifica acquisto >= 1 azione intera su Fineco/Directa
-    n_sl_eff = max(1, min(2, int(max_slot or 1)))
+    n_sl_eff = max(1, min(MAX_SLOT_PALESTRA_CAP, int(max_slot or 1)))
     comm_eff = max(0.0, float(commissione_usd if commissione_usd is not None else COMMISSIONE_ORDINE_FINECO_USD))
     cap_per_slot = max(300.0, float(target_pedina_eur or TARGET_PEDINA_DEFAULT_EUR) / float(n_sl_eff))
     soglia_prezzo_intera = (
@@ -704,7 +705,7 @@ def valuta_staffetta_tom_nash(
     in_avvicinamento.sort(key=lambda x: (-x["rampa_score"], -x["s_score"], x["ticker"]))
 
     campione_top = campioni[0] if campioni else None
-    panchina_top3 = campioni[:4]
+    panchina_top3 = campioni[:5]
     rampa_top5 = in_avvicinamento[:5]
 
     pedina = calcola_piano_pedina_staffetta(
@@ -877,7 +878,7 @@ def stato_iniziale_palestra(
     cap = round(float(capitale_iniziale or CAPITALE_DEFAULT_PALESTRA_USD), 2)
     comm = round(max(0.0, float(commissione_usd if commissione_usd is not None else COMMISSIONE_ORDINE_FINECO_USD)), 2)
     zain = round(max(0.0, float(zainetto_minus_usd if zainetto_minus_usd is not None else ZAINETTO_MINUS_DEFAULT_USD)), 2)
-    n_sl = max(1, min(2, int(max_slot or MAX_SLOT_PALESTRA_DEFAULT)))
+    n_sl = max(1, min(MAX_SLOT_PALESTRA_CAP, int(max_slot or MAX_SLOT_PALESTRA_DEFAULT)))
     return {
         "schema_version": SCHEMA_VERSION_PALESTRA,
         "valuta": VALUTA_PALESTRA,
@@ -949,9 +950,9 @@ def _normalizza_tracker_palestra(tracker_data):
             out["radar_eod"] = dict(rad)
         return out
 
-    n_slot_cfg = max(1, min(2, int(_safe_float(tracker_data.get("max_slot"), 1) or 1)))
+    n_slot_cfg = max(1, min(MAX_SLOT_PALESTRA_CAP, int(_safe_float(tracker_data.get("max_slot"), 1) or 1)))
     if len(slots_clean) > n_slot_cfg:
-        n_slot_cfg = min(2, len(slots_clean))
+        n_slot_cfg = min(MAX_SLOT_PALESTRA_CAP, len(slots_clean))
 
     out = dict(base)
     out["schema_version"] = SCHEMA_VERSION_PALESTRA
@@ -972,7 +973,7 @@ def _normalizza_tracker_palestra(tracker_data):
     out["tasse_pagate_tot"] = round(max(0.0, _safe_float(tracker_data.get("tasse_pagate_tot"), 0.0) or 0.0), 2)
     out["commissioni_tot"] = round(max(0.0, _safe_float(tracker_data.get("commissioni_tot"), 0.0) or 0.0), 2)
 
-    out["slots_attivi"] = slots_clean[:2]
+    out["slots_attivi"] = slots_clean[:MAX_SLOT_PALESTRA_CAP]
     out["trade_attivo"] = dict(out["slots_attivi"][0]) if out["slots_attivi"] else None
 
     # Contabilità cassa multi-slot: cassa_riserva dei singoli slot + cassa_non_assegnata per gli slot liberi
@@ -1018,7 +1019,7 @@ def aggiorna_configurazione_palestra(
     if nuovo_zainetto_usd is not None:
         st["pool_minusvalenze"] = round(max(0.0, float(nuovo_zainetto_usd)), 2)
     if nuovo_max_slot is not None:
-        n_req = max(1, min(2, int(nuovo_max_slot)))
+        n_req = max(1, min(MAX_SLOT_PALESTRA_CAP, int(nuovo_max_slot)))
         # Non scende mai sotto il numero di posizioni già aperte in corso
         st["max_slot"] = max(n_req, len(st["slots_attivi"]))
     if nuovo_budget is not None:
@@ -1245,7 +1246,7 @@ def aggiorna_palestra_virtuale(
 
     eventi = []
     modificato = False
-    max_slot = max(1, min(2, int(st.get("max_slot") or 1)))
+    max_slot = max(1, min(MAX_SLOT_PALESTRA_CAP, int(st.get("max_slot") or 1)))
     slots_attivi = [dict(x) for x in (st.get("slots_attivi") or []) if isinstance(x, dict) and x.get("ticker")]
     conv_default = float(eurusd_rate) if float(eurusd_rate or 0) > 0 else 1.10
     comm_att = float(st.get("commissione_ordine_usd") if st.get("commissione_ordine_usd") is not None else COMMISSIONE_ORDINE_FINECO_USD)
@@ -1560,7 +1561,7 @@ def aggiorna_palestra_virtuale(
                 cassa_ris = round(max(0.0, cap_ciclo - inv1 - comm_att), 2)
                 st["cassa_non_assegnata"] = round(max(0.0, cassa_disp_tot - cap_ciclo), 2)
 
-                nuovo_sid = 1 if 1 not in usati_ids else 2
+                nuovo_sid = next((s_i for s_i in range(1, max_slot + 1) if s_i not in usati_ids), len(nuovi_slots) + 1)
                 usati_ids.add(nuovo_sid)
                 cur_n = str(cand.get("currency") or "USD").upper()
                 conv_n = conv_default if cur_n == "USD" else 1.0

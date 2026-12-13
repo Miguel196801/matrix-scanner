@@ -1,0 +1,100 @@
+{
+    "FORM": {
+        "fonte": "Matt McCall",
+        "data_inserimento": "2026-12-13",
+        "prezzo_inserimento_usd": 76.67,
+        "note": "Promosso Palestra A5 DNA (S-Score 100 Elite, DNA 13.7%, +$973 25-26 / +$173 22-23)",
+        "aggiornato_il": "2026-12-13"
+    },
+    "FN": {
+        "fonte": "Matt McCall",
+        "data_inserimento": "2026-12-13",
+        "prezzo_inserimento_usd": 332.9,
+        "note": "Promosso Palestra A5 DNA (S-Score 95 Elite, DNA 13.4%, +$925 25-26 / +$1.232 22-23)",
+        "aggiornato_il": "2026-12-13"
+    },
+    "TER": {
+        "fonte": "Matt McCall",
+        "data_inserimento": "2026-12-13",
+        "prezzo_inserimento_usd": 225.77,
+        "note": "Promosso Palestra A5 DNA (S-Score 100 Elite, DNA 13.3%, +$690 25-26)",
+        "aggiornato_il": "2026-12-13"
+    },
+    "HWM": {
+        "fonte": "Screening MATRIX",
+        "data_inserimento": "2026-12-13",
+        "prezzo_inserimento_usd": 234.27,
+        "note": "Promosso Palestra A5 DNA (S-Score 90 Elite, DNA 8.3%, +$1.074 25-26 / +$214 22-23)",
+        "aggiornato_il": "2026-12-13"
+    },
+    "DDOG": {
+        "fonte": "Screening MATRIX",
+        "data_inserimento": "2026-12-13",
+        "prezzo_inserimento_usd": 165.35,
+        "note": "Promosso Palestra A5 DNA (S-Score 95 Elite, DNA 11.6%, +$159 25-26 / +$810 22-23)",
+        "aggiornato_il": "2026-12-13"
+    },
+    "GEV": {
+        "fonte": "Screening MATRIX",
+        "data_inserimento": "2026-12-13",
+        "prezzo_inserimento_usd": 684.93,
+        "note": "Promosso Palestra A5 DNA (S-Score 80 Scudo TN, DNA 9.9%, +$538 25-26)",
+        "aggiornato_il": "2026-12-13"
+    },
+    "APH": {
+        "fonte": "Screening MATRIX",
+        "data_inserimento": "2026-12-13",
+        "prezzo_inserimento_usd": 74.54,
+        "note": "Promosso Palestra Torneo 128 Fortezze (S-Score 70, DNA 9.1%, 100% WR 2025+2026)",
+        "aggiornato_il": "2026-12-13"
+    },
+    "CDNS": {
+        "fonte": "Screening MATRIX",
+        "data_inserimento": "2026-12-13",
+        "prezzo_inserimento_usd": 300.29,
+        "note": "Promosso Palestra Torneo 128 Fortezze (S-Score 85, DNA 8.5%, 100% WR 2025+2026)",
+        "aggiornato_il": "2026-12-13"
+    },
+    "HUT": {
+        "fonte": "Screening MATRIX",
+        "data_inserimento": "2026-12-13",
+        "prezzo_inserimento_usd": 55.92,
+        "note": "N.1 Panchina Cavalli Pazzi per Revisione 1-15 Gen 2027 (+$1.979 24M / +$2.115 22-23)",
+        "aggiornato_il": "2026-12-13"
+    },
+    "DLO": {
+        "fonte": "Screening MATRIX",
+        "data_inserimento": "2026-12-13",
+        "prezzo_inserimento_usd": 12.46,
+        "note": "Fuori Watchlist operativa (rischio valutario emergenti) — tracciato per verifica 6 mesi",
+        "aggiornato_il": "2026-12-13"
+    },
+    "BKNG": {
+        "fonte": "Joseph Carlson",
+        "data_inserimento": "2026-12-13",
+        "prezzo_inserimento_usd": 155.47,
+        "note": "Scartato Palestra (S-Score 50 < 70) — tracciato fuori Watchlist per confronto fonte 6 mesi",
+        "aggiornato_il": "2026-12-13"
+    },
+    "SPGI": {
+        "fonte": "Joseph Carlson",
+        "data_inserimento": "2026-12-13",
+        "prezzo_inserimento_usd": 459.89,
+        "note": "Scartato Palestra (DNA 6.6% lento / S-Score 50) — tracciato per confronto fonte 6 mesi",
+        "aggiornato_il": "2026-12-13"
+    },
+    "MA": {
+        "fonte": "Joseph Carlson",
+        "data_inserimento": "2026-12-13",
+        "prezzo_inserimento_usd": 661.33,
+        "note": "Scartato Palestra (DNA 5.3% lento / S-Score 60) — tracciato per confronto fonte 6 mesi",
+        "aggiornato_il": "2026-12-13"
+    },
+    "CRM": {
+        "fonte": "Joseph Carlson",
+        "data_inserimento": "2026-12-13",
+        "prezzo_inserimento_usd": 164.55,
+        "note": "Scartato Palestra (S-Score 45 / Gain 25-26 < 0) — tracciato per confronto fonte 6 mesi",
+        "aggiornato_il": "2026-12-13"
+    }
+}

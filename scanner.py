@@ -4248,7 +4248,8 @@ SETTORI_WATCHLIST_MAP = {
     "KLAC": "Semiconduttori & AI", "CLS": "Semiconduttori & AI", "TTMI": "Semiconduttori & AI",
     "TXN": "Semiconduttori & AI", "WDC": "Semiconduttori & AI", "GLW": "Semiconduttori & AI",
     "COHR": "Semiconduttori & AI", "SNDK": "Semiconduttori & AI", "MPWR": "Semiconduttori & AI",
-    "ONTO": "Semiconduttori & AI",
+    "ONTO": "Semiconduttori & AI", "TER": "Semiconduttori & AI", "FORM": "Semiconduttori & AI",
+    "FN": "Semiconduttori & AI", "APH": "Semiconduttori & AI", "DELL": "Semiconduttori & AI",
     "PLTR": "Software & Cloud AI", "CRWD": "Software & Cloud AI", "PANW": "Software & Cloud AI",
     "FTNT": "Software & Cloud AI", "NOW": "Software & Cloud AI", "CRM": "Software & Cloud AI",
     "ADBE": "Software & Cloud AI", "MSFT": "Software & Cloud AI", "ORCL": "Software & Cloud AI",
@@ -4261,6 +4262,7 @@ SETTORI_WATCHLIST_MAP = {
     "QBTS": "Quantum & Spazio", "RKLB": "Quantum & Spazio", "ASTS": "Quantum & Spazio",
     "ONDS": "Difesa & Droni", "KTOS": "Difesa & Droni", "AVAV": "Difesa & Droni",
     "LMT": "Difesa & Droni", "RTX": "Difesa & Droni", "NOC": "Difesa & Droni",
+    "HWM": "Difesa & Droni", "AXON": "Difesa & Droni",
     "AAPL": "Big Tech & Consumer", "GOOGL": "Big Tech & Consumer", "META": "Big Tech & Consumer",
     "AMZN": "Big Tech & Consumer", "TSLA": "Big Tech & Consumer", "NFLX": "Big Tech & Consumer",
     "TTWO": "Big Tech & Consumer", "SPOT": "Big Tech & Consumer", "UBER": "Big Tech & Consumer",
@@ -4268,7 +4270,8 @@ SETTORI_WATCHLIST_MAP = {
     "SOFI": "Fintech & Finanza", "NU": "Fintech & Finanza", "HOOD": "Fintech & Finanza",
     "COIN": "Fintech & Finanza", "PYPL": "Fintech & Finanza", "V": "Fintech & Finanza",
     "MA": "Fintech & Finanza", "JPM": "Fintech & Finanza", "AXP": "Fintech & Finanza",
-    "PAYS": "Fintech & Finanza",
+    "PAYS": "Fintech & Finanza", "DLO": "Fintech & Finanza", "SPGI": "Fintech & Finanza",
+    "BKNG": "Big Tech & Consumer", "DUOL": "Big Tech & Consumer", "HUT": "Energia & Infrastrutture",
     "VRT": "Energia & Infrastrutture", "VST": "Energia & Infrastrutture", "CEG": "Energia & Infrastrutture",
     "GEV": "Energia & Infrastrutture", "OKLO": "Energia & Infrastrutture", "BE": "Energia & Infrastrutture",
     "AMSC": "Energia & Infrastrutture", "PWR": "Energia & Infrastrutture", "ETN": "Energia & Infrastrutture",
@@ -10536,7 +10539,7 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
     if staffetta_tom_nash is not None and hasattr(staffetta_tom_nash, "_normalizza_tracker_palestra"):
         tracker_pal = staffetta_tom_nash._normalizza_tracker_palestra(tracker_pal)
     cap_init_lbl = float(tracker_pal.get("capitale_iniziale") or 3000.0)
-    max_slot_pal = max(1, min(2, int(tracker_pal.get("max_slot") or 1)))
+    max_slot_pal = max(1, min(3, int(tracker_pal.get("max_slot") or 1)))
     comm_pal_att = float(tracker_pal.get("commissione_ordine_usd") if tracker_pal.get("commissione_ordine_usd") is not None else 12.95)
     zain_pal_att = float(tracker_pal.get("pool_minusvalenze") or 0.0)
     fisc_pal_lbl = f"0% tasse (Zainetto Minus $ {zain_pal_att:,.0f})" if zain_pal_att > 0 else "Tasse 26% attive"
@@ -10699,7 +10702,8 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
         tks_open_lbl = ", ".join([f"{s['ticker']} (T{int(s.get('tranche_corrente') or 1)}/3)" for s in slots_live])
         stato_ped_lbl = f"🚀 {n_aperti_pal}/{max_slot_pal} SLOT ATTIVI"
         cassa_disp_sl = float(kpi.get("cassa_non_assegnata") or 0.0)
-        extra_free = f" • 1 libero ($ {cassa_disp_sl:,.0f})" if n_aperti_pal < max_slot_pal else ""
+        n_lib_k = max(0, max_slot_pal - n_aperti_pal)
+        extra_free = f" • {n_lib_k} lib. ($ {cassa_disp_sl:,.0f})" if n_lib_k > 0 else ""
         stato_ped_sub = f"{tks_open_lbl}{extra_free}"
         col_ped = "#10B981"
     else:
@@ -11243,26 +11247,29 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
     if not _demo_pal:
         with st.expander(f"⚙️ Configura Budget ($ {cap_init_lbl:,.0f}) & Numero Slot ({max_slot_pal} Slot) — Senza perdita posizioni", expanded=False):
             st.caption(
-                "Modifica in qualsiasi momento il **Budget Totale USD** o il **Numero di Slot (1 o 2, entrambi A5 DNA Puro 33/33/34%)** "
+                "Modifica in qualsiasi momento il **Budget Totale USD** o il **Numero di Slot (1, 2 o 3, tutti A5 DNA Puro 33/33/34%)** "
                 "**SENZA MAI perdere o chiudere le posizioni già aperte né lo storico**."
             )
             c_bg1, c_bg2, c_bg3 = st.columns([1.2, 1.2, 1.0])
             with c_bg1:
                 nuovo_bg = st.number_input("Budget Totale Palestra ($):", min_value=600, max_value=50000, value=int(round(cap_init_lbl)), step=500, key="num_palestra_budget_cfg")
             with c_bg2:
+                _idx_ns_cfg = min(2, max(0, int(max_slot_pal) - 1))
                 nuovo_nslot = st.selectbox(
                     "Numero Slot Simultanei (A5 DNA Puro):",
-                    options=[1, 2],
-                    index=(1 if max_slot_pal >= 2 else 0),
-                    format_func=lambda n: "1 Slot (3 munizioni 33/33/34%)" if n == 1 else "2 Slot Indipendenti (33/33/34% ciascuno)",
+                    options=[1, 2, 3],
+                    index=_idx_ns_cfg,
+                    format_func=lambda n: "1 Slot (3 munizioni 33/33/34%)" if n == 1 else f"{n} Slot Indipendenti (33/33/34% ciascuno)",
                     key="sel_palestra_nslot_cfg",
                 )
             _tranche_stima_cfg = (float(nuovo_bg) / float(nuovo_nslot)) / 3.0
             if comm_pal_att >= 5.0 and _tranche_stima_cfg < 800.0:
+                _bg_cons_min = int(nuovo_nslot) * 2500
+                _bg_cons_opt = int(nuovo_nslot) * 3000
                 st.warning(
                     f"💡 Con commissione Fineco **$ {comm_pal_att:.2f}** e **{nuovo_nslot} Slot**, ogni cartuccia T1/T2/T3 sarebbe "
                     f"**$ {_tranche_stima_cfg:,.0f}** ({(comm_pal_att * 2.0 / max(1.0, _tranche_stima_cfg) * 100.0):.1f}% A/R). "
-                    f"Per 2 Slot con Conto Corrente Fineco è consigliato un budget totale ≥ **$ 5.000 – $ 6.000**."
+                    f"Per {nuovo_nslot} Slot con Conto Corrente Fineco è consigliato un budget totale ≥ **$ {_bg_cons_min:,} – $ {_bg_cons_opt:,}**."
                 )
             with c_bg3:
                 st.markdown("<div style='height:26px;'></div>", unsafe_allow_html=True)
