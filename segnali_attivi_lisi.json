@@ -1,27 +1,6 @@
 {
     "aperti": [
         {
-            "id": "APLD_INSIDER_20261207_214145",
-            "ticker": "APLD",
-            "fonte": "🏛️ CLUSTER INSIDER SEC — ultimo: 30/11/2026",
-            "fonte_code": "INSIDER_SEC",
-            "sec_ultimo_acquisto": "30/11/2026",
-            "stato": "APERTO",
-            "data_segnale": "2026-12-07",
-            "prezzo_segnale": 13.18,
-            "prezzo_attuale": 12.1,
-            "trigger_y": 13.18,
-            "stop_loss": 11.6,
-            "target": 54.31,
-            "orizzonte": "3-9 Mesi (Accumulo Insider)",
-            "rischio": "🌶️🌶️🌶️ Medio-Alto",
-            "fase_attuale": "FASE 4 (Declino Strutturale)",
-            "motivazione": "🏛️ Insider SEC (2 acq / $1,244,050 — ultimo: 30/11/2026) da 2 dirigenti (MILLER DOUGLAS S, Zhang Jason Gechen). Target su Fair Value analisti (+312.1%), S-Score: 45/100.",
-            "simbolo": "$",
-            "data_chiusura": "",
-            "rendimento_pct": -8.19
-        },
-        {
             "id": "TOST_BREAKOUT_20261205_205428",
             "ticker": "TOST",
             "fonte": "🎯 BREAKOUT MATRIX",
@@ -29,7 +8,7 @@
             "stato": "APERTO",
             "data_segnale": "2026-12-05",
             "prezzo_segnale": 36.01,
-            "prezzo_attuale": 32.81,
+            "prezzo_attuale": 32.78,
             "trigger_y": 36.01,
             "stop_loss": 30.35,
             "target": 47.34,
@@ -39,7 +18,7 @@
             "motivazione": "⏳ PRE-BREAKOUT (In Preparazione) — Flat Base (Confidenza 77%, R/R 1:2.00). Base piatta ordinata (escursione 14.4%) sopra supporti chiave",
             "simbolo": "$",
             "data_chiusura": "",
-            "rendimento_pct": -8.89
+            "rendimento_pct": -8.97
         },
         {
             "id": "COHR_INSIDER_20261202_224906",
@@ -50,7 +29,7 @@
             "stato": "APERTO",
             "data_segnale": "2026-12-02",
             "prezzo_segnale": 260.64,
-            "prezzo_attuale": 238.62,
+            "prezzo_attuale": 259.84,
             "trigger_y": 260.64,
             "stop_loss": 229.36,
             "target": 367.12,
@@ -60,7 +39,7 @@
             "motivazione": "🏛️ Insider SEC (34 acq / $52,072,868 — ultimo: 25/11/2026) da 1 dirigente (PAGLIUCA STEPHEN G). Target su Fair Value analisti (+40.9%), S-Score: 90/100.",
             "simbolo": "$",
             "data_chiusura": "",
-            "rendimento_pct": -8.45
+            "rendimento_pct": -0.31
         },
         {
             "id": "PLTR_INSIDER_20261202_224906",
@@ -71,27 +50,29 @@
             "stato": "APERTO",
             "data_segnale": "2026-12-02",
             "prezzo_segnale": 183.84,
-            "prezzo_attuale": 183.28,
+            "prezzo_attuale": 177.38,
             "trigger_y": 183.84,
             "stop_loss": 161.78,
             "target": 223.06,
             "orizzonte": "3-9 Mesi (Accumulo Insider)",
             "rischio": "🌶️🌶️ Medio",
-            "fase_attuale": "FASE 2 (Avanzamento)",
+            "fase_attuale": "CORREZIONE in Trend (Pullback Fase 2)",
             "motivazione": "🏛️ Insider SEC (3 acq / $122,253,519 — ultimo: 20/11/2026) da 1 dirigente (THIEL PETER). Target su Fair Value analisti (+21.3%), S-Score: 100/100.",
             "simbolo": "$",
             "data_chiusura": "",
-            "rendimento_pct": -0.3
-        },
+            "rendimento_pct": -3.51
+        }
+    ],
+    "chiusi": [
         {
             "id": "COST_BREAKOUT_20261130_175416",
             "ticker": "COST",
             "fonte": "🎯 BREAKOUT MATRIX",
             "fonte_code": "BREAKOUT",
-            "stato": "APERTO",
+            "stato": "CHIUSO_STOP",
             "data_segnale": "2026-11-30",
             "prezzo_segnale": 1092.97,
-            "prezzo_attuale": 1071.54,
+            "prezzo_attuale": 1039.86,
             "trigger_y": 1092.97,
             "stop_loss": 1047.51,
             "target": 1328.23,
@@ -100,11 +81,30 @@
             "fase_attuale": "FASE 2 (Avanzamento)",
             "motivazione": "⏳ PRE-BREAKOUT (In Preparazione) — Cup & Handle (Confidenza 84%, R/R 1:5.18). Tazza (-21.5%) + manico 8gg (-3.6%)",
             "simbolo": "$",
-            "data_chiusura": "",
-            "rendimento_pct": -1.96
-        }
-    ],
-    "chiusi": [
+            "data_chiusura": "2026-12-14",
+            "rendimento_pct": -4.86
+        },
+        {
+            "id": "APLD_INSIDER_20261207_214145",
+            "ticker": "APLD",
+            "fonte": "🏛️ CLUSTER INSIDER SEC — ultimo: 30/11/2026",
+            "fonte_code": "INSIDER_SEC",
+            "sec_ultimo_acquisto": "30/11/2026",
+            "stato": "CHIUSO_STOP",
+            "data_segnale": "2026-12-07",
+            "prezzo_segnale": 13.18,
+            "prezzo_attuale": 10.24,
+            "trigger_y": 13.18,
+            "stop_loss": 11.6,
+            "target": 54.31,
+            "orizzonte": "3-9 Mesi (Accumulo Insider)",
+            "rischio": "🌶️🌶️🌶️ Medio-Alto",
+            "fase_attuale": "FASE 4 (Declino Strutturale)",
+            "motivazione": "🏛️ Insider SEC (2 acq / $1,244,050 — ultimo: 30/11/2026) da 2 dirigenti (MILLER DOUGLAS S, Zhang Jason Gechen). Target su Fair Value analisti (+312.1%), S-Score: 45/100.",
+            "simbolo": "$",
+            "data_chiusura": "2026-12-14",
+            "rendimento_pct": -22.31
+        },
         {
             "id": "GOOGL_BREAKOUT_20261209_175530",
             "ticker": "GOOGL",
