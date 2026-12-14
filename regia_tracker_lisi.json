@@ -35,7 +35,7 @@
         "Currency": "USD",
         "Taglia_EUR": 116.97,
         "Entry": 87.76,
-        "Stop_Loss": 78.98,
+        "Stop_Loss": 71.08,
         "T1": 101.58,
         "Target": 110.8,
         "Max_Price": 108.14,
@@ -48,12 +48,11 @@
         "Data_Ingresso": "2026-11-18",
         "Data_Check_SL": "2026-12-14",
         "Fonti": "Portafoglio Reale",
-        "Stato": "Chiuso (Trailing)",
-        "Esito_Reale": "Da Gestire",
+        "Stato": "Attivo",
+        "Esito_Reale": "Tengo (vs Sistema)",
         "Data_Uscita": "2026-12-14",
         "Bivio_ID": "NBIS_2026-12-07_SL_AUTO",
-        "Bivio_Taglia_Ref": 116.97,
-        "Prezzo_Uscita": 78.98
+        "Bivio_Taglia_Ref": 116.97
     },
     {
         "Ticker": "MU",
