@@ -65,7 +65,7 @@
         "Currency": "USD",
         "Taglia_EUR": 117.03,
         "Entry": 608.39,
-        "Stop_Loss": 608.39,
+        "Stop_Loss": 547.55,
         "T1": 704.21,
         "Target": 768.09,
         "Max_Price": 716.54,
@@ -76,13 +76,13 @@
         "Avviso_SL": "",
         "Avviso_SL_Tipo": "PAREGGIO",
         "Data_Ingresso": "2026-11-18",
-        "Data_Check_SL": "2026-12-05",
+        "Data_Check_SL": "2026-12-14",
         "Fonti": "Portafoglio Reale",
-        "Stato": "Chiuso (Trailing)",
-        "Esito_Reale": "Da Gestire",
-        "Prezzo_Uscita": 608.39,
+        "Stato": "Attivo",
+        "Esito_Reale": "Tengo (vs Sistema)",
         "Data_Uscita": "2026-12-07",
-        "Bivio_ID": "MU_2026-12-07_SL_AUTO"
+        "Bivio_ID": "MU_2026-12-07_SL_AUTO",
+        "Bivio_Taglia_Ref": 117.03
     },
     {
         "Ticker": "NKE",
@@ -156,6 +156,6 @@
         "Prezzo_Uscita": 608.39,
         "Fonti": "Chiusura Automatica Sistema (Chiuso (Trailing))",
         "Stato": "Chiuso (Trailing)",
-        "Esito_Reale": "Chiusura Automatica"
+        "Esito_Reale": "Ignorata (Tengo)"
     }
 ]
