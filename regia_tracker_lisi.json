@@ -43,16 +43,17 @@
         "SL_Confermato_TR": 0.0,
         "SL_Notificato_Telegram": 0.0,
         "Gain_Notificato_Telegram": 0,
-        "Avviso_SL": "🛡️ NBIS: Metti al sicuro il capitale — imposta lo Stop Loss su Trade Republic a € 78.98 (pareggio).",
+        "Avviso_SL": "",
         "Avviso_SL_Tipo": "PAREGGIO",
         "Data_Ingresso": "2026-11-18",
         "Data_Check_SL": "2026-12-14",
         "Fonti": "Portafoglio Reale",
-        "Stato": "Attivo",
-        "Esito_Reale": "Tengo (vs Sistema)",
-        "Data_Uscita": "2026-12-07",
+        "Stato": "Chiuso (Trailing)",
+        "Esito_Reale": "Da Gestire",
+        "Data_Uscita": "2026-12-14",
         "Bivio_ID": "NBIS_2026-12-07_SL_AUTO",
-        "Bivio_Taglia_Ref": 116.97
+        "Bivio_Taglia_Ref": 116.97,
+        "Prezzo_Uscita": 78.98
     },
     {
         "Ticker": "MU",
