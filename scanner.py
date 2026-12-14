@@ -10847,6 +10847,10 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
         _lbl_t2_tr = "2° Livello (T2)" if _demo_pal else "2ª Munizione (T2 -1×DNA)"
         _lbl_t3_tr = "3° Livello (T3)" if _demo_pal else "3ª Munizione (T3 -2×DNA)"
         _slot_hdr_lbl = f"SLOT {sid_lbl}/{max_slot_pal}" if max_slot_pal > 1 else "POSIZIONE PALESTRA"
+        _q_az_sl = int(_sl_cur.get("azioni_totali") or _sl_cur.get("qty_azioni") or _sl_cur.get("qta_azioni") or 0)
+        if _q_az_sl <= 0 and float(_sl_cur.get("pmc_nat") or 0.0) > 0:
+            _q_az_sl = max(1, int(round(float(_sl_cur.get("investito_eur") or 0.0) / float(_sl_cur["pmc_nat"]))))
+        _az_txt_sl = f" • <b>Azioni:</b> {_q_az_sl}" if _q_az_sl > 0 else ""
         card_tr = "".join([
             f"<div style='background:#0B0E11; border:1px solid {col_ped}; border-left:5px solid {col_ped}; "
             "border-radius:10px; padding:1.0rem 1.2rem; margin-bottom:1rem; color:#F8FAFC;'>",
@@ -10855,7 +10859,7 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
             f"&nbsp;|&nbsp; <span style='color:{col_tl};'>{_sl_cur['pnl_live_pct']:+.2f}% ($ {_sl_cur['pnl_live_netto_eur']:+,.2f} netti)</span>"
             f" &nbsp;&nbsp;{scudo_tag}</div>",
             f"<div style='font-size:0.86rem; color:#CBD5E1; margin-bottom:0.50rem;'>"
-            f"<b>Tranche:</b> T{trn_n}/3 • <b>Investito:</b> $ {_sl_cur['investito_eur']:,.2f} • "
+            f"<b>Tranche:</b> T{trn_n}/3{_az_txt_sl} • <b>Investito:</b> $ {_sl_cur['investito_eur']:,.2f} • "
             f"<b>Riserva pronta:</b> $ {_sl_cur['cassa_riserva_eur']:,.2f}{_dna_meta_tr} • "
             f"<b>Ingresso:</b> {_sl_cur.get('data_ingresso', '')}</div>",
             "<div style='background:#131722; border:1px solid #334155; border-radius:8px; padding:0.70rem 0.90rem; font-size:0.89rem; line-height:1.70;'>",
@@ -10876,6 +10880,8 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
         stats_c = staffetta_res.get("stats") or {}
 
         if panchina_top3:
+            _tks_panch = tuple(str(c.get("ticker", "")).strip().upper() for c in panchina_top3 if c.get("ticker"))
+            _live_panch_map = _scarica_live_rampa_palestra(_tks_panch) if _tks_panch else {}
             for idx_p, cand in enumerate(panchina_top3, start=1):
                 simb = "$" if str(cand.get("currency", "USD")).upper() == "USD" else "€"
                 is_n1 = (idx_p == 1)
@@ -10891,13 +10897,25 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                     f"border-radius:6px; font-size:0.76rem;'>{'💎 ELITE PRO' if _demo_pal else '💎 ELITE TN'}</span>"
                     if cand.get("elite_tn") else ""
                 )
+                _tk_p_u = str(cand.get("ticker", "")).strip().upper()
+                _p_live_p = _live_panch_map.get(_tk_p_u) if isinstance(_live_panch_map, dict) else None
+                _p_eod_p = float(cand.get("prezzo_nat") or 0.0)
+                if _p_live_p is not None and _p_live_p > 0:
+                    _var_p_pct = (((_p_live_p / _p_eod_p) - 1.0) * 100.0) if _p_eod_p > 0 else 0.0
+                    _col_vp = "#4ADE80" if _var_p_pct >= 0 else "#F87171"
+                    _live_pill_p = (
+                        f" &nbsp;•&nbsp; 📍 Live <b style='color:#F8FAFC;'>{simb}{_p_live_p:.2f}</b> "
+                        f"<span style='color:{_col_vp}; font-size:0.86rem;'>({_var_p_pct:+.1f}%)</span>"
+                    )
+                else:
+                    _live_pill_p = ""
                 tr1_eur_st = (kpi["capitale_realizzato"] / float(max_slot_pal)) / 3.0
                 if _demo_pal:
                     card_p = "".join([
                         f"<div style='background:{bg_c}; border:1px solid {brd_c}; border-left:5px solid {brd_c}; "
                         "border-radius:10px; padding:0.90rem 1.15rem; margin-bottom:0.65rem; color:#F8FAFC;'>",
                         f"<div style='font-size:1.02rem; font-weight:800; margin-bottom:0.35rem;'>"
-                        f"{badge_rank} &nbsp;<span style='color:#4ADE80; font-size:1.10rem;'>{cand['ticker']}</span>{elite_pill} "
+                        f"{badge_rank} &nbsp;<span style='color:#4ADE80; font-size:1.10rem;'>{cand['ticker']}</span>{elite_pill}{_live_pill_p} "
                         f"• Score <b>{cand.get('staffetta_score', 75)}/100</b></div>",
                         "<div style='background:#131722; border:1px solid #2A2E39; border-radius:8px; padding:0.60rem 0.85rem; font-size:0.87rem; line-height:1.65;'>",
                         f"🟢 <b>Ingresso T1:</b> {simb}{float(cand.get('prezzo_nat') or 0):.2f} &nbsp;|&nbsp; "
@@ -10910,7 +10928,7 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                         f"<div style='background:{bg_c}; border:1px solid {brd_c}; border-left:5px solid {brd_c}; "
                         "border-radius:10px; padding:0.90rem 1.15rem; margin-bottom:0.65rem; color:#F8FAFC;'>",
                         f"<div style='font-size:1.02rem; font-weight:800; margin-bottom:0.35rem;'>"
-                        f"{badge_rank} &nbsp;<span style='color:#4ADE80; font-size:1.10rem;'>{cand['ticker']}</span>{elite_pill} "
+                        f"{badge_rank} &nbsp;<span style='color:#4ADE80; font-size:1.10rem;'>{cand['ticker']}</span>{elite_pill}{_live_pill_p} "
                         f"• Score <b>{cand.get('staffetta_score', 75)}/100</b> • 🧬 DNA <b>{float(cand.get('dna_pct') or 10.0):.1f}%</b></div>",
                         f"<div style='font-size:0.86rem; color:#CBD5E1; margin-bottom:0.45rem;'>{cand.get('dettaglio', '')}</div>",
                         "<div style='background:#131722; border:1px solid #2A2E39; border-radius:8px; padding:0.60rem 0.85rem; font-size:0.87rem; line-height:1.65;'>",

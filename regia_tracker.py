@@ -1428,7 +1428,12 @@ def sincronizza_avvisi_protezione_spot(portafoglio, eurusd_rate=1.12, ohlc_map=N
         # Se esiste un avviso pendente ancora coerente col prezzo live, lo aggiunge alla lista Home e notifica su Telegram 1 sola volta
         if str(rec.get('Avviso_SL') or '').strip():
             sl_curr_val = float(rec.get('Stop_Loss') or pmc)
-            if p_live > sl_curr_val * 0.995 and _sl_merita_nuovo_avviso(sl_curr_val, float(rec.get('SL_Confermato_TR') or 0.0)):
+            # Guardia anti-incoerenza: mai proporre Pareggio/Protezione Profitto se il titolo è in perdita sul PMC reale o lo SL è sotto PMC
+            if pmc > 0 and (p_live <= pmc or sl_curr_val < pmc * 0.995):
+                rec['Avviso_SL'] = ''
+                rec['Avviso_SL_Tipo'] = ''
+                upd = True
+            elif p_live > sl_curr_val * 0.995 and _sl_merita_nuovo_avviso(sl_curr_val, float(rec.get('SL_Confermato_TR') or 0.0)):
                 av_d = _costruisci_dict_avviso_protezione(rec, pos)
                 avvisi_home.append(av_d)
                 # Notifica push Telegram dedicata al singolo utente solo per un nuovo livello SL non ancora notificato (incrociato con monitor_telegram.py)
@@ -1533,7 +1538,11 @@ def ottieni_avvisi_protezione_pendenti(portafoglio=None):
         sl_conf = float(rec.get('SL_Confermato_TR') or 0.0)
         if not _sl_merita_nuovo_avviso(sl_v, sl_conf):
             continue
-        avvisi.append(_costruisci_dict_avviso_protezione(rec, port_spot_map[tk]))
+        _av_chk = _costruisci_dict_avviso_protezione(rec, port_spot_map[tk])
+        # Mai mostrare avvisi di protezione profitto se il titolo è in perdita sul PMC reale o lo SL è sotto PMC
+        if _av_chk['pmc_eur'] > 0 and (_av_chk['prezzo_eur'] <= _av_chk['pmc_eur'] or _av_chk['sl_eur'] < _av_chk['pmc_eur'] * 0.995):
+            continue
+        avvisi.append(_av_chk)
         visti.add(tk)
     return avvisi
 
