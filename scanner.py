@@ -10898,14 +10898,17 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                     if cand.get("elite_tn") else ""
                 )
                 _tk_p_u = str(cand.get("ticker", "")).strip().upper()
-                _p_live_p = _live_panch_map.get(_tk_p_u) if isinstance(_live_panch_map, dict) else None
+                _lv_p = (_live_panch_map.get(_tk_p_u) or {}) if isinstance(_live_panch_map, dict) else {}
+                _p_live_p = float(_lv_p.get("prezzo_nat")) if (_lv_p.get("prezzo_nat") is not None) else None
                 _p_eod_p = float(cand.get("prezzo_nat") or 0.0)
                 if _p_live_p is not None and _p_live_p > 0:
-                    _var_p_pct = (((_p_live_p / _p_eod_p) - 1.0) * 100.0) if _p_eod_p > 0 else 0.0
+                    _var_p_raw = _lv_p.get("var_oggi_pct")
+                    _var_p_pct = float(_var_p_raw) if _var_p_raw is not None else ((((_p_live_p / _p_eod_p) - 1.0) * 100.0) if _p_eod_p > 0 else 0.0)
                     _col_vp = "#4ADE80" if _var_p_pct >= 0 else "#F87171"
+                    _sym_vp = "▲" if _var_p_pct > 0 else ("▼" if _var_p_pct < 0 else "●")
                     _live_pill_p = (
                         f" &nbsp;•&nbsp; 📍 Live <b style='color:#F8FAFC;'>{simb}{_p_live_p:.2f}</b> "
-                        f"<span style='color:{_col_vp}; font-size:0.86rem;'>({_var_p_pct:+.1f}%)</span>"
+                        f"<span style='color:{_col_vp}; font-size:0.86rem;'>({_sym_vp} {_var_p_pct:+.2f}%)</span>"
                     )
                 else:
                     _live_pill_p = ""
