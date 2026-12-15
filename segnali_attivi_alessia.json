@@ -1,4 +1,25 @@
 {
-    "aperti": [],
+    "aperti": [
+        {
+            "id": "NIO_BREAKOUT_20261215_190156",
+            "ticker": "NIO",
+            "fonte": "🎯 BREAKOUT MATRIX",
+            "fonte_code": "BREAKOUT",
+            "stato": "APERTO",
+            "data_segnale": "2026-12-15",
+            "prezzo_segnale": 2.59,
+            "prezzo_attuale": 2.59,
+            "trigger_y": 2.59,
+            "stop_loss": 2.19,
+            "target": 3.79,
+            "orizzonte": "3-8 Settimane",
+            "rischio": "🌶️🌶️🌶️ Medio-Alto",
+            "fase_attuale": "FASE 4 (Declino Strutturale)",
+            "motivazione": "🟠 BUY MEDIAZIONE (-) — Riconquista SMA 20 + Div. RSI (Confidenza 82%, R/R 1:2.97). Riconquista SMA 20 ($2.59) con divergenza rialzista RSI (26 → 33)",
+            "simbolo": "$",
+            "data_chiusura": "",
+            "rendimento_pct": 0.0
+        }
+    ],
     "chiusi": []
 }
