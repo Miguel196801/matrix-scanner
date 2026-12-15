@@ -10648,6 +10648,7 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
             except Exception:
                 pass
     # Aggiorna il prezzo Live degli slot aperti con la lettura rapida a 3 minuti
+    _lv_slots_map = {}
     _tks_slots_lv = tuple(sorted(ohlc_trade.keys()))
     if _tks_slots_lv:
         try:
@@ -10860,6 +10861,13 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
             _q_az_sl = max(1, int(round(float(_sl_cur.get("investito_eur") or 0.0) / float(_sl_cur["pmc_nat"]))))
         _az_txt_sl = f"<b>{_q_az_sl} azioni</b> • " if _q_az_sl > 0 else ""
         _prima_ent_txt = f" (1ª entrata {simb_t}{_sl_cur['primo_entry_nat']:.2f})" if trn_n >= 2 else ""
+        _var_sl_raw = (_lv_slots_map.get(str(_sl_cur.get("ticker") or "").strip().upper()) or {}).get("var_oggi_pct")
+        _var_sl_html = ""
+        if _var_sl_raw is not None:
+            _vs_f = float(_var_sl_raw)
+            _vs_col = "#4ADE80" if _vs_f > 0 else ("#F87171" if _vs_f < 0 else "#94A3B8")
+            _vs_sym = "▲" if _vs_f > 0 else ("▼" if _vs_f < 0 else "●")
+            _var_sl_html = f" <span style='color:{_vs_col}; font-weight:700;'>({_vs_sym} {_vs_f:+.2f}%)</span>"
         card_tr = "".join([
             f"<div style='background:#0B0E11; border:1px solid {col_ped}; border-left:5px solid {col_ped}; "
             "border-radius:10px; padding:0.95rem 1.15rem; margin-bottom:0.90rem; color:#F8FAFC;'>",
@@ -10869,7 +10877,7 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
             f" &nbsp;&nbsp;<span style='color:#94A3B8; font-size:0.84rem;'>T{trn_n}/3</span> &nbsp;{scudo_tag}</div>",
             f"<div style='font-size:0.86rem; color:#CBD5E1; margin-bottom:0.45rem;'>"
             f"{_az_txt_sl}<b>PMC:</b> {simb_t}{_sl_cur['pmc_nat']:.2f}{_prima_ent_txt} • "
-            f"<b>Live:</b> {simb_t}{_sl_cur['prezzo_live_nat']:.2f} • "
+            f"<b>Live:</b> {simb_t}{_sl_cur['prezzo_live_nat']:.2f}{_var_sl_html} • "
             f"<b>Investito:</b> $ {_sl_cur['investito_eur']:,.2f} • "
             f"<b>Riserva:</b> $ {_sl_cur['cassa_riserva_eur']:,.2f}</div>",
             "<div style='background:#131722; border:1px solid #334155; border-radius:8px; padding:0.60rem 0.85rem; font-size:0.87rem; line-height:1.65;'>",
