@@ -10647,6 +10647,20 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                     ohlc_trade[tk_a] = df_a
             except Exception:
                 pass
+    # Aggiorna il prezzo Live degli slot aperti con la lettura rapida a 3 minuti
+    _tks_slots_lv = tuple(sorted(ohlc_trade.keys()))
+    if _tks_slots_lv:
+        try:
+            _lv_slots_map = _scarica_live_rampa_palestra(_tks_slots_lv) or {}
+            for _tk_lv, _df_lv in list(ohlc_trade.items()):
+                _info_lv = _lv_slots_map.get(_tk_lv) or {}
+                _p_lv_now = _info_lv.get("prezzo_nat")
+                if _p_lv_now is not None and float(_p_lv_now) > 0 and "Close" in _df_lv.columns:
+                    _df_cp = _df_lv.copy()
+                    _df_cp.iloc[-1, _df_cp.columns.get_loc("Close")] = float(_p_lv_now)
+                    ohlc_trade[_tk_lv] = _df_cp
+        except Exception:
+            pass
 
     if staffetta_tom_nash is not None and hasattr(staffetta_tom_nash, "calcola_kpi_palestra"):
         kpi = staffetta_tom_nash.calcola_kpi_palestra(tracker_pal, ohlc_map=ohlc_trade, eurusd_rate=eurusd_live)
@@ -10801,73 +10815,67 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
         _f_lbl_p = _get_fonte_titolo_label(_sl_cur.get("ticker"), _fonti_map_pal)
         _f_pill_p = f" • <span style='color:#94A3B8; font-size:0.82rem; font-weight:600;'>🏷️ {_f_lbl_p}</span>" if _f_lbl_p != "Watchlist Storica" else ""
         scudo_tag = (
-            "<span style='background:#7F1D1D; color:#FCA5A5; padding:2px 8px; border-radius:6px; font-weight:800;'>🚨 STOP FONDAMENTALE (Scudo OFF)</span>"
+            "<span style='background:#7F1D1D; color:#FCA5A5; padding:2px 8px; border-radius:6px; font-weight:700; font-size:0.78rem;'>STOP FONDAMENTALE</span>"
             if _sl_cur.get("stop_fondamentale_attivo")
-            else f"<span style='background:#064E3B; color:#6EE7B7; padding:2px 8px; border-radius:6px; font-weight:700;'>{'🛡️ Scudo Fondamentale ATTIVO' if _demo_pal else '🛡️ Scudo Tom Nash ATTIVO'}</span>"
+            else f"<span style='background:#064E3B; color:#6EE7B7; padding:2px 8px; border-radius:6px; font-weight:700; font-size:0.78rem;'>{'Scudo ATTIVO' if _demo_pal else 'Scudo TN ATTIVO'}</span>"
         )
-        t2_stato = "✅ Eseguita" if trn_n >= 2 else (f"🎯 {simb_t}{_sl_cur['livello_t2_nat']:.2f}" if _demo_pal else f"🎯 {simb_t}{_sl_cur['livello_t2_nat']:.2f} (-{_sl_cur['dna_pct']:.1f}% da T1)")
-        t3_stato = "✅ Eseguita" if trn_n >= 3 else (f"🎯 {simb_t}{_sl_cur['livello_t3_nat']:.2f}" if _demo_pal else f"🎯 {simb_t}{_sl_cur['livello_t3_nat']:.2f} (-{_sl_cur['dna_pct']*2:.1f}% da T1)")
+        t2_stato = "Eseguita" if trn_n >= 2 else f"{simb_t}{_sl_cur['livello_t2_nat']:.2f}"
+        t3_stato = "Eseguita" if trn_n >= 3 else f"{simb_t}{_sl_cur['livello_t3_nat']:.2f}"
         banner_cambio = ""
         if _sl_cur.get("in_corsa") and _sl_cur.get("stop_profit_nat"):
             riga_target_html = (
-                f"🔥 <b>PROTEZIONE PROFITTO ATTIVA:</b> <b style='color:#4ADE80;'>{simb_t}{_sl_cur['stop_profit_nat']:.2f}</b><br>"
+                f"<b>Stop Profit:</b> <b style='color:#4ADE80;'>{simb_t}{_sl_cur['stop_profit_nat']:.2f}</b><br>"
                 if _demo_pal
                 else (
-                    f"🔥 <b>MODALITÀ CORSA ATTIVA — Stop Profit Blindato (EMA 10):</b> "
-                    f"<b style='color:#4ADE80;'>{simb_t}{_sl_cur['stop_profit_nat']:.2f}</b> "
-                    f"(<b>+{_sl_cur.get('stop_profit_pct', 13.0):.1f}% garantiti</b> • EMA 10 live {simb_t}{_sl_cur.get('ema10_live_nat') or _sl_cur['prezzo_live_nat']:.2f})<br>"
+                    f"<b>Stop Profit (Corsa EMA 10):</b> <b style='color:#4ADE80;'>{simb_t}{_sl_cur['stop_profit_nat']:.2f}</b> "
+                    f"(<b>+{_sl_cur.get('stop_profit_pct', 13.0):.1f}%</b> garantiti • EMA 10 {simb_t}{_sl_cur.get('ema10_live_nat') or _sl_cur['prezzo_live_nat']:.2f})<br>"
                 )
             )
             if not _demo_pal:
                 banner_cambio = (
                     "<div style='background:#052E16; border:1px solid #22C55E; border-radius:8px; "
-                    "padding:0.55rem 0.85rem; margin-top:0.55rem; color:#DCFCE7; font-size:0.87rem;'>"
-                    f"🛡️ <b>STOP PROFIT IN CASSAFORTE ({simb_t}{_sl_cur['stop_profit_nat']:.2f} = +{_sl_cur.get('stop_profit_pct', 13.0):.1f}%):</b> "
-                    f"lascia correre finché sale e alza lo stop ogni sera quando MATRIX segnala EMA 10 più alta!</div>"
+                    "padding:0.45rem 0.80rem; margin-top:0.50rem; color:#DCFCE7; font-size:0.84rem;'>"
+                    f"<b>Stop Profit in cassaforte ({simb_t}{_sl_cur['stop_profit_nat']:.2f}):</b> lascia correre finché sale e aggiorna lo stop su EMA 10.</div>"
                 )
         else:
             riga_target_html = (
-                f"🏁 <b>Obiettivo Dinamico:</b> <b style='color:#4ADE80;'>{simb_t}{_sl_cur['target_15_nat']:.2f}</b><br>"
+                f"<b>Obiettivo:</b> <b style='color:#4ADE80;'>{simb_t}{_sl_cur['target_15_nat']:.2f}</b><br>"
                 if _demo_pal
                 else (
-                    f"🏁 <b>Soglia Attivazione Corsa (+15% in chiusura → Pavimento +13% + EMA 10):</b> "
-                    f"<b style='color:#4ADE80;'>{simb_t}{_sl_cur['target_15_nat']:.2f}</b> "
+                    f"<b>Target (+15%):</b> <b style='color:#4ADE80;'>{simb_t}{_sl_cur['target_15_nat']:.2f}</b> "
                     f"(manca {_sl_cur['dist_target15_pct']:+.1f}%)<br>"
                 )
             )
             if _sl_cur.get("pronto_cambio") and (not _demo_pal):
-                n1_txt = panchina_top3[0]["ticker"] if panchina_top3 else "nessun candidato oggi (attesa in cassa)"
+                n1_txt = panchina_top3[0]["ticker"] if panchina_top3 else "cassa"
                 banner_cambio = (
                     "<div style='background:#0F2436; border:1px solid #38BDF8; border-radius:8px; "
-                    "padding:0.55rem 0.85rem; margin-top:0.55rem; color:#E0F2FE; font-size:0.87rem;'>"
-                    f"🏃‍♂️ <b>QUASI IN MODALITÀ CORSA (+{_sl_cur['pnl_live_pct']:.1f}%):</b> appena chiude sopra +15% blindiamo il Pavimento +13% + EMA 10! "
-                    f"Prossimo N.1 in panchina oggi: <b style='color:#4ADE80;'>{n1_txt}</b>.</div>"
+                    "padding:0.45rem 0.80rem; margin-top:0.50rem; color:#E0F2FE; font-size:0.84rem;'>"
+                    f"<b>Quasi in Corsa (+{_sl_cur['pnl_live_pct']:.1f}%):</b> sopra +15% si attiva Pavimento +13% + EMA 10. Prossimo N.1: <b>{n1_txt}</b>.</div>"
                 )
-        _dna_meta_tr = "" if _demo_pal else f" • <b>🧬 DNA congelato:</b> {_sl_cur['dna_pct']:.1f}%"
-        _lbl_t2_tr = "2° Livello (T2)" if _demo_pal else "2ª Munizione (T2 -1×DNA)"
-        _lbl_t3_tr = "3° Livello (T3)" if _demo_pal else "3ª Munizione (T3 -2×DNA)"
-        _slot_hdr_lbl = f"SLOT {sid_lbl}/{max_slot_pal}" if max_slot_pal > 1 else "POSIZIONE PALESTRA"
+        _dna_meta_tr = "" if _demo_pal else f" • DNA {_sl_cur['dna_pct']:.1f}%"
+        _slot_hdr_lbl = f"SLOT {sid_lbl}/{max_slot_pal}" if max_slot_pal > 1 else "POSIZIONE"
         _q_az_sl = int(_sl_cur.get("azioni_totali") or _sl_cur.get("qty_azioni") or _sl_cur.get("qta_azioni") or 0)
         if _q_az_sl <= 0 and float(_sl_cur.get("pmc_nat") or 0.0) > 0:
             _q_az_sl = max(1, int(round(float(_sl_cur.get("investito_eur") or 0.0) / float(_sl_cur["pmc_nat"]))))
-        _az_txt_sl = f" • <b>Azioni:</b> {_q_az_sl}" if _q_az_sl > 0 else ""
+        _az_txt_sl = f"<b>{_q_az_sl} azioni</b> • " if _q_az_sl > 0 else ""
+        _prima_ent_txt = f" (1ª entrata {simb_t}{_sl_cur['primo_entry_nat']:.2f})" if trn_n >= 2 else ""
         card_tr = "".join([
             f"<div style='background:#0B0E11; border:1px solid {col_ped}; border-left:5px solid {col_ped}; "
-            "border-radius:10px; padding:1.0rem 1.2rem; margin-bottom:1rem; color:#F8FAFC;'>",
-            f"<div style='font-size:1.06rem; font-weight:800; margin-bottom:0.45rem;'>"
-            f"🎯 {_slot_hdr_lbl} IN CORSO: <span style='color:#38BDF8;'>{_sl_cur['ticker']}</span>{el_t}{_f_pill_p} "
+            "border-radius:10px; padding:0.95rem 1.15rem; margin-bottom:0.90rem; color:#F8FAFC;'>",
+            f"<div style='font-size:1.05rem; font-weight:800; margin-bottom:0.40rem;'>"
+            f"{_slot_hdr_lbl} • <span style='color:#38BDF8;'>{_sl_cur['ticker']}</span>{el_t}{_f_pill_p} "
             f"&nbsp;|&nbsp; <span style='color:{col_tl};'>{_sl_cur['pnl_live_pct']:+.2f}% ($ {_sl_cur['pnl_live_netto_eur']:+,.2f} netti)</span>"
-            f" &nbsp;&nbsp;{scudo_tag}</div>",
-            f"<div style='font-size:0.86rem; color:#CBD5E1; margin-bottom:0.50rem;'>"
-            f"<b>Tranche:</b> T{trn_n}/3{_az_txt_sl} • <b>Investito:</b> $ {_sl_cur['investito_eur']:,.2f} • "
-            f"<b>Riserva pronta:</b> $ {_sl_cur['cassa_riserva_eur']:,.2f}{_dna_meta_tr} • "
-            f"<b>Ingresso:</b> {_sl_cur.get('data_ingresso', '')}</div>",
-            "<div style='background:#131722; border:1px solid #334155; border-radius:8px; padding:0.70rem 0.90rem; font-size:0.89rem; line-height:1.70;'>",
-            f"📥 <b>PMC Attuale:</b> {simb_t}{_sl_cur['pmc_nat']:.2f} (1ª entrata {simb_t}{_sl_cur['primo_entry_nat']:.2f}) &nbsp;|&nbsp; "
-            f"📍 <b>Prezzo Live:</b> {simb_t}{_sl_cur['prezzo_live_nat']:.2f} ({_sl_cur['drop_da_t1_pct']:+.1f}% da T1)<br>",
+            f" &nbsp;&nbsp;<span style='color:#94A3B8; font-size:0.84rem;'>T{trn_n}/3</span> &nbsp;{scudo_tag}</div>",
+            f"<div style='font-size:0.86rem; color:#CBD5E1; margin-bottom:0.45rem;'>"
+            f"{_az_txt_sl}<b>PMC:</b> {simb_t}{_sl_cur['pmc_nat']:.2f}{_prima_ent_txt} • "
+            f"<b>Live:</b> {simb_t}{_sl_cur['prezzo_live_nat']:.2f} • "
+            f"<b>Investito:</b> $ {_sl_cur['investito_eur']:,.2f} • "
+            f"<b>Riserva:</b> $ {_sl_cur['cassa_riserva_eur']:,.2f}</div>",
+            "<div style='background:#131722; border:1px solid #334155; border-radius:8px; padding:0.60rem 0.85rem; font-size:0.87rem; line-height:1.65;'>",
             riga_target_html,
-            f"🔵 <b>{_lbl_t2_tr}:</b> {t2_stato} &nbsp;|&nbsp; "
-            f"🟣 <b>{_lbl_t3_tr}:</b> {t3_stato}",
+            f"<b>Prossime tranche:</b> T2 <b>{t2_stato}</b> &nbsp;|&nbsp; T3 <b>{t3_stato}</b>"
+            f"<span style='color:#94A3B8; font-size:0.80rem;'> &nbsp;•&nbsp; Ingresso {_sl_cur.get('data_ingresso', '')}{_dna_meta_tr}</span>",
             f"</div>{banner_cambio}</div>",
         ])
         st.markdown(card_tr, unsafe_allow_html=True)

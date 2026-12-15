@@ -1091,80 +1091,88 @@ def _usd_it(val):
 
 
 def _formatta_msg_palestra_telegram(ev, capitale_att):
-    """Costruisce il messaggio Telegram compatto per gli eventi della Nuova Palestra Modello A5 DNA Fineco USD (solo Fabio)."""
+    """Costruisce il messaggio Telegram pulito e leggibile in 3 secondi per la Palestra Fineco USD (solo Fabio)."""
     tipo = str(ev.get("tipo") or "")
     tk = str(ev.get("ticker") or "")
     cur = str(ev.get("currency") or "USD").upper()
     simb = "$" if cur == "USD" else "€"
     sid_ev = ev.get("slot_id")
-    slot_tag = f" [Slot {sid_ev}]" if sid_ev else ""
+    slot_tag = f" (Slot {sid_ev})" if sid_ev else ""
+    comm_ord = float(ev.get("comm_ordine") or 12.95)
+    comm_ar = comm_ord * 2.0
 
     if tipo in ("APERTURA_T1", "APERTURA"):
-        el_tag = " 💎 ELITE TN" if ev.get("elite_tn") else ""
-        dna_v = float(ev.get("dna_pct") or 10.0)
+        el_tag = " • ELITE" if ev.get("elite_tn") else ""
+        en_p = float(ev.get("entry_nat") or 0.0)
+        inv_p = float(ev.get("investito_eur") or 0.0)
+        qty_i = int(ev.get("azioni_totali") or ev.get("qty_azioni") or (int(round(inv_p / en_p)) if en_p > 0 else 0))
+        t15_p = float(ev.get("target_15_nat") or 0.0)
+        netto_t15 = round((inv_p * 0.15) - comm_ar, 2) if inv_p > 0 else 0.0
         return (
-            f"🧪 <b>PALESTRA FINECO USD A5 DNA{slot_tag} — 🟢 ENTRATA T1 (1/3)</b>\n"
-            f"🚀 <b>{tk}</b>{el_tag} (🧬 DNA {dna_v:.1f}% • Sconto {float(ev.get('dd60_pct') or 0):+.1f}%)\n"
-            f"📥 T1: <b>{simb}{float(ev.get('entry_nat') or 0):.2f}</b> ({_usd_it(ev.get('investito_eur') or 0)}) | "
-            f"🏁 Target +15%: <b>{simb}{float(ev.get('target_15_nat') or 0):.2f}</b>\n"
-            f"🔵 T2 (-{dna_v:.1f}%): <b>{simb}{float(ev.get('livello_t2_nat') or 0):.2f}</b> | "
-            f"🟣 T3 (-{dna_v*2:.1f}%): <b>{simb}{float(ev.get('livello_t3_nat') or 0):.2f}</b>\n"
-            f"💵 Riserva pronta T2/T3: <b>{_usd_it(ev.get('cassa_riserva_eur') or 0)}</b> • ZERO stop prezzo (solo Stop Fondamentale).\n"
-            f"<i>Simulazione pura automatica Fineco USD (nessun ordine reale).</i>"
+            f"🟢 <b>PALESTRA — COMPRA T1{slot_tag}</b>\n"
+            f"<b>{tk}</b>{el_tag} • <b>{qty_i} azioni intere</b> @ <b>{simb}{en_p:.2f}</b>\n"
+            f"Investito: <b>{_usd_it(inv_p)}</b> (comm. $ {comm_ord:.2f})\n\n"
+            f"Livelli operativi:\n"
+            f"• Target (+15%): <b>{simb}{t15_p:.2f}</b> (Netto stimato: <b>$ {netto_t15:+,.2f}</b> post comm. $ {comm_ar:.2f})\n"
+            f"• Prossime: T2 <b>{simb}{float(ev.get('livello_t2_nat') or 0):.2f}</b> | T3 <b>{simb}{float(ev.get('livello_t3_nat') or 0):.2f}</b>\n"
+            f"• Riserva T2/T3: <b>{_usd_it(ev.get('cassa_riserva_eur') or 0)}</b>"
         )
     if tipo in ("MEDIAZIONE_T2", "MEDIAZIONE_T3"):
         tr_n = int(ev.get("tranche_n") or (2 if tipo == "MEDIAZIONE_T2" else 3))
-        ico_m = "🔵" if tr_n == 2 else "🟣"
+        pr_m = float(ev.get("prezzo_nat") or 0.0)
+        imp_m = float(ev.get("importo_eur") or 0.0)
+        qty_m = int(ev.get("qty_aggiunta") or (int(round(imp_m / pr_m)) if pr_m > 0 else 0))
         return (
-            f"🧪 <b>PALESTRA FINECO USD A5 DNA — {ico_m} MEDIAZIONE T{tr_n}/3</b>\n"
-            f"📉 <b>{tk}</b> a <b>{simb}{float(ev.get('prezzo_nat') or 0):.2f}</b> ({float(ev.get('drop_pct') or 0):+.1f}% da T1)\n"
-            f"➕ Aggiunti <b>{_usd_it(ev.get('importo_eur') or 0)}</b> • Nuovo PMC: <b>{simb}{float(ev.get('pmc_nat') or 0):.2f}</b>\n"
-            f"🏁 Nuovo Target Corsa (+15%): <b>{simb}{float(ev.get('target_15_nat') or 0):.2f}</b>\n"
-            f"💵 Cassa riserva residua: <b>{_usd_it(ev.get('cassa_riserva_eur') or 0)}</b>."
+            f"🔵 <b>PALESTRA — COMPRA T{tr_n}/3{slot_tag}</b>\n"
+            f"<b>{tk}</b> • <b>+{qty_m} azioni</b> @ <b>{simb}{pr_m:.2f}</b> ({float(ev.get('drop_pct') or 0):+.1f}% da T1)\n"
+            f"Aggiunti: <b>{_usd_it(imp_m)}</b> • Nuovo PMC: <b>{simb}{float(ev.get('pmc_nat') or 0):.2f}</b>\n"
+            f"• Nuovo Target (+15%): <b>{simb}{float(ev.get('target_15_nat') or 0):.2f}</b>\n"
+            f"• Riserva residua: <b>{_usd_it(ev.get('cassa_riserva_eur') or 0)}</b>"
         )
     if tipo == "ATTIVA_CORSA_15":
         return (
-            f"🧪 <b>PALESTRA FINECO USD A5 DNA — 🚀 MODALITÀ CORSA ATTIVA (+15%+)</b>\n"
-            f"🔥 <b>{tk}</b> ha chiuso a <b>{simb}{float(ev.get('prezzo_nat') or 0):.2f}</b> "
-            f"(<b>{float(ev.get('pnl_pct') or 0):+.1f}%</b> | netto stimato <b>$ {float(ev.get('pnl_netto_eur') or 0):+,.2f}</b>)\n"
-            f"🛡️ <b>IMPOSTA STOP PROFIT BLINDATO A {simb}{float(ev.get('stop_profit_nat') or 0):.2f} "
-            f"(+{float(ev.get('stop_profit_pct') or 13.0):.1f}% garantiti!)</b>\n"
-            f"📈 Da domani lo Stop Profit salirà automaticamente con <b>EMA 10 (-1%)</b> senza mai scendere!"
+            f"🚀 <b>PALESTRA — MODALITÀ CORSA ATTIVA{slot_tag}</b>\n"
+            f"<b>{tk}</b> @ <b>{simb}{float(ev.get('prezzo_nat') or 0):.2f}</b> "
+            f"(<b>{float(ev.get('pnl_pct') or 0):+.1f}%</b> | Netto: <b>$ {float(ev.get('pnl_netto_eur') or 0):+,.2f}</b>)\n"
+            f"• Stop Profit blindato: <b>{simb}{float(ev.get('stop_profit_nat') or 0):.2f}</b> "
+            f"(<b>+{float(ev.get('stop_profit_pct') or 13.0):.1f}%</b> garantiti)\n"
+            f"• Da domani segue EMA 10 al rialzo."
         )
     if tipo == "ALZA_STOP_PROFIT":
         return (
-            f"🧪 <b>PALESTRA FINECO USD A5 DNA — 🔼 ALZA STOP PROFIT (EMA 10)</b>\n"
-            f"🚀 <b>{tk}</b> in corsa a <b>{simb}{float(ev.get('prezzo_nat') or 0):.2f}</b> (<b>{float(ev.get('pnl_pct') or 0):+.1f}%</b> su PMC)\n"
-            f"🛡️ <b>ALZA LO STOP PROFIT A {simb}{float(ev.get('stop_profit_nat') or 0):.2f}</b> "
-            f"(blindati <b>+{float(ev.get('stop_profit_pct') or 13.0):.1f}%</b> • EMA 10: {simb}{float(ev.get('ema10_nat') or 0):.2f})"
+            f"🔼 <b>PALESTRA — ALZA STOP PROFIT{slot_tag}</b>\n"
+            f"<b>{tk}</b> @ <b>{simb}{float(ev.get('prezzo_nat') or 0):.2f}</b> (<b>{float(ev.get('pnl_pct') or 0):+.1f}%</b> su PMC)\n"
+            f"• Nuovo Stop Profit: <b>{simb}{float(ev.get('stop_profit_nat') or 0):.2f}</b> "
+            f"(blindati <b>+{float(ev.get('stop_profit_pct') or 13.0):.1f}%</b>)"
         )
     if tipo == "VICINO_TARGET_15":
         return (
-            f"🧪 <b>PALESTRA FINECO USD A5 DNA — 🏃‍♂️ QUASI IN MODALITÀ CORSA (+10%+)</b>\n"
-            f"📈 <b>{tk}</b> a <b>{simb}{float(ev.get('prezzo_nat') or 0):.2f}</b> "
-            f"(<b>{float(ev.get('pnl_pct') or 0):+.1f}%</b> | netto stimato <b>$ {float(ev.get('pnl_netto_eur') or 0):+,.2f}</b>)\n"
-            f"🏁 Soglia Attivazione Corsa (+15%): <b>{simb}{float(ev.get('target_15_nat') or 0):.2f}</b>\n"
-            f"🪑 Prossimo N.1 in Panchina oggi: <b>{ev.get('n1_panchina', 'N/D')}</b>."
+            f"📈 <b>PALESTRA — QUASI A TARGET (+10%+){slot_tag}</b>\n"
+            f"<b>{tk}</b> @ <b>{simb}{float(ev.get('prezzo_nat') or 0):.2f}</b> "
+            f"(<b>{float(ev.get('pnl_pct') or 0):+.1f}%</b> | Netto: <b>$ {float(ev.get('pnl_netto_eur') or 0):+,.2f}</b>)\n"
+            f"• Target Corsa (+15%): <b>{simb}{float(ev.get('target_15_nat') or 0):.2f}</b>\n"
+            f"• Prossimo N.1 Panchina: <b>{ev.get('n1_panchina', 'N/D')}</b>"
         )
     if tipo == "STOP_FONDAMENTALE":
         return (
-            f"🧪 <b>PALESTRA FINECO USD A5 DNA — 🚨 STOP FONDAMENTALE</b>\n"
-            f"⚠️ Lo Scudo Tom Nash su <b>{tk}</b> si è SPENTO (S-Score {ev.get('s_score', 0)}/100)!\n"
-            f"📍 Prezzo: <b>{simb}{float(ev.get('prezzo_nat') or 0):.2f}</b> (PMC {simb}{float(ev.get('pmc_nat') or 0):.2f})\n"
-            f"🛑 <b>Mediazioni T2/T3 BLOCCATE automaticamente</b>: valuta chiusura manuale."
+            f"🚨 <b>PALESTRA — STOP FONDAMENTALE{slot_tag}</b>\n"
+            f"<b>{tk}</b> • Scudo Tom Nash SPENTO (S-Score {ev.get('s_score', 0)}/100)\n"
+            f"• Prezzo: <b>{simb}{float(ev.get('prezzo_nat') or 0):.2f}</b> (PMC {simb}{float(ev.get('pmc_nat') or 0):.2f})\n"
+            f"• Mediazioni T2/T3 bloccate: valuta chiusura manuale."
         )
     if tipo in ("CHIUSURA_TARGET_15", "CHIUSURA_STOP", "CHIUSURA_TRAILING_EMA10"):
         tr_us = int(ev.get("tranche_usate") or 1)
-        tit_ch = "🔥 INCASSO STOP PROFIT EMA 10!" if tipo == "CHIUSURA_TRAILING_EMA10" else "🏆 INCASSO PAVIMENTO BLINDATO!"
+        tit_ch = "VENDI TUTTO (EMA 10)" if tipo == "CHIUSURA_TRAILING_EMA10" else "VENDI TUTTO (PAVIMENTO)"
         tasse_ch = float(ev.get("tasse_eur") or 0.0)
-        fisc_ch = "0% tasse (Zainetto Minus)" if tasse_ch <= 0.01 else f"tasse 26% $ {tasse_ch:.2f}"
+        fisc_ch = "Tasse $ 0 Zainetto" if tasse_ch <= 0.01 else f"Tasse 26% $ {tasse_ch:.2f}"
+        comm_tot_ch = comm_ord * (tr_us + 1)
         return (
-            f"🧪 <b>PALESTRA FINECO USD A5 DNA — {tit_ch}</b>\n"
-            f"📌 <b>{tk}</b> chiuso a <b>{simb}{float(ev.get('exit_nat') or 0):.2f}</b> "
+            f"🏁 <b>PALESTRA — {tit_ch}{slot_tag}</b>\n"
+            f"<b>{tk}</b> @ <b>{simb}{float(ev.get('exit_nat') or 0):.2f}</b> "
             f"(PMC {simb}{float(ev.get('pmc_nat') or ev.get('entry_nat') or 0):.2f} • T{tr_us}/3 in {int(ev.get('giorni_durata') or 0)} gg)\n"
-            f"📊 Esito: <b>{float(ev.get('pnl_pct') or 0):+.2f}%</b> | "
-            f"Netto ({fisc_ch} + Fineco): <b>$ {float(ev.get('pnl_netto_eur') or 0):+,.2f}</b>\n"
-            f"💵 Nuovo Capitale Palestra USD (Compound): <b>{_usd_it(capitale_att)}</b> — slot libero per il N.1 in Panchina!"
+            f"<b>Gain Netto: $ {float(ev.get('pnl_netto_eur') or 0):+,.2f}</b> ({float(ev.get('pnl_pct') or 0):+.2f}% lordo)\n"
+            f"(comm. Fineco $ {comm_tot_ch:.2f} incluse • {fisc_ch})\n"
+            f"• Capitale Palestra: <b>{_usd_it(capitale_att)}</b> — slot libero!"
         )
     return ""
 
@@ -1380,52 +1388,47 @@ def _salva_cavalli_tracker(data_dict):
 
 
 def _formatta_msg_cavalli_telegram(ev, val_tot_stalla):
-    """Formatta la notifica Telegram compatta per gli eventi della Stalla Cavalli Pazzi $ 4.000."""
+    """Formatta la notifica Telegram pulita e leggibile in 3 secondi per la Stalla Cavalli Pazzi."""
     tp = str(ev.get("tipo") or "").upper()
     tk = str(ev.get("ticker") or "").upper()
     tema = str(ev.get("tema") or "")
     if tp == "BUY":
         import html as _html_tg
-        sh = f" • Short {ev['short_pct']:.1f}%" if ev.get("short_pct") is not None else ""
-        dna_lbl = f"-{ev['dna_s_pct']:.1f}% DNA" if ev.get("dna_s_pct") else "DNA"
+        pr_c = float(ev.get("prezzo") or 0.0)
+        tg_c = float(ev.get("taglia") or 0.0)
+        qty_c = int(ev.get("azioni") or (int(tg_c // pr_c) if pr_c > 0 else 0))
         righe_extra = []
-        if ev.get("calore_tema_10g") is not None:
-            righe_extra.append(f"• 🌡️ Calore Tema {_html_tg.escape(tema)} (10gg): <b>{float(ev['calore_tema_10g']):+.1f}%</b>")
         nt = ev.get("news_titolo")
         if isinstance(nt, dict) and nt.get("titolo"):
             t_e = _html_tg.escape(str(nt["titolo"]))
             u_e = str(nt.get("url") or "").strip()
-            righe_extra.append(f"• 📰 News {tk}: <a href=\"{_html_tg.escape(u_e)}\">{t_e}</a>" if u_e else f"• 📰 News {tk}: {t_e}")
-        ns = ev.get("news_tema")
-        if isinstance(ns, dict) and ns.get("titolo"):
-            t_e2 = _html_tg.escape(str(ns["titolo"]))
-            u_e2 = str(ns.get("url") or "").strip()
-            righe_extra.append(f"• 🌐 News Tema: <a href=\"{_html_tg.escape(u_e2)}\">{t_e2}</a>" if u_e2 else f"• 🌐 News Tema: {t_e2}")
+            righe_extra.append(f"• News: <a href=\"{_html_tg.escape(u_e)}\">{t_e}</a>" if u_e else f"• News: {t_e}")
         blocco_extra = ("\n" + "\n".join(righe_extra)) if righe_extra else ""
         return (
-            f"🐎 <b>CAVALLI PAZZI $ 4.000 — NUOVO INGRESSO {tk}</b> ({_html_tg.escape(tema)})\n"
-            f"• Entrata: <b>${ev['prezzo']:.2f}</b> ($ {ev['taglia']:.0f}) • Stop iniziale: <b>${ev['stop']:.2f}</b> ({dna_lbl})\n"
-            f"• Oggi: <b>+{ev['chg_pct']:.1f}%</b> • Vol: <b>{ev['vol_ratio']:.2f}×</b> • RSI: <b>{ev['rsi']:.0f}</b>{sh}\n"
-            f"• Score Cavallo: <b>{ev['score']}/100</b> | Valore Stalla: <b>$ {val_tot_stalla:,.2f}</b>"
+            f"🐎 <b>CAVALLI PAZZI — COMPRA {tk}</b> ({_html_tg.escape(tema)})\n"
+            f"<b>{qty_c} azioni intere</b> @ <b>${pr_c:.2f}</b> (Taglia $ {tg_c:,.0f})\n"
+            f"• Stop iniziale: <b>${float(ev.get('stop') or 0):.2f}</b>\n"
+            f"• Oggi: <b>+{float(ev.get('chg_pct') or 0):.1f}%</b> • Vol: <b>{float(ev.get('vol_ratio') or 0):.2f}×</b> • Score: <b>{ev.get('score', 0)}/100</b>\n"
+            f"• Valore Stalla: <b>$ {val_tot_stalla:,.2f}</b>"
             f"{blocco_extra}"
         )
     if tp == "BE":
         return (
-            f"🛡️ <b>CAVALLI PAZZI — PAREGGIO ATTIVATO su {tk}</b>\n"
-            f"• {ev.get('motivo', 'Stop alzato a Pareggio (+1%)')} → Stop: <b>${ev['stop']:.2f}</b>\n"
+            f"🛡️ <b>CAVALLI PAZZI — PAREGGIO {tk}</b>\n"
+            f"• Nuovo Stop: <b>${float(ev.get('stop') or 0):.2f}</b> ({ev.get('motivo', 'Pareggio')})\n"
             f"• Valore Stalla: <b>$ {val_tot_stalla:,.2f}</b>"
         )
     if tp == "TP50":
         return (
-            f"💰 <b>CAVALLI PAZZI — INCASSATA METÀ {tk} (TP DNA)</b>\n"
-            f"• Venduto 50% a <b>${ev['prezzo']:.2f}</b> → Netto: <b>$ {ev['netto_eur']:+.2f}</b>\n"
-            f"• 2ª metà libera in Trailing Chiusura DNA | Stalla: <b>$ {val_tot_stalla:,.2f}</b>"
+            f"💰 <b>CAVALLI PAZZI — VENDI 50% {tk}</b>\n"
+            f"• Eseguito @ <b>${float(ev.get('prezzo') or 0):.2f}</b> • <b>Gain Netto: $ {float(ev.get('netto_eur') or 0):+.2f}</b> (post comm. Fineco)\n"
+            f"• 2ª metà in Trailing • Valore Stalla: <b>$ {val_tot_stalla:,.2f}</b>"
         )
     if tp == "SELL":
-        ico = "✅" if float(ev.get("netto_eur") or 0) >= 0 else "🛑"
+        ico = "🏁" if float(ev.get("netto_eur") or 0) >= 0 else "🛑"
         return (
-            f"{ico} <b>CAVALLI PAZZI — USCITA {tk}</b> ({ev.get('motivo', '')})\n"
-            f"• Chiusa a <b>${ev['prezzo']:.2f}</b> • Netto trade: <b>$ {ev['netto_eur']:+.2f}</b>\n"
+            f"{ico} <b>CAVALLI PAZZI — VENDI TUTTO {tk}</b> ({ev.get('motivo', '')})\n"
+            f"• Chiusa @ <b>${float(ev.get('prezzo') or 0):.2f}</b> • <b>Gain Netto: $ {float(ev.get('netto_eur') or 0):+.2f}</b> (post comm. Fineco)\n"
             f"• Valore Stalla: <b>$ {val_tot_stalla:,.2f}</b>"
         )
     return ""
