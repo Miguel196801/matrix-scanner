@@ -263,5 +263,25 @@
         "Fonti": "Chiusura Automatica Sistema (Chiuso (SL))",
         "Stato": "Chiuso (SL)",
         "Esito_Reale": "Ignorata (Tengo)"
+    },
+    {
+        "Ticker": "SMCI",
+        "Segnale": "🧮 DCA Binario 2 (Pilota)",
+        "Tipo_Segnale": "DCA_B2",
+        "Origine": "Metodo Sistema",
+        "Currency": "USD",
+        "Taglia_EUR": 303.43,
+        "Entry": 19.82,
+        "Stop_Loss": 17.79,
+        "T1": 23.01,
+        "Target": 25.1,
+        "Max_Price": 19.82,
+        "Step_Trailing": 0,
+        "Avviso_SL": "",
+        "Data_Ingresso": "2026-12-15",
+        "Data_Check_SL": "2026-12-15",
+        "Fonti": "Pilota Automatico — Binario 2 — Stabilizzazione su supporto (RSI 44 + chiusura positiva)",
+        "Stato": "Attivo",
+        "Esito_Reale": "In Attesa"
     }
 ]
