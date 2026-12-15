@@ -1,9 +1,13 @@
 {
     "fabio": {
+        "anomalo_notificato": {},
         "gain_notificato": {},
         "max_price": {
             "CRWD": 254.03,
             "TTWO": 226.11
+        },
+        "put_grave_notificato": {
+            "TTWO": "2026-12-15"
         },
         "sl_notificato": {
             "CRWD": 193.79,
