@@ -1,23 +1,5 @@
 [
     {
-        "Ticker": "NBIS",
-        "Tipo": "Spot",
-        "Quantita": 1.332787,
-        "Prezzo_Medio": 87.76,
-        "Valore_Carico": 116.97,
-        "Prezzo_Attuale_EUR": 96.79,
-        "Valore_Attuale": 129.0,
-        "PnL_EUR": 12.03,
-        "PnL_%": 10.28,
-        "Data_Acquisto": "2026-11-18",
-        "Prezzo_Attuale_USD": 103.73,
-        "Trend": "🟢 Forte +",
-        "Earnings": "⚪ Utili tra 55gg",
-        "Variazione_Pct": 11.06,
-        "Stato_PAC": "N/A",
-        "Ultimo_Segnale": "🟢 SELL: 16/10/2026 (-37.3%)"
-    },
-    {
         "Ticker": "GOOGL",
         "Tipo": "Spot",
         "Quantita": 0.255955,
