@@ -100,5 +100,20 @@
         "Tasse": 0.98,
         "PnL_Netto": 2.79,
         "Tipo": "plusvalenza"
+    },
+    {
+        "id": 8,
+        "Data": "2026-12-17",
+        "Ticker": "VRT",
+        "Motivo_Segnale": "Deterioramento Strutturale (Fase 4)",
+        "Qta_Venduta": 3.150799,
+        "Prezzo_Medio": 171.79,
+        "Prezzo_Vendita": 178.28,
+        "PnL_Lordo": 19.45,
+        "PnL_Pct": 3.78,
+        "Minusvalenze_Usate": 0.0,
+        "Tasse": 5.06,
+        "PnL_Netto": 14.39,
+        "Tipo": "plusvalenza"
     }
 ]
