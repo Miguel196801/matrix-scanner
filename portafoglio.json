@@ -114,32 +114,5 @@
         "Ultimo_Segnale": "🟢 SELL: 02/11/2026 (-18.4%)",
         "Variazione_Abs": 1.8,
         "Data_Acquisto": "2026-09-01"
-    },
-    {
-        "Ticker": "CRWD",
-        "Tipo": "PAC",
-        "PAC_Sospeso": true,
-        "PAC_Settimanale": 0.0,
-        "Fonte_Fondi": "🏦 Nuova Liquidità Versata",
-        "Quantita": 0.337987,
-        "Quantita_PAC": 0.337987,
-        "Quantita_Spot": 0.0,
-        "Stop_TR_EUR": 0.0,
-        "Stop_TR_Qty": 0.0,
-        "Prezzo_Medio": 195.05,
-        "Categoria": "Azione",
-        "Prezzo_Attuale_EUR": 224.52,
-        "Prezzo_Attuale_USD": 240.6,
-        "Valore_Carico": 65.92,
-        "Valore_Attuale": 75.88,
-        "PnL_EUR": 9.96,
-        "PnL_%": 15.11,
-        "Trend": "🟢 Forte +",
-        "Earnings": "⚪ Utili tra 74gg",
-        "Variazione_Pct": 2.33,
-        "Stato_PAC": "⏸️ PAC Sospeso — Long",
-        "Ultimo_Segnale": "🟢 BY: 06/11/2026 (+11.2%)",
-        "Variazione_Abs": 5.47,
-        "Data_Acquisto": "2026-09-01"
     }
 ]
