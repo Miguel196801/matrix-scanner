@@ -283,5 +283,25 @@
         "Fonti": "Pilota Automatico — Binario 2 — Stabilizzazione su supporto (RSI 44 + chiusura positiva)",
         "Stato": "Attivo",
         "Esito_Reale": "In Attesa"
+    },
+    {
+        "Ticker": "APLD",
+        "Segnale": "🧮 DCA Binario 2 (Pilota)",
+        "Tipo_Segnale": "DCA_B2",
+        "Origine": "Metodo Sistema",
+        "Currency": "USD",
+        "Taglia_EUR": 303.43,
+        "Entry": 11.05,
+        "Stop_Loss": 9.88,
+        "T1": 12.77,
+        "Target": 13.93,
+        "Max_Price": 11.05,
+        "Step_Trailing": 0,
+        "Avviso_SL": "",
+        "Data_Ingresso": "2026-12-17",
+        "Data_Check_SL": "2026-12-17",
+        "Fonti": "Pilota Automatico — Binario 2 — Stabilizzazione su supporto (RSI 45 + chiusura positiva)",
+        "Stato": "Attivo",
+        "Esito_Reale": "In Attesa"
     }
 ]
