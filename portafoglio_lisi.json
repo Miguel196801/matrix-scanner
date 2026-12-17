@@ -2,9 +2,9 @@
     {
         "Ticker": "GOOGL",
         "Tipo": "Spot",
-        "Quantita": 0.255955,
-        "Prezzo_Medio": 257.91,
-        "Valore_Carico": 66.01,
+        "Quantita": 1.255955,
+        "Prezzo_Medio": 260.1712,
+        "Valore_Carico": 326.76,
         "Prezzo_Attuale_EUR": 261.16,
         "Valore_Attuale": 66.85,
         "PnL_EUR": 0.84,
@@ -15,7 +15,9 @@
         "Earnings": "⚪ Utili tra 47gg",
         "Variazione_Pct": 5.22,
         "Stato_PAC": "N/A",
-        "Ultimo_Segnale": "🟢 SELL: 01/10/2026 (-17.3%)"
+        "Ultimo_Segnale": "🟢 SELL: 01/10/2026 (-17.3%)",
+        "Quantita_PAC": 0.0,
+        "Quantita_Spot": 1.255955
     },
     {
         "Ticker": "NKE",
