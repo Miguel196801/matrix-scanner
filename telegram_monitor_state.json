@@ -1,6 +1,11 @@
 {
     "fabio": {
-        "anomalo_notificato": {},
+        "anomalo_notificato": {
+            "APLD": "2026-12-17",
+            "NVDA": "2026-12-17",
+            "ONDS": "2026-12-17",
+            "SMCI": "2026-12-17"
+        },
         "gain_notificato": {},
         "max_price": {
             "CRWD": 254.03,
