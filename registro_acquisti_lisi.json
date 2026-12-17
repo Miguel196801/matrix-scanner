@@ -1,5 +1,19 @@
 [
     {
+        "Data": "2026-12-17 20:26",
+        "Ticker": "GOOGL",
+        "Operazione": "Aggiunta Quote",
+        "Motivo_Segnale": "Manuale / Discrezionale",
+        "Tipo": "Spot",
+        "Quantita": 1.0,
+        "Prezzo_EUR": 260.75,
+        "Commissione_EUR": 1.0,
+        "Totale_EUR": 260.75,
+        "Fonte_Fondi": "💰 Liquidità sul Conto / Vendite",
+        "Quota_Da_Cassa_EUR": 261.75,
+        "Quota_Nuova_Liquidita_EUR": 0.0
+    },
+    {
         "Data": "2026-11-18 21:34",
         "Ticker": "NKE",
         "Operazione": "Nuovo Acquisto",
