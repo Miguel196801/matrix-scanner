@@ -85,5 +85,20 @@
         "Tasse": 2.74,
         "PnL_Netto": 7.79,
         "Tipo": "plusvalenza"
+    },
+    {
+        "id": 7,
+        "Data": "2026-12-17",
+        "Ticker": "TTD",
+        "Motivo_Segnale": "Manuale / Discrezionale",
+        "Qta_Venduta": 11.626678,
+        "Prezzo_Medio": 13.24,
+        "Prezzo_Vendita": 13.65,
+        "PnL_Lordo": 3.77,
+        "PnL_Pct": 3.1,
+        "Minusvalenze_Usate": 0.0,
+        "Tasse": 0.98,
+        "PnL_Netto": 2.79,
+        "Tipo": "plusvalenza"
     }
 ]
