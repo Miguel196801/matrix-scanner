@@ -72,7 +72,7 @@
         "SL_Confermato_TR": 0.0,
         "SL_Notificato_Telegram": 0.0,
         "Gain_Notificato_Telegram": 0,
-        "Avviso_SL": "🏆 MU: Proteggi il profitto accumulato — sposta lo Stop Loss su Trade Republic a € 724.42 (-8,1% dal massimo, calibrato sulla volatilità del titolo / supporto media 20 giorni).",
+        "Avviso_SL": "🏆 MU: Proteggi il profitto accumulato — sposta lo Stop Loss su Trade Republic a € 724.42 (-8,1% dal massimo, calibrato sulla volatilità del titolo).",
         "Avviso_SL_Tipo": "TRAILING",
         "Data_Ingresso": "2026-11-18",
         "Data_Check_SL": "2026-12-15",
@@ -82,7 +82,7 @@
         "Data_Uscita": "2026-12-07",
         "Bivio_ID": "MU_2026-12-07_SL_AUTO",
         "Bivio_Taglia_Ref": 117.03,
-        "Avviso_SL_Motivo_Grafico": "-8,1% dal massimo, calibrato sulla volatilità del titolo / supporto media 20 giorni",
+        "Avviso_SL_Motivo_Grafico": "-8,1% dal massimo, calibrato sulla volatilità del titolo",
         "Avviso_SL_Dist_Max_Pct": 8.1
     },
     {
