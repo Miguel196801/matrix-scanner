@@ -70,5 +70,20 @@
         "Tasse": 4.9,
         "PnL_Netto": 13.96,
         "Tipo": "plusvalenza"
+    },
+    {
+        "id": 6,
+        "Data": "2026-12-17",
+        "Ticker": "TTWO",
+        "Motivo_Segnale": "Manuale / Discrezionale",
+        "Qta_Venduta": 3.547945,
+        "Prezzo_Medio": 187.55,
+        "Prezzo_Vendita": 190.8,
+        "PnL_Lordo": 10.53,
+        "PnL_Pct": 1.73,
+        "Minusvalenze_Usate": 0.0,
+        "Tasse": 2.74,
+        "PnL_Netto": 7.79,
+        "Tipo": "plusvalenza"
     }
 ]
