@@ -13,5 +13,20 @@
         "Tasse": 8.26,
         "PnL_Netto": 23.52,
         "Tipo": "plusvalenza"
+    },
+    {
+        "id": 2,
+        "Data": "2026-12-17",
+        "Ticker": "NBIS",
+        "Motivo_Segnale": "Manuale / Discrezionale",
+        "Qta_Venduta": 1.332787,
+        "Prezzo_Medio": 87.76,
+        "Prezzo_Vendita": 96.01,
+        "PnL_Lordo": 10.0,
+        "PnL_Pct": 9.4,
+        "Minusvalenze_Usate": 0.0,
+        "Tasse": 2.6,
+        "PnL_Netto": 7.4,
+        "Tipo": "plusvalenza"
     }
 ]
