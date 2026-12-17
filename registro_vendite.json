@@ -115,5 +115,20 @@
         "Tasse": 5.06,
         "PnL_Netto": 14.39,
         "Tipo": "plusvalenza"
+    },
+    {
+        "id": 9,
+        "Data": "2026-12-17",
+        "Ticker": "CRWD",
+        "Motivo_Segnale": "Manuale / Discrezionale",
+        "Qta_Venduta": 0.337987,
+        "Prezzo_Medio": 195.05,
+        "Prezzo_Vendita": 224.05,
+        "PnL_Lordo": 8.8,
+        "PnL_Pct": 14.87,
+        "Minusvalenze_Usate": 0.0,
+        "Tasse": 2.29,
+        "PnL_Netto": 6.51,
+        "Tipo": "plusvalenza"
     }
 ]
