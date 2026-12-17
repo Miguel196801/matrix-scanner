@@ -1,0 +1,17 @@
+[
+    {
+        "id": 1,
+        "Data": "2026-12-17",
+        "Ticker": "MU",
+        "Motivo_Segnale": "Manuale / Discrezionale",
+        "Qta_Venduta": 0.192366,
+        "Prezzo_Medio": 608.39,
+        "Prezzo_Vendita": 778.8,
+        "PnL_Lordo": 31.78,
+        "PnL_Pct": 28.01,
+        "Minusvalenze_Usate": 0.0,
+        "Tasse": 8.26,
+        "PnL_Netto": 23.52,
+        "Tipo": "plusvalenza"
+    }
+]
