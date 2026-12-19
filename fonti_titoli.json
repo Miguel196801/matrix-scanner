@@ -59,8 +59,8 @@
         "fonte": "Screening MATRIX",
         "data_inserimento": "2026-12-13",
         "prezzo_inserimento_usd": 55.92,
-        "note": "N.1 Panchina Cavalli Pazzi per Revisione 1-15 Gen 2027 (+$1.979 24M / +$2.115 22-23)",
-        "aggiornato_il": "2026-12-13"
+        "note": "Promosso in Scuderia Cavalli Pazzi 30 titoli (+$1.979 24M / +$2.115 22-23)",
+        "aggiornato_il": "2026-12-19"
     },
     "DLO": {
         "fonte": "Screening MATRIX",
@@ -96,5 +96,82 @@
         "prezzo_inserimento_usd": 164.55,
         "note": "Scartato Palestra (S-Score 45 / Gain 25-26 < 0) — tracciato per confronto fonte 6 mesi",
         "aggiornato_il": "2026-12-13"
+    },
+    "CRDO": {
+        "fonte": "Tom Nash",
+        "data_inserimento": "2026-11-23",
+        "prezzo_inserimento_usd": 122.46,
+        "note": "Sleeping Giants Report N.1 (100/100) — attivo in Palestra 79 Fortezze + Cavalli Pazzi",
+        "aggiornato_il": "2026-12-20"
+    },
+    "UI": {
+        "fonte": "Tom Nash",
+        "data_inserimento": "2026-11-23",
+        "prezzo_inserimento_usd": 637.33,
+        "note": "Sleeping Giants Report — attivo in Palestra 79 Fortezze",
+        "aggiornato_il": "2026-12-20"
+    },
+    "AGX": {
+        "fonte": "Tom Nash",
+        "data_inserimento": "2026-11-23",
+        "prezzo_inserimento_usd": 295.31,
+        "note": "Sleeping Giants Report — attivo in Palestra 79 Fortezze + Cavalli Pazzi",
+        "aggiornato_il": "2026-12-20"
+    },
+    "MRVL": {
+        "fonte": "Tom Nash",
+        "data_inserimento": "2026-11-23",
+        "prezzo_inserimento_usd": 144.74,
+        "note": "Sleeping Giants Report — attivo in Palestra 79 Fortezze (rimosso da Cavalli Pazzi)",
+        "aggiornato_il": "2026-12-20"
+    },
+    "PAYS": {
+        "fonte": "Tom Nash",
+        "data_inserimento": "2026-11-23",
+        "prezzo_inserimento_usd": 10.51,
+        "note": "Sleeping Giants Report — attivo in Scuderia Cavalli Pazzi",
+        "aggiornato_il": "2026-12-20"
+    },
+    "AMSC": {
+        "fonte": "Tom Nash",
+        "data_inserimento": "2026-11-23",
+        "prezzo_inserimento_usd": 21.29,
+        "note": "Sleeping Giants Report (tesi 3-5 anni reti elettriche) — fuori Watchlist operativa per confronto fonte",
+        "aggiornato_il": "2026-12-20"
+    },
+    "STRL": {
+        "fonte": "Tom Nash",
+        "data_inserimento": "2026-11-23",
+        "prezzo_inserimento_usd": 278.77,
+        "note": "Sleeping Giants Report (infrastrutture Data Center) — candidato Ufficio Assunzioni Q1 2027",
+        "aggiornato_il": "2026-12-20"
+    },
+    "IESC": {
+        "fonte": "Tom Nash",
+        "data_inserimento": "2026-11-23",
+        "prezzo_inserimento_usd": 170.92,
+        "note": "Sleeping Giants Report (impianti elettrici Data Center) — candidato Ufficio Assunzioni Q1 2027",
+        "aggiornato_il": "2026-12-20"
+    },
+    "MLI": {
+        "fonte": "Tom Nash",
+        "data_inserimento": "2026-11-23",
+        "prezzo_inserimento_usd": 52.08,
+        "note": "Sleeping Giants Report (industriale/HVAC) — candidato Ufficio Assunzioni Q1 2027",
+        "aggiornato_il": "2026-12-20"
+    },
+    "COCO": {
+        "fonte": "Tom Nash",
+        "data_inserimento": "2026-11-23",
+        "prezzo_inserimento_usd": 63.31,
+        "note": "Sleeping Giants Report (consumer growth) — candidato Ufficio Assunzioni Q1 2027",
+        "aggiornato_il": "2026-12-20"
+    },
+    "CBRS": {
+        "fonte": "Tom Nash",
+        "data_inserimento": "2026-11-23",
+        "prezzo_inserimento_usd": 98.51,
+        "note": "Sleeping Giants Report (Cerebras AI chip, IPO recente) — Radar IPO finché matura storico 120/200gg",
+        "aggiornato_il": "2026-12-20"
     }
 }
