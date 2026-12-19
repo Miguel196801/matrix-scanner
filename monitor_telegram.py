@@ -1090,6 +1090,11 @@ def _usd_it(val):
         return "$ 0,00"
 
 
+def _azione_fineco(testo):
+    """Riga di comando operativo esplicita in fondo ai messaggi (cosa fare su Fineco, senza dubbi)."""
+    return f"\n\n👉 <b>AZIONE FINECO:</b> {testo}"
+
+
 def _formatta_msg_palestra_telegram(ev, capitale_att):
     """Costruisce il messaggio Telegram pulito e leggibile in 3 secondi per la Palestra Fineco USD (solo Fabio)."""
     tipo = str(ev.get("tipo") or "")
@@ -1108,14 +1113,25 @@ def _formatta_msg_palestra_telegram(ev, capitale_att):
         qty_i = int(ev.get("azioni_totali") or ev.get("qty_azioni") or (int(round(inv_p / en_p)) if en_p > 0 else 0))
         t15_p = float(ev.get("target_15_nat") or 0.0)
         netto_t15 = round((inv_p * 0.15) - comm_ar, 2) if inv_p > 0 else 0.0
+        tr_max_ev = int(ev.get("tranche_max") or 3)
+        if tr_max_ev == 2:
+            riga_prossime = (
+                f"• Prossima (Piano 50/50%): T2 <b>{simb}{float(ev.get('livello_t2_nat') or 0):.2f}</b>\n"
+                f"• Riserva T2: <b>{_usd_it(ev.get('cassa_riserva_eur') or 0)}</b>"
+            )
+        else:
+            riga_prossime = (
+                f"• Prossime: T2 <b>{simb}{float(ev.get('livello_t2_nat') or 0):.2f}</b> | T3 <b>{simb}{float(ev.get('livello_t3_nat') or 0):.2f}</b>\n"
+                f"• Riserva T2/T3: <b>{_usd_it(ev.get('cassa_riserva_eur') or 0)}</b>"
+            )
         return (
-            f"🟢 <b>PALESTRA — COMPRA T1{slot_tag}</b>\n"
+            f"🟢 <b>PALESTRA — COMPRA T1/{tr_max_ev}{slot_tag}</b>\n"
             f"<b>{tk}</b>{el_tag} • <b>{qty_i} azioni intere</b> @ <b>{simb}{en_p:.2f}</b>\n"
             f"Investito: <b>{_usd_it(inv_p)}</b> (comm. $ {comm_ord:.2f})\n\n"
             f"Livelli operativi:\n"
             f"• Target (+15%): <b>{simb}{t15_p:.2f}</b> (Netto stimato: <b>$ {netto_t15:+,.2f}</b> post comm. $ {comm_ar:.2f})\n"
-            f"• Prossime: T2 <b>{simb}{float(ev.get('livello_t2_nat') or 0):.2f}</b> | T3 <b>{simb}{float(ev.get('livello_t3_nat') or 0):.2f}</b>\n"
-            f"• Riserva T2/T3: <b>{_usd_it(ev.get('cassa_riserva_eur') or 0)}</b>"
+            f"{riga_prossime}"
+            f"{_azione_fineco(f'COMPRA {qty_i} azioni intere @ {simb}{en_p:.2f} (ordine a mercato). Nessuno stop sul prezzo: serve solo se ti avviso io.')}"
         )
     if tipo in ("MEDIAZIONE_T2", "MEDIAZIONE_T3"):
         tr_n = int(ev.get("tranche_n") or (2 if tipo == "MEDIAZIONE_T2" else 3))
@@ -1123,27 +1139,33 @@ def _formatta_msg_palestra_telegram(ev, capitale_att):
         imp_m = float(ev.get("importo_eur") or 0.0)
         qty_m = int(ev.get("qty_aggiunta") or (int(round(imp_m / pr_m)) if pr_m > 0 else 0))
         return (
-            f"🔵 <b>PALESTRA — COMPRA T{tr_n}/3{slot_tag}</b>\n"
+            f"🔵 <b>PALESTRA — COMPRA T{tr_n}/{int(ev.get('tranche_max') or 3)}{slot_tag}</b>\n"
             f"<b>{tk}</b> • <b>+{qty_m} azioni</b> @ <b>{simb}{pr_m:.2f}</b> ({float(ev.get('drop_pct') or 0):+.1f}% da T1)\n"
             f"Aggiunti: <b>{_usd_it(imp_m)}</b> • Nuovo PMC: <b>{simb}{float(ev.get('pmc_nat') or 0):.2f}</b>\n"
             f"• Nuovo Target (+15%): <b>{simb}{float(ev.get('target_15_nat') or 0):.2f}</b>\n"
             f"• Riserva residua: <b>{_usd_it(ev.get('cassa_riserva_eur') or 0)}</b>"
+            f"{_azione_fineco(f'COMPRA +{qty_m} azioni @ {simb}{pr_m:.2f} (ordine a mercato).')}"
         )
     if tipo == "ATTIVA_CORSA_15":
+        _sp_c = float(ev.get('stop_profit_nat') or 0)
+        _ema_c = int(ev.get('ema_span') or 10)
         return (
             f"🚀 <b>PALESTRA — MODALITÀ CORSA ATTIVA{slot_tag}</b>\n"
             f"<b>{tk}</b> @ <b>{simb}{float(ev.get('prezzo_nat') or 0):.2f}</b> "
             f"(<b>{float(ev.get('pnl_pct') or 0):+.1f}%</b> | Netto: <b>$ {float(ev.get('pnl_netto_eur') or 0):+,.2f}</b>)\n"
-            f"• Stop Profit blindato: <b>{simb}{float(ev.get('stop_profit_nat') or 0):.2f}</b> "
+            f"• Stop Profit blindato: <b>{simb}{_sp_c:.2f}</b> "
             f"(<b>+{float(ev.get('stop_profit_pct') or 13.0):.1f}%</b> garantiti)\n"
-            f"• Da domani segue EMA 10 al rialzo."
+            f"• Da domani segue EMA {_ema_c} al rialzo."
+            f"{_azione_fineco(f'Imposta/sposta Ordine Stop su tutte le azioni a {simb}{_sp_c:.2f}.')}"
         )
     if tipo == "ALZA_STOP_PROFIT":
+        _sp_a = float(ev.get('stop_profit_nat') or 0)
         return (
             f"🔼 <b>PALESTRA — ALZA STOP PROFIT{slot_tag}</b>\n"
             f"<b>{tk}</b> @ <b>{simb}{float(ev.get('prezzo_nat') or 0):.2f}</b> (<b>{float(ev.get('pnl_pct') or 0):+.1f}%</b> su PMC)\n"
-            f"• Nuovo Stop Profit: <b>{simb}{float(ev.get('stop_profit_nat') or 0):.2f}</b> "
+            f"• Nuovo Stop Profit: <b>{simb}{_sp_a:.2f}</b> "
             f"(blindati <b>+{float(ev.get('stop_profit_pct') or 13.0):.1f}%</b>)"
+            f"{_azione_fineco(f'Sposta l Ordine Stop a {simb}{_sp_a:.2f} su tutte le azioni.')}"
         )
     if tipo == "VICINO_TARGET_15":
         return (
@@ -1152,27 +1174,35 @@ def _formatta_msg_palestra_telegram(ev, capitale_att):
             f"(<b>{float(ev.get('pnl_pct') or 0):+.1f}%</b> | Netto: <b>$ {float(ev.get('pnl_netto_eur') or 0):+,.2f}</b>)\n"
             f"• Target Corsa (+15%): <b>{simb}{float(ev.get('target_15_nat') or 0):.2f}</b>\n"
             f"• Prossimo N.1 Panchina: <b>{ev.get('n1_panchina', 'N/D')}</b>"
+            f"{_azione_fineco('Nessuna azione ora: attendi il prossimo avviso.')}"
         )
     if tipo == "STOP_FONDAMENTALE":
         return (
             f"🚨 <b>PALESTRA — STOP FONDAMENTALE{slot_tag}</b>\n"
             f"<b>{tk}</b> • Scudo Tom Nash SPENTO (S-Score {ev.get('s_score', 0)}/100)\n"
             f"• Prezzo: <b>{simb}{float(ev.get('prezzo_nat') or 0):.2f}</b> (PMC {simb}{float(ev.get('pmc_nat') or 0):.2f})\n"
-            f"• Mediazioni T2/T3 bloccate: valuta chiusura manuale."
+            f"• Mediazioni T2/T3 bloccate; se scende a -3×DNA sotto T1 scatta il paracadute di chiusura."
+            f"{_azione_fineco('Nessun acquisto. Valuta tu la vendita manuale di tutte le azioni.')}"
         )
     if tipo in ("CHIUSURA_TARGET_15", "CHIUSURA_STOP", "CHIUSURA_TRAILING_EMA10"):
         tr_us = int(ev.get("tranche_usate") or 1)
-        tit_ch = "VENDI TUTTO (EMA 10)" if tipo == "CHIUSURA_TRAILING_EMA10" else "VENDI TUTTO (PAVIMENTO)"
+        if str(ev.get("esito") or "") == "STOP_T3_PARACADUTE":
+            tit_ch = "PARACADUTE — VENDI TUTTO"
+        else:
+            tit_ch = "VENDI TUTTO (EMA)" if tipo == "CHIUSURA_TRAILING_EMA10" else "VENDI TUTTO (PAVIMENTO)"
         tasse_ch = float(ev.get("tasse_eur") or 0.0)
         fisc_ch = "Tasse $ 0 Zainetto" if tasse_ch <= 0.01 else f"Tasse 26% $ {tasse_ch:.2f}"
         comm_tot_ch = comm_ord * (tr_us + 1)
+        _az_ch = int(ev.get('azioni_totali') or 0)
+        _txt_az_ch = f"Vendi tutte le {_az_ch} azioni" if _az_ch > 0 else "Vendi tutte le azioni"
         return (
             f"🏁 <b>PALESTRA — {tit_ch}{slot_tag}</b>\n"
             f"<b>{tk}</b> @ <b>{simb}{float(ev.get('exit_nat') or 0):.2f}</b> "
-            f"(PMC {simb}{float(ev.get('pmc_nat') or ev.get('entry_nat') or 0):.2f} • T{tr_us}/3 in {int(ev.get('giorni_durata') or 0)} gg)\n"
+            f"(PMC {simb}{float(ev.get('pmc_nat') or ev.get('entry_nat') or 0):.2f} • T{tr_us} in {int(ev.get('giorni_durata') or 0)} gg)\n"
             f"<b>Gain Netto: $ {float(ev.get('pnl_netto_eur') or 0):+,.2f}</b> ({float(ev.get('pnl_pct') or 0):+.2f}% lordo)\n"
             f"(comm. Fineco $ {comm_tot_ch:.2f} incluse • {fisc_ch})\n"
             f"• Capitale Palestra: <b>{_usd_it(capitale_att)}</b> — slot libero!"
+            f"{_azione_fineco(_txt_az_ch + ' (se l Ordine Stop non è già scattato da solo).')}"
         )
     return ""
 
@@ -1372,7 +1402,7 @@ def esegui_palestra_staffetta_eod(bot_token, profili_attivi, forza=False, data_r
 
 
 # ==============================================================================
-# 6C. STALLA VIRTUALE "🐎 CAVALLI PAZZI $ 4.000" (EOD AUTOMATICO 21:37 IT)
+# 6C. STALLA VIRTUALE "🐎 CAVALLI PAZZI $ 6.000" (EOD AUTOMATICO 21:37 IT)
 # ==============================================================================
 
 def _salva_cavalli_tracker(data_dict):
@@ -1403,7 +1433,12 @@ def _formatta_msg_cavalli_telegram(ev, val_tot_stalla):
             t_e = _html_tg.escape(str(nt["titolo"]))
             u_e = str(nt.get("url") or "").strip()
             righe_extra.append(f"• News: <a href=\"{_html_tg.escape(u_e)}\">{t_e}</a>" if u_e else f"• News: {t_e}")
+        _gu = ev.get("giorni_utili")
+        if _gu is not None and 0 <= int(_gu) <= 14:
+            righe_extra.append(f"• ⚠️ Utili tra <b>{int(_gu)} gg</b> (informativo, non blocca il segnale)")
         blocco_extra = ("\n" + "\n".join(righe_extra)) if righe_extra else ""
+        _stp_c = float(ev.get('stop') or 0)
+        _az_c = _azione_fineco(f"COMPRA {qty_c} azioni intere @ ${pr_c:.2f} (ordine a mercato), poi imposta Ordine Stop su {qty_c} azioni a ${_stp_c:.2f}.")
         return (
             f"🐎 <b>CAVALLI PAZZI — COMPRA {tk}</b> ({_html_tg.escape(tema)})\n"
             f"<b>{qty_c} azioni intere</b> @ <b>${pr_c:.2f}</b> (Taglia $ {tg_c:,.0f})\n"
@@ -1411,18 +1446,21 @@ def _formatta_msg_cavalli_telegram(ev, val_tot_stalla):
             f"• Oggi: <b>+{float(ev.get('chg_pct') or 0):.1f}%</b> • Vol: <b>{float(ev.get('vol_ratio') or 0):.2f}×</b> • Score: <b>{ev.get('score', 0)}/100</b>\n"
             f"• Valore Stalla: <b>$ {val_tot_stalla:,.2f}</b>"
             f"{blocco_extra}"
+            f"{_az_c}"
         )
     if tp == "BE":
         return (
             f"🛡️ <b>CAVALLI PAZZI — PAREGGIO {tk}</b>\n"
             f"• Nuovo Stop: <b>${float(ev.get('stop') or 0):.2f}</b> ({ev.get('motivo', 'Pareggio')})\n"
             f"• Valore Stalla: <b>$ {val_tot_stalla:,.2f}</b>"
+            f"{_azione_fineco('Sposta l Ordine Stop a Pareggio (' + '$' + format(float(ev.get('stop') or 0), '.2f') + ') su tutte le azioni.')}"
         )
     if tp == "TP50":
         return (
             f"💰 <b>CAVALLI PAZZI — VENDI 50% {tk}</b>\n"
             f"• Eseguito @ <b>${float(ev.get('prezzo') or 0):.2f}</b> • <b>Gain Netto: $ {float(ev.get('netto_eur') or 0):+.2f}</b> (post comm. Fineco)\n"
             f"• 2ª metà in Trailing • Valore Stalla: <b>$ {val_tot_stalla:,.2f}</b>"
+            f"{_azione_fineco('Vendi il 50% delle azioni (metà posizione) e lascia l altra metà con lo stop a Pareggio.')}"
         )
     if tp == "SELL":
         ico = "🏁" if float(ev.get("netto_eur") or 0) >= 0 else "🛑"
@@ -1430,6 +1468,7 @@ def _formatta_msg_cavalli_telegram(ev, val_tot_stalla):
             f"{ico} <b>CAVALLI PAZZI — VENDI TUTTO {tk}</b> ({ev.get('motivo', '')})\n"
             f"• Chiusa @ <b>${float(ev.get('prezzo') or 0):.2f}</b> • <b>Gain Netto: $ {float(ev.get('netto_eur') or 0):+.2f}</b> (post comm. Fineco)\n"
             f"• Valore Stalla: <b>$ {val_tot_stalla:,.2f}</b>"
+            f"{_azione_fineco('Vendi tutte le azioni (se l Ordine Stop non è già scattato da solo).')}"
         )
     return ""
 
@@ -1442,10 +1481,11 @@ def esegui_stalla_cavalli_eod(bot_token, profili_attivi, forza=False, data_rif_i
         print(f"[CAVALLI] Impossibile importare cavalli_pazzi: {ex}")
         return False
 
+    oggi_iso_cp = str(data_rif_iso or _ultima_seduta_usa_conclusa_iso() or _now_italia().strftime("%Y-%m-%d"))[:10]
     raw_s = _carica_json(CAVALLI_TRACKER_FILE.name, cp.stato_iniziale_stalla())
     nuovo_s, eventi, modificato = cp.esegui_giro_stalla_eod(
         raw_s,
-        data_rif_iso=data_rif_iso,
+        data_rif_iso=oggi_iso_cp,
         forza=forza,
     )
     if modificato:
@@ -1480,6 +1520,27 @@ def esegui_stalla_cavalli_eod(bot_token, profili_attivi, forza=False, data_rif_i
     return modificato
 
 
+def _data_giro_eod_serale_iso(trk_dict, chiave=None):
+    """
+    Estrae la data ISO YYYY-MM-DD dal timestamp italiano 'aggiornato_il' ('DD/MM/YYYY HH:MM')
+    solo se il giro EOD è avvenuto nella fascia serale (>= 18:35 IT, inclusi orari ridotti NYSE).
+    Evita che un disallineamento sulla candela SPY ritardi al mattino dopo il messaggio 'Tutto OK'.
+    """
+    if not isinstance(trk_dict, dict):
+        return ""
+    src = trk_dict.get(chiave) if (chiave and isinstance(trk_dict.get(chiave), dict)) else trk_dict
+    raw_ts = str((src or {}).get("aggiornato_il") or "").strip()
+    if not raw_ts:
+        return ""
+    try:
+        dt_p = datetime.strptime(raw_ts[:16], "%d/%m/%Y %H:%M")
+        if (dt_p.hour * 60 + dt_p.minute) >= (18 * 60 + 35):
+            return dt_p.strftime("%Y-%m-%d")
+    except Exception:
+        return ""
+    return ""
+
+
 def _invia_heartbeat_serale_tutto_ok(bot_token, state, profili_attivi, target_iso):
     """
     Se il controllo EOD della seduta USA target_iso è stato completato sia su Palestra sia su Cavalli Pazzi
@@ -1509,14 +1570,26 @@ def _invia_heartbeat_serale_tutto_ok(bot_token, state, profili_attivi, target_is
     trk_cav = _carica_json(CAVALLI_TRACKER_FILE.name, {})
     chk_pal = str((trk_pal or {}).get("ultimo_check_data") or "")[:10]
     chk_cav = str((trk_cav or {}).get("ultima_data_eod") or "")[:10]
+    # Cavalli ancorati all'ultima candela SPY (a Wall Street ancora aperta può restare indietro di un giorno):
+    # se il giro EOD è stato eseguito oggi dopo le 18:35 IT lo consideriamo valido per la seduta target
+    chk_cav = max(chk_cav, _data_giro_eod_serale_iso(trk_cav))
+    chk_pal = max(chk_pal, _data_giro_eod_serale_iso(trk_pal, chiave="radar_eod"))
     if chk_pal < target_iso or chk_cav < target_iso:
         # Attende che entrambi i check EOD della seduta siano registrati
         return False
 
-    termo_d = (((trk_pal or {}).get("radar_eod") or {}).get("termometro_watchlist")) or (
-        ((trk_cav or {}).get("radar_eod") or {}).get("termometro_watchlist")
+    termo_d = (((trk_cav or {}).get("radar_eod") or {}).get("termometro_watchlist")) or (
+        ((trk_pal or {}).get("radar_eod") or {}).get("termometro_watchlist")
     )
-    termo_txt = str((termo_d or {}).get("badge") or "N/D") if isinstance(termo_d, dict) else "N/D"
+    if isinstance(termo_d, dict) and termo_d.get("disponibile"):
+        _ma10_hb = float(termo_d.get("pct_ma10") or 0.0)
+        _oggi_hb = float(termo_d.get("pct_oggi") or 0.0)
+        if termo_d.get("in_gelo"):
+            termo_txt = f"🧊 CAVALLI IN PAUSA — Media 10gg {_ma10_hb:.0f}% (riparte sopra 35% • oggi {_oggi_hb:.0f}%)"
+        else:
+            termo_txt = f"🟢 CAVALLI OPERATIVI — Media 10gg {_ma10_hb:.0f}% (pausa sotto 30% • oggi {_oggi_hb:.0f}%)"
+    else:
+        termo_txt = str((termo_d or {}).get("badge") or "N/D") if isinstance(termo_d, dict) else "N/D"
 
     # Sintesi posizioni aperte Palestra
     slots_p = list((trk_pal or {}).get("slots_attivi") or [])
@@ -1524,7 +1597,7 @@ def _invia_heartbeat_serale_tutto_ok(bot_token, state, profili_attivi, target_is
         slots_p = [trk_pal["trade_attivo"]]
     max_sl_p = int((trk_pal or {}).get("max_slot") or 1)
     if slots_p:
-        pal_pos_txt = ", ".join([f"{s.get('ticker')} (T{int(s.get('tranche_corrente') or 1)}/3 • {float(s.get('pnl_live_pct') or 0):+.1f}%)" for s in slots_p])
+        pal_pos_txt = ", ".join([f"{s.get('ticker')} (T{int(s.get('tranche_corrente') or 1)}/{int(s.get('tranche_max') or 3)} • {float(s.get('pnl_live_pct') or 0):+.1f}%)" for s in slots_p])
         pal_riga = f"{len(slots_p)}/{max_sl_p} slot attivi: <b>{pal_pos_txt}</b>"
     else:
         pal_riga = f"0/{max_sl_p} slot attivi (in attesa in cassa)"
