@@ -1,6 +1,26 @@
 {
     "aperti": [
         {
+            "id": "RMD_BREAKOUT_20261220_180426",
+            "ticker": "RMD",
+            "fonte": "🎯 BREAKOUT MATRIX",
+            "fonte_code": "BREAKOUT",
+            "stato": "APERTO",
+            "data_segnale": "2026-12-20",
+            "prezzo_segnale": 247.49,
+            "prezzo_attuale": 247.49,
+            "trigger_y": 247.49,
+            "stop_loss": 219.13,
+            "target": 304.2,
+            "orizzonte": "2-4 Mesi",
+            "rischio": "🌶️🌶️ Medio",
+            "fase_attuale": "FASE 1 (Accumulazione/Basing)",
+            "motivazione": "⏳ PRE-BREAKOUT (In Preparazione) — Flat Base (Confidenza 83%, R/R 1:2.00). Base piatta ordinata (escursione 10.7%) sopra supporti chiave",
+            "simbolo": "$",
+            "data_chiusura": "",
+            "rendimento_pct": 0.0
+        },
+        {
             "id": "TOST_BREAKOUT_20261205_205428",
             "ticker": "TOST",
             "fonte": "🎯 BREAKOUT MATRIX",
