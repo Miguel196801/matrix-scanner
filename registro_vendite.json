@@ -130,5 +130,20 @@
         "Tasse": 2.29,
         "PnL_Netto": 6.51,
         "Tipo": "plusvalenza"
+    },
+    {
+        "id": 10,
+        "Data": "2026-12-21",
+        "Ticker": "ONDS",
+        "Motivo_Segnale": "Deterioramento Strutturale (Fase 4)",
+        "Qta_Venduta": 168.95639,
+        "Prezzo_Medio": 4.73,
+        "Prezzo_Vendita": 4.775,
+        "PnL_Lordo": 6.6,
+        "PnL_Pct": 0.95,
+        "Minusvalenze_Usate": 0.0,
+        "Tasse": 1.72,
+        "PnL_Netto": 4.89,
+        "Tipo": "plusvalenza"
     }
 ]
