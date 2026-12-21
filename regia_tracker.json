@@ -45,8 +45,8 @@
         "Avviso_SL": "",
         "Data_Ingresso": "2026-11-16",
         "Fonti": "Portafoglio Reale",
-        "Stato": "Attivo",
-        "Esito_Reale": "Tengo (vs Sistema)",
+        "Stato": "Chiuso (Venduto Reale)",
+        "Esito_Reale": "Venduto Reale",
         "Data_Uscita": "2026-12-02",
         "Data_Check_SL": "2026-12-19",
         "Tipo_Posizione": "Spot",
@@ -55,7 +55,11 @@
         "Origine": "Portafoglio Reale",
         "Protezione_Anti_Panico": "Termometro Macro (SCONTO)",
         "Bivio_ID": "ONDS_2026-12-02_SL_AUTO",
-        "Bivio_Taglia_Ref": 748.25
+        "Bivio_Taglia_Ref": 748.25,
+        "SL_Confermato_TR": 0.0,
+        "SL_Personalizzato_TR": 0.0,
+        "Qty_Stop_TR": 0.0,
+        "Data_Conferma_SL": ""
     },
     {
         "Ticker": "APP",
