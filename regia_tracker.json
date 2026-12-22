@@ -329,5 +329,25 @@
         "Fonti": "Pilota Automatico — Binario 2 — Stabilizzazione su supporto (RSI 46 + chiusura positiva)",
         "Stato": "Attivo",
         "Esito_Reale": "In Attesa"
+    },
+    {
+        "Ticker": "SOFI",
+        "Segnale": "🧮 DCA Binario 1 (Pilota)",
+        "Tipo_Segnale": "DCA_B1",
+        "Origine": "Metodo Sistema",
+        "Currency": "USD",
+        "Taglia_EUR": 500.0,
+        "Entry": 12.06,
+        "Stop_Loss": 11.1,
+        "T1": 13.53,
+        "Target": 14.5,
+        "Max_Price": 12.06,
+        "Step_Trailing": 0,
+        "Avviso_SL": "",
+        "Data_Ingresso": "2026-12-22",
+        "Data_Check_SL": "2026-12-22",
+        "Fonti": "Pilota Automatico — Binario 1 — Segnale BUY MEDIAZIONE confermato (Riconquista SMA 20 + Div. RSI)",
+        "Stato": "Attivo",
+        "Esito_Reale": "In Attesa"
     }
 ]
