@@ -274,7 +274,7 @@
             "s_score": 80,
             "elite_tn": true,
             "bonus_multipli": 8,
-            "badge_multipli": "💎 Sconto Multipli (Fwd P/E 4.0x vs 5.8x)",
+            "badge_multipli": "💎 Sconto Multipli (Fwd P/E 4.0x vs 6.0x)",
             "currency": "USD",
             "prezzo_nat": 27.68,
             "prezzo_eur": 25.85,
@@ -320,7 +320,7 @@
                 "s_score": 80,
                 "elite_tn": true,
                 "bonus_multipli": 8,
-                "badge_multipli": "💎 Sconto Multipli (Fwd P/E 4.0x vs 5.8x)",
+                "badge_multipli": "💎 Sconto Multipli (Fwd P/E 4.0x vs 6.0x)",
                 "currency": "USD",
                 "prezzo_nat": 27.68,
                 "prezzo_eur": 25.85,
@@ -410,7 +410,7 @@
                 "s_score": 90,
                 "elite_tn": true,
                 "bonus_multipli": 8,
-                "badge_multipli": "💎 Sconto Multipli (Fwd P/E 10.3x vs 21.6x)",
+                "badge_multipli": "💎 Sconto Multipli (Fwd P/E 10.3x vs 23.2x)",
                 "currency": "USD",
                 "prezzo_nat": 228.99,
                 "prezzo_eur": 213.85,
@@ -712,6 +712,6 @@
             "zona": "selettivo",
             "badge": "🟡 SELETTIVO 49% (MA10 35%)"
         },
-        "aggiornato_il": "24/12/2026 21:16"
+        "aggiornato_il": "24/12/2026 21:37"
     }
 }
