@@ -8,7 +8,7 @@
             "stato": "APERTO",
             "data_segnale": "2026-12-23",
             "prezzo_segnale": 436.08,
-            "prezzo_attuale": 436.0,
+            "prezzo_attuale": 437.66,
             "trigger_y": 436.08,
             "stop_loss": 390.04,
             "target": 525.86,
@@ -18,7 +18,7 @@
             "motivazione": "⏳ PRE-BREAKOUT (In Preparazione) — Doppio Minimo (W) (Confidenza 84%, R/R 1:1.95). Doppio minimo confermato ($397.78 / $394.47), neckline $436.08 + divergenza RSI",
             "simbolo": "$",
             "data_chiusura": "",
-            "rendimento_pct": -0.02
+            "rendimento_pct": 0.36
         },
         {
             "id": "RMD_BREAKOUT_20261220_180426",
@@ -28,7 +28,7 @@
             "stato": "APERTO",
             "data_segnale": "2026-12-20",
             "prezzo_segnale": 247.49,
-            "prezzo_attuale": 241.81,
+            "prezzo_attuale": 243.12,
             "trigger_y": 247.49,
             "stop_loss": 219.13,
             "target": 304.2,
@@ -38,7 +38,7 @@
             "motivazione": "⏳ PRE-BREAKOUT (In Preparazione) — Flat Base (Confidenza 83%, R/R 1:2.00). Base piatta ordinata (escursione 10.7%) sopra supporti chiave",
             "simbolo": "$",
             "data_chiusura": "",
-            "rendimento_pct": -2.3
+            "rendimento_pct": -1.77
         },
         {
             "id": "TOST_BREAKOUT_20261205_205428",
@@ -48,7 +48,7 @@
             "stato": "APERTO",
             "data_segnale": "2026-12-05",
             "prezzo_segnale": 36.01,
-            "prezzo_attuale": 34.05,
+            "prezzo_attuale": 34.37,
             "trigger_y": 36.01,
             "stop_loss": 30.35,
             "target": 47.34,
@@ -58,7 +58,7 @@
             "motivazione": "⏳ PRE-BREAKOUT (In Preparazione) — Flat Base (Confidenza 77%, R/R 1:2.00). Base piatta ordinata (escursione 14.4%) sopra supporti chiave",
             "simbolo": "$",
             "data_chiusura": "",
-            "rendimento_pct": -5.44
+            "rendimento_pct": -4.55
         },
         {
             "id": "COHR_INSIDER_20261202_224906",
@@ -69,7 +69,7 @@
             "stato": "APERTO",
             "data_segnale": "2026-12-02",
             "prezzo_segnale": 260.64,
-            "prezzo_attuale": 261.73,
+            "prezzo_attuale": 259.67,
             "trigger_y": 260.64,
             "stop_loss": 229.36,
             "target": 367.12,
@@ -79,7 +79,7 @@
             "motivazione": "🏛️ Insider SEC (34 acq / $52,072,868 — ultimo: 25/11/2026) da 1 dirigente (PAGLIUCA STEPHEN G). Target su Fair Value analisti (+40.9%), S-Score: 90/100.",
             "simbolo": "$",
             "data_chiusura": "",
-            "rendimento_pct": 0.42
+            "rendimento_pct": -0.37
         },
         {
             "id": "PLTR_INSIDER_20261202_224906",
@@ -90,7 +90,7 @@
             "stato": "APERTO",
             "data_segnale": "2026-12-02",
             "prezzo_segnale": 183.84,
-            "prezzo_attuale": 207.83,
+            "prezzo_attuale": 207.86,
             "trigger_y": 183.84,
             "stop_loss": 161.78,
             "target": 223.06,
@@ -100,7 +100,7 @@
             "motivazione": "🏛️ Insider SEC (3 acq / $122,253,519 — ultimo: 20/11/2026) da 1 dirigente (THIEL PETER). Target su Fair Value analisti (+21.3%), S-Score: 100/100.",
             "simbolo": "$",
             "data_chiusura": "",
-            "rendimento_pct": 13.05
+            "rendimento_pct": 13.07
         }
     ],
     "chiusi": [
