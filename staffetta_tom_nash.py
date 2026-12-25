@@ -560,6 +560,8 @@ def valuta_staffetta_tom_nash(
     except Exception:
         spy_sopra_200 = False
 
+    stato_clusters_10 = _c10.calcola_semaforo_10_cluster(ohlc_map) if _c10 is not None else {}
+
     campioni = []
     in_avvicinamento = []
     fortezze_valide = []
@@ -652,6 +654,30 @@ def valuta_staffetta_tom_nash(
         target_nat = round(p_now * (1.0 + TARGET_STAFFETTA_PCT / 100.0), 2)
 
         if ev_a5["pronto_t1"] and (not panico_vix):
+            # Semaforo Settoriale 10 Cluster (EMA 20 >= 40%) visibile anche in Panchina a schermo
+            _cl_tk_pal = _c10.risolvi_cluster_10(tk) if _c10 is not None else None
+            _cl_inf_pal = stato_clusters_10.get(_cl_tk_pal) if _cl_tk_pal else None
+            if _cl_inf_pal and int(_cl_inf_pal.get("n_titoli") or 0) >= 2 and not bool(_cl_inf_pal.get("attivo", True)):
+                in_avvicinamento.append({
+                    "ticker": tk,
+                    "rampa_score": round(ev_a5["score_raw"], 1),
+                    "prezzo_nat": round(p_now, 2),
+                    "prezzo_eur": round(p_now / conv, 2),
+                    "var_oggi_pct": var_oggi,
+                    "rsi": rsi_now,
+                    "rsi_min10": rsi_m10,
+                    "dd60_pct": dd60,
+                    "dna_pct": dna_cl,
+                    "ema10_nat": ema10_now,
+                    "currency": currency,
+                    "s_score": s_sc,
+                    "elite_tn": elite_tn,
+                    "dist_sma50_pct": dist_sma50,
+                    "dist_sma200_pct": dist_sma200,
+                    "giorni_utili": int(gg_ut) if gg_ut is not None else None,
+                    "motivo": f"⏸️ PAUSA CLUSTER ({_cl_inf_pal['nome']}: {_cl_inf_pal['pct_ema20']:.0f}% > EMA20 < 40%)",
+                })
+                continue
             # Verifica acquisto >= 1 azione intera su Fineco/Directa (evita titoli da $ 2.000/$ 5.000 su tranche piccole)
             p_usd_chk = p_now if currency == "USD" else (p_now * conv_default)
             if p_usd_chk > soglia_prezzo_intera:
@@ -804,8 +830,6 @@ def valuta_staffetta_tom_nash(
             "Nessuna Fortezza Tom Nash veloce (DNA ≥ 7%) ha acceso oggi la candela verde di svolta sopra EMA 10 "
             "da zona di sconto reale. Controlla i titoli in avvicinamento qui sotto!"
         )
-
-    stato_clusters_10 = _c10.calcola_semaforo_10_cluster(ohlc_map) if _c10 is not None else {}
 
     return {
         "modello": SCHEMA_VERSION_PALESTRA,

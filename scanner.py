@@ -10519,6 +10519,16 @@ def _applica_snapshot_home_a_session_state(snapshot):
 STAFFETTA_TRACKER_FILE = "staffetta_tracker.json"
 
 
+@st.cache_data(ttl=900, show_spinner=False)
+def _get_stato_10_cluster_fallback_cached():
+    """Fallback veloce cachato 15 minuti per la Mappa Termica 10 Cluster (evita schermate vuote)."""
+    try:
+        import cluster_10_engine as _c10_fb
+        return _c10_fb.scarica_stato_10_cluster_veloce() or {}
+    except Exception:
+        return {}
+
+
 @st.cache_data(ttl=120, show_spinner=False)
 def _scarica_live_rampa_palestra(tickers_tuple):
     """
@@ -10695,8 +10705,11 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
     eurusd_live = get_live_eurusd()
 
     # Mappa Termica 10 Cluster Operativi a PAGINA INTERA (height=780) all'ingresso in Palestra
-    _st_clusters_ui = (staffetta_res or {}).get("stato_clusters_10") or {}
+    _st_clusters_ui = (staffetta_res or {}).get("stato_clusters_10") or st.session_state.get("stato_clusters_10_live") or {}
+    if not _st_clusters_ui:
+        _st_clusters_ui = _get_stato_10_cluster_fallback_cached()
     if _st_clusters_ui:
+        st.session_state["stato_clusters_10_live"] = _st_clusters_ui
         try:
             import cluster_10_engine as _c10_ui
             _k_tm_pal = "mappa_10cl_aperta_palestra"
@@ -10714,8 +10727,8 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                 if st.button("🗺️ Apri Mappa Termica 10 Cluster", use_container_width=True, key="btn_apri_tm_palestra"):
                     st.session_state[_k_tm_pal] = True
                     st.rerun()
-        except Exception:
-            pass
+        except Exception as _e_tm_pal:
+            st.warning(f"⚠️ Errore visualizzazione Mappa Termica: {_e_tm_pal}")
     ohlc_trade = {}
     _slots_open_raw = list(tracker_pal.get("slots_attivi") or [])
     if (not _slots_open_raw) and isinstance(tracker_pal.get("trade_attivo"), dict) and tracker_pal["trade_attivo"].get("ticker"):

@@ -1388,6 +1388,13 @@ def esegui_giro_stalla_eod(stato_raw, data_rif_iso=None, forza=False, info_fn=No
     # 2) Scansione Rampa di Lancio su tutta la Scuderia + eventuali nuovi ingressi EOD
     rampa = []
     candidati_buy = []
+    # 10 Cluster Operativi 2027 (C2_10CLUSTER_PRIORITA_RS): semaforo EMA20 >= 40%, max 1/Cluster, priorità RS20
+    stato_clusters_cp = _c10_cp.calcola_semaforo_10_cluster(ohlc_map) if _c10_cp is not None else {}
+    cluster_attivi = {
+        _c10_cp.risolvi_cluster_10(tk_ap)
+        for tk_ap in aperte.keys()
+        if _c10_cp is not None and _c10_cp.risolvi_cluster_10(tk_ap)
+    }
     temi_attivi = {str(v.get("tema") or "") for v in aperte.values()}
     # Conta quante corse ha già chiuso ogni cavallo nell'anno solare corrente (regola max 2/anno)
     anno_corr = str(oggi_iso)[:4]
@@ -1437,6 +1444,14 @@ def esegui_giro_stalla_eod(stato_raw, data_rif_iso=None, forza=False, info_fn=No
             stato_lbl = f"⏸️ Pausa ({corse_anno_map.get(tk, 0)}/{MAX_CORSE_ANNO_CAVALLO} anno)"
         elif trig and (tema in temi_attivi):
             stato_lbl = "🔒 Tema Occupato"
+        cl_tk = _c10_cp.risolvi_cluster_10(tk) if _c10_cp is not None else None
+        cl_info = stato_clusters_cp.get(cl_tk) if cl_tk else None
+        pausa_cluster = bool(cl_info and int(cl_info.get("n_titoli") or 0) >= 2 and not bool(cl_info.get("attivo", True)))
+        rs20_cluster = float(cl_info.get("rs20") or 0.0) if cl_info else 0.0
+        cluster_occupato = bool(cl_tk and cl_tk in cluster_attivi)
+
+        if trig and pausa_cluster:
+            stato_lbl = "⏸️ Pausa Cluster"
         elif trig and gelo_attivo:
             stato_lbl = "🧊 Pausa Gelo"
         elif trig:
@@ -1466,16 +1481,16 @@ def esegui_giro_stalla_eod(stato_raw, data_rif_iso=None, forza=False, info_fn=No
             "_trig": bool(trig and not pausa_anno),
         })
 
-        if trig and (not pausa_anno) and (tk not in aperte) and (tema not in temi_attivi):
-            candidati_buy.append((score_c, tk, tema, c, chg, vol_r, rsi, short_p, opt_st, s_dna_r, be_r, tp50_r, trail_r))
+        if trig and (not pausa_anno) and (not pausa_cluster) and (tk not in aperte) and (tema not in temi_attivi) and (not cluster_occupato):
+            candidati_buy.append((rs20_cluster, score_c, tk, tema, cl_tk, c, chg, vol_r, rsi, short_p, opt_st, s_dna_r, be_r, tp50_r, trail_r))
 
     # 3) Apertura nuovi slot virtuali autoalimentati (SPY non ROSSO, Termometro NON in Gelo <30%, slot < MAX_SLOT_STALLA)
     if (not gia_eseguito_oggi) and spy_ok and (not gelo_attivo) and candidati_buy:
         candidati_buy.sort(reverse=True)
-        for score_c, tk, tema, entry_p, chg, vol_r, rsi, short_p, opt_st, s_dna_r, be_r, tp50_r, trail_r in candidati_buy:
+        for rs20_cluster, score_c, tk, tema, cl_tk, entry_p, chg, vol_r, rsi, short_p, opt_st, s_dna_r, be_r, tp50_r, trail_r in candidati_buy:
             if len(aperte) >= MAX_SLOT_STALLA:
                 break
-            if tema in temi_attivi:
+            if tema in temi_attivi or (cl_tk and cl_tk in cluster_attivi):
                 continue
             # Auto-alimentazione 100% con tetto prudenziale: taglia = min(tetto_slot, cassa - comm, equity / 2)
             val_ap_now = sum(float(v.get("qty") or 0.0) * float(v.get("prezzo_attuale") or v.get("entry_price") or 0.0) for v in aperte.values())
@@ -1520,6 +1535,8 @@ def esegui_giro_stalla_eod(stato_raw, data_rif_iso=None, forza=False, info_fn=No
                 "news_tema": news_ctx.get("news_tema"),
             }
             temi_attivi.add(tema)
+            if cl_tk:
+                cluster_attivi.add(cl_tk)
             eventi.append({
                 "tipo": "BUY",
                 "ticker": tk,
@@ -2237,7 +2254,14 @@ def render_pagina_cavalli_pazzi(
                         st.info(f"✅ **{tk_r}** è già presente nella Scuderia ({stato['scuderia'][tk_r]}).")
 
     # Mappa Termica 10 Cluster Operativi a PAGINA INTERA (height=780) all'ingresso in Cavalli Pazzi
-    _st_cl_cp_ui = ((st.session_state.get("staffetta_tom_nash") or {}).get("stato_clusters_10")) or {}
+    _st_cl_cp_ui = ((st.session_state.get("staffetta_tom_nash") or {}).get("stato_clusters_10")) or st.session_state.get("stato_clusters_10_live") or {}
+    if _c10_cp is not None and not _st_cl_cp_ui:
+        try:
+            _st_cl_cp_ui = _c10_cp.scarica_stato_10_cluster_veloce() or {}
+            if _st_cl_cp_ui:
+                st.session_state["stato_clusters_10_live"] = _st_cl_cp_ui
+        except Exception as _e_tm_dl:
+            st.warning(f"⚠️ Errore caricamento dati Mappa Termica: {_e_tm_dl}")
     if _c10_cp is not None and _st_cl_cp_ui:
         try:
             _k_tm_cp = "mappa_10cl_aperta_cavalli"
@@ -2255,8 +2279,8 @@ def render_pagina_cavalli_pazzi(
                 if st.button("🗺️ Apri Mappa Termica 10 Cluster", use_container_width=True, key="btn_apri_tm_cavalli"):
                     st.session_state[_k_tm_cp] = True
                     st.rerun()
-        except Exception:
-            pass
+        except Exception as _e_tm_cp:
+            st.warning(f"⚠️ Errore visualizzazione Mappa Termica: {_e_tm_cp}")
 
     # ==========================================================================
     # BOX 2: 🐎 POSIZIONI APERTE NELLA STALLA (MAX 2 SLOT AUTOALIMENTATI)

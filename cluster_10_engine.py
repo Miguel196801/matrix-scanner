@@ -333,3 +333,39 @@ def genera_treemap_10_cluster(stato_clusters, height=780):
         height=height,
     )
     return fig
+
+
+def scarica_stato_10_cluster_veloce(s_score_map=None):
+    """
+    Scarica in un unico batch veloce (period='2mo', interval='1d') gli OHLC di tutti i ticker
+    dei 10 Cluster Operativi + SPY e calcola lo stato del semaforo a 2 livelli.
+    Usato come fallback automatico quando lo snapshot EOD non contiene ancora stato_clusters_10.
+    """
+    try:
+        import yfinance as yf
+
+        tks = sorted(set(_TICKER_TO_CLUSTER.keys()) | {"SPY"})
+        if not tks:
+            return {}
+        raw = yf.download(
+            tks,
+            period="2mo",
+            interval="1d",
+            group_by="ticker",
+            threads=True,
+            progress=False,
+            auto_adjust=False,
+        )
+        if raw is None or raw.empty:
+            return {}
+        ohlc_map = {}
+        if isinstance(raw.columns, pd.MultiIndex):
+            lvl0 = set(raw.columns.get_level_values(0))
+            for tk in tks:
+                if tk in lvl0:
+                    sub = raw[tk].dropna(subset=["Close"])
+                    if not sub.empty:
+                        ohlc_map[tk] = sub
+        return calcola_semaforo_10_cluster(ohlc_map, s_score_map=s_score_map)
+    except Exception:
+        return {}
