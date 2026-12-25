@@ -10688,6 +10688,7 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
     with c_top_r:
         st.markdown("<div style='height:10px;'></div>", unsafe_allow_html=True)
         if st.button("← Torna alla Home Reale", type="primary", use_container_width=True, key="btn_palestra_torna_home"):
+            st.session_state["_ultima_vista_mappa_10cl"] = "home"
             st.session_state["vista_attiva"] = "home"
             st.rerun()
 
@@ -10713,6 +10714,9 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
         try:
             import cluster_10_engine as _c10_ui
             _k_tm_pal = "mappa_10cl_aperta_palestra"
+            if st.session_state.get("_ultima_vista_mappa_10cl") != "palestra":
+                st.session_state[_k_tm_pal] = True
+                st.session_state["_ultima_vista_mappa_10cl"] = "palestra"
             if st.session_state.get(_k_tm_pal, True):
                 st.markdown("### 🗺️ Mappa Termica 10 Cluster Operativi (EMA 20 & RS 20gg vs SPY)")
                 if st.button("✖ Chiudi Mappa e Vai ai Portafogli", type="primary", use_container_width=True, key="btn_chiudi_tm_palestra"):
@@ -11022,6 +11026,24 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                     f"border-radius:6px; font-size:0.76rem;'>{'💎 ELITE PRO' if _demo_pal else '💎 ELITE TN'}</span>"
                     if cand.get("elite_tn") else ""
                 )
+                # Badge trasparenti 10 Cluster + W-DB (solo informativi, non alterano la coda)
+                _cl_badge_txt = ""
+                try:
+                    import cluster_10_engine as _c10_b
+                    _cl_badge_txt = _c10_b.formatta_badge_cluster_10(cand.get("ticker"))
+                except Exception:
+                    _cl_badge_txt = ""
+                _cl_pill_p = (
+                    f" &nbsp;<span style='background:#1E293B; color:#93C5FD; border:1px solid #334155; "
+                    f"font-weight:700; padding:1px 7px; border-radius:6px; font-size:0.74rem;'>{_cl_badge_txt}</span>"
+                    if _cl_badge_txt else ""
+                )
+                _wdb_pill_p = (
+                    " &nbsp;<span style='background:#312E81; color:#E0E7FF; border:1px solid #6366F1; "
+                    "font-weight:800; padding:1px 7px; border-radius:6px; font-size:0.74rem;'>📐 W-DB</span>"
+                    if cand.get("badge_wdb") else ""
+                )
+                elite_pill = elite_pill + _cl_pill_p + _wdb_pill_p
                 _tk_p_u = str(cand.get("ticker", "")).strip().upper()
                 _lv_p = (_live_panch_map.get(_tk_p_u) or {}) if isinstance(_live_panch_map, dict) else {}
                 _p_live_p = float(_lv_p.get("prezzo_nat")) if (_lv_p.get("prezzo_nat") is not None) else None

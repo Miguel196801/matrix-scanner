@@ -65,6 +65,18 @@ def risolvi_cluster_10(ticker):
     return _TICKER_TO_CLUSTER.get(tk_u)
 
 
+def formatta_badge_cluster_10(ticker):
+    """Restituisce una stringa breve leggibile del Cluster (es. '💾 C1 • Chip & DC AI'), o '' se assente."""
+    cl_cod = risolvi_cluster_10(ticker)
+    if not cl_cod:
+        return ""
+    meta = CLUSTER_10_META.get(cl_cod) or {}
+    cod_breve = cl_cod.split("_", 1)[0]
+    emoji = str(meta.get("emoji") or "📦")
+    nome = str(meta.get("nome") or cl_cod)
+    return f"{emoji} {cod_breve} • {nome}"
+
+
 def calcola_semaforo_10_cluster(ohlc_map, s_score_map=None):
     """
     Calcola a costo zero (solo OHLC già in memoria) lo stato dei 10 Cluster Operativi:
@@ -225,13 +237,29 @@ def genera_treemap_10_cluster(stato_clusters, height=780):
     texts = []
     hover_texts = []
 
+    # Calcola prima la somma esatta dei 10 Cluster per il nodo radice unico ROOT::10CL
+    _cl_sizes_map = {}
+    for _c_k, _c_inf in stato_clusters.items():
+        _p_k = float(_c_inf.get("pct_ema20") or 0.0)
+        _r_k = float(_c_inf.get("rs20") or 0.0)
+        _cl_sizes_map[_c_k] = round(max(25.0, _p_k + max(0.0, _r_k)), 2)
+    _tot_root = round(sum(_cl_sizes_map.values()), 2)
+
+    ids.append("ROOT::10CL")
+    labels.append("🗺️ 10 Cluster Operativi")
+    parents.append("")
+    values.append(_tot_root)
+    colors.append("#0E1117")
+    texts.append("🗺️ 10 Cluster Operativi")
+    hover_texts.append("<b>🗺️ 10 Cluster Operativi</b><br>Clicca nella barra in alto per tornare alla vista generale")
+
     for cl_cod, info in stato_clusters.items():
         nome = str(info.get("nome") or cl_cod)
         emoji = str(info.get("emoji") or "")
         pct = float(info.get("pct_ema20") or 0.0)
         rs20 = float(info.get("rs20") or 0.0)
         titoli = list(info.get("titoli") or [])
-        cl_size = round(max(25.0, pct + max(0.0, rs20)), 2)
+        cl_size = _cl_sizes_map[cl_cod]
 
         # Fascia superiore Cluster con verde scuro / rosso scuro e testo bianco brillante #FFFFFF
         if pct < 40.0:
@@ -248,7 +276,7 @@ def genera_treemap_10_cluster(stato_clusters, height=780):
         cl_label = f"{emoji} {nome}"
         ids.append(cl_id)
         labels.append(cl_label)
-        parents.append("")
+        parents.append("ROOT::10CL")
         values.append(cl_size)
         colors.append(col_cl)
         texts.append(
@@ -314,10 +342,11 @@ def genera_treemap_10_cluster(stato_clusters, height=780):
                 font_size=13,
                 bordercolor="#334155",
             ),
+            root_color="#0E1117",
             pathbar=dict(
                 visible=True,
-                thickness=26,
-                textfont=dict(color="#FFFFFF", size=13),
+                thickness=28,
+                textfont=dict(color="#FFFFFF", size=14),
             ),
             marker=dict(
                 colors=colors,
@@ -327,7 +356,7 @@ def genera_treemap_10_cluster(stato_clusters, height=780):
         )
     )
     fig.update_layout(
-        margin=dict(t=32, l=4, r=4, b=4),
+        margin=dict(t=42, l=4, r=4, b=4),
         paper_bgcolor="#0E1117",
         plot_bgcolor="#0E1117",
         height=height,

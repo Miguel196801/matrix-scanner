@@ -2265,6 +2265,9 @@ def render_pagina_cavalli_pazzi(
     if _c10_cp is not None and _st_cl_cp_ui:
         try:
             _k_tm_cp = "mappa_10cl_aperta_cavalli"
+            if st.session_state.get("_ultima_vista_mappa_10cl") != "cavalli":
+                st.session_state[_k_tm_cp] = True
+                st.session_state["_ultima_vista_mappa_10cl"] = "cavalli"
             if st.session_state.get(_k_tm_cp, True):
                 st.markdown("### 🗺️ Mappa Termica 10 Cluster Operativi (EMA 20 & RS 20gg vs SPY)")
                 if st.button("✖ Chiudi Mappa e Vai ai Portafogli", type="primary", use_container_width=True, key="btn_chiudi_tm_cavalli"):

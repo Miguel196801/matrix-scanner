@@ -766,6 +766,8 @@ def valuta_staffetta_tom_nash(
                 "target_nat": target_nat,
                 "target_eur": round(target_nat / conv, 2),
                 "giorni_utili": int(gg_ut) if gg_ut is not None else None,
+                "cluster_10": _cl_tk_pal,
+                "badge_wdb": bool(_c10.rileva_doppio_minimo_wdb(d)) if _c10 is not None else False,
                 # Alias retrocompatibili per eventuali componenti legacy
                 "max_entry_nat": round(p_now * 1.03, 2),
                 "stop_nat": 0.0,
