@@ -10705,10 +10705,12 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
 
     eurusd_live = get_live_eurusd()
 
-    # Mappa Termica 10 Cluster Operativi a PAGINA INTERA (height=780) all'ingresso in Palestra
-    _st_clusters_ui = (staffetta_res or {}).get("stato_clusters_10") or st.session_state.get("stato_clusters_10_live") or {}
+    # Mappa Termica 10 Cluster Operativi COMPLETA (Palestra + Cavalli) a PAGINA INTERA (height=780)
+    _st_clusters_ui = st.session_state.get("stato_clusters_10_live") or {}
     if not _st_clusters_ui:
         _st_clusters_ui = _get_stato_10_cluster_fallback_cached()
+    if not _st_clusters_ui:
+        _st_clusters_ui = (staffetta_res or {}).get("stato_clusters_10") or {}
     if _st_clusters_ui:
         st.session_state["stato_clusters_10_live"] = _st_clusters_ui
         try:

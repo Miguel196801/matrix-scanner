@@ -237,12 +237,20 @@ def genera_treemap_10_cluster(stato_clusters, height=780):
     texts = []
     hover_texts = []
 
+    # Ordina i 10 Cluster dal più caldo (alto-sinistra) al meno caldo (basso-destra)
+    _cl_ordinati = sorted(
+        stato_clusters.items(),
+        key=lambda kv: (float(kv[1].get("pct_ema20") or 0.0), float(kv[1].get("rs20") or 0.0)),
+        reverse=True,
+    )
+
     # Calcola prima la somma esatta dei 10 Cluster per il nodo radice unico ROOT::10CL
+    # Dimensione coerente con il calore così Plotly squarify li ordina da alto-sx a basso-dx
     _cl_sizes_map = {}
-    for _c_k, _c_inf in stato_clusters.items():
+    for _c_k, _c_inf in _cl_ordinati:
         _p_k = float(_c_inf.get("pct_ema20") or 0.0)
         _r_k = float(_c_inf.get("rs20") or 0.0)
-        _cl_sizes_map[_c_k] = round(max(25.0, _p_k + max(0.0, _r_k)), 2)
+        _cl_sizes_map[_c_k] = round(max(25.0, 25.0 + _p_k * 0.85 + max(-15.0, min(40.0, _r_k)) * 1.2 + 18.0), 2)
     _tot_root = round(sum(_cl_sizes_map.values()), 2)
 
     ids.append("ROOT::10CL")
@@ -253,7 +261,7 @@ def genera_treemap_10_cluster(stato_clusters, height=780):
     texts.append("🗺️ 10 Cluster Operativi")
     hover_texts.append("<b>🗺️ 10 Cluster Operativi</b><br>Clicca nella barra in alto per tornare alla vista generale")
 
-    for cl_cod, info in stato_clusters.items():
+    for cl_cod, info in _cl_ordinati:
         nome = str(info.get("nome") or cl_cod)
         emoji = str(info.get("emoji") or "")
         pct = float(info.get("pct_ema20") or 0.0)
@@ -273,7 +281,8 @@ def genera_treemap_10_cluster(stato_clusters, height=780):
             ico_st = "🔥 LEADER"
 
         cl_id = f"CL::{cl_cod}"
-        cl_label = f"{emoji} {nome}"
+        # Valori subito leggibili nella barra scura di testata senza passare col mouse
+        cl_label = f"{emoji} {nome} • {pct:.0f}% • RS {rs20:+.1f}%"
         ids.append(cl_id)
         labels.append(cl_label)
         parents.append("ROOT::10CL")
@@ -281,16 +290,18 @@ def genera_treemap_10_cluster(stato_clusters, height=780):
         colors.append(col_cl)
         texts.append(
             f"<span style='color:#FFFFFF;font-weight:800;'>{cl_label}</span><br>"
-            f"<span style='color:#FFFFFF;font-weight:700;'>{ico_st}</span><br>"
-            f"<span style='color:#FFFFFF;'>{pct:.0f}% &gt; EMA20 • RS20: {rs20:+.1f}%</span>"
+            f"<span style='color:#FFFFFF;font-weight:700;'>{ico_st}</span>"
         )
         hover_texts.append(
-            f"<b>{cl_label}</b><br>{ico_st} • {pct:.0f}% > EMA20 • RS20: {rs20:+.1f}%"
+            f"<b>{emoji} {nome}</b><br>{ico_st} • {pct:.0f}% > EMA20 • RS20: {rs20:+.1f}%"
         )
 
-        # Figli di livello 2 (pesi normalizzati esattamente a cl_size per branchvalues='total')
+        # Figli di livello 2 (pesi decrescenti per ordinare i titoli dal più caldo in alto-sx al più freddo in basso-dx)
         if titoli:
-            raw_w = [max(1.0, 10.0 + float(t.get("rs20") or 0.0) * 0.35 + float(t.get("dist_ema20_pct") or 0.0) * 0.25) for t in titoli]
+            raw_w = [
+                max(1.0, 15.0 + (len(titoli) - idx_t) * 1.2 + float(t.get("rs20") or 0.0) * 0.2)
+                for idx_t, t in enumerate(titoli)
+            ]
             somma_w = sum(raw_w) if sum(raw_w) > 0 else float(len(titoli))
             allocati = [round(cl_size * (w / somma_w), 2) for w in raw_w]
             delta_arr = round(cl_size - sum(allocati), 2)

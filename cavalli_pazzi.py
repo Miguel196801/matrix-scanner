@@ -2253,8 +2253,8 @@ def render_pagina_cavalli_pazzi(
                     else:
                         st.info(f"✅ **{tk_r}** è già presente nella Scuderia ({stato['scuderia'][tk_r]}).")
 
-    # Mappa Termica 10 Cluster Operativi a PAGINA INTERA (height=780) all'ingresso in Cavalli Pazzi
-    _st_cl_cp_ui = ((st.session_state.get("staffetta_tom_nash") or {}).get("stato_clusters_10")) or st.session_state.get("stato_clusters_10_live") or {}
+    # Mappa Termica 10 Cluster Operativi COMPLETA (Palestra + Cavalli) a PAGINA INTERA (height=780)
+    _st_cl_cp_ui = st.session_state.get("stato_clusters_10_live") or {}
     if _c10_cp is not None and not _st_cl_cp_ui:
         try:
             _st_cl_cp_ui = _c10_cp.scarica_stato_10_cluster_veloce() or {}
@@ -2262,6 +2262,8 @@ def render_pagina_cavalli_pazzi(
                 st.session_state["stato_clusters_10_live"] = _st_cl_cp_ui
         except Exception as _e_tm_dl:
             st.warning(f"⚠️ Errore caricamento dati Mappa Termica: {_e_tm_dl}")
+    if not _st_cl_cp_ui:
+        _st_cl_cp_ui = ((st.session_state.get("staffetta_tom_nash") or {}).get("stato_clusters_10")) or {}
     if _c10_cp is not None and _st_cl_cp_ui:
         try:
             _k_tm_cp = "mappa_10cl_aperta_cavalli"
