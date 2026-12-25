@@ -56,6 +56,11 @@ try:
 except Exception:
     yf = None
 
+try:
+    import cluster_10_engine as _c10_cp
+except Exception:
+    _c10_cp = None
+
 # File di stato persistente condiviso tra Streamlit Cloud e GitHub Actions
 CAVALLI_TRACKER_FILE = "cavalli_pazzi_tracker.json"
 CAPITALE_INIZIALE_STALLA = 6000.0   # $ 6.000 iniziali (A1_60_40_2S: 2 slot × $ 3.000 autoalimentati — Fineco USD)
@@ -137,6 +142,10 @@ SCUDERIA_DEFAULT = {
     "HIMS": "Batterie / Next-Gen",
     "JOBY": "Batterie / Next-Gen",
     "ZS":   "Batterie / Next-Gen",
+    # Nuovi cavalli promossi Ufficio Collocamento 2027 (BE, SOUN, BBAI già presenti sopra)
+    "HNGE": "Batterie / Next-Gen",
+    "NVTS": "AI / Data Center",
+    "IREN": "AI / Data Center",
 }
 
 
@@ -518,12 +527,63 @@ def _verifica_trigger_riga(row):
         return False
 
 
+def _ripara_close_nan_da_1m(df, ticker, max_ultime=3):
+    """
+    Ripara eventuali candele daily recenti con Close = NaN (bug Yahoo Finance)
+    recuperando l'ultimo Close intraday a 1 minuto dello stesso giorno.
+    A costo zero (0 ms, nessuna chiamata di rete) se non ci sono NaN nelle ultime righe.
+    """
+    if df is None or not isinstance(df, pd.DataFrame) or df.empty or "Close" not in df.columns or yf is None:
+        return df
+    try:
+        coda = df.tail(max_ultime)
+        righe_nan = [idx for idx, val in coda["Close"].items() if pd.isna(val)]
+        if not righe_nan:
+            return df
+        tk_u = str(ticker or "").strip().upper()
+        if not tk_u:
+            return df
+        df_1m = yf.Ticker(tk_u).history(period="5d", interval="1m", prepost=False)
+        if df_1m is None or df_1m.empty or "Close" not in df_1m.columns:
+            return df
+        out = df.copy()
+        idx_1m_dates = df_1m.index.date
+        for idx in righe_nan:
+            data_rif = idx.date() if hasattr(idx, "date") else pd.Timestamp(idx).date()
+            barre_giorno = df_1m[idx_1m_dates == data_rif]
+            if barre_giorno.empty:
+                continue
+            closes_1m = barre_giorno["Close"].dropna()
+            if closes_1m.empty:
+                continue
+            c_fix = float(closes_1m.iloc[-1])
+            if "Low" in out.columns and pd.notna(out.at[idx, "Low"]):
+                c_fix = max(c_fix, float(out.at[idx, "Low"]))
+            if "High" in out.columns and pd.notna(out.at[idx, "High"]):
+                c_fix = min(c_fix, float(out.at[idx, "High"]))
+            out.at[idx, "Close"] = c_fix
+            if "Open" in out.columns and pd.isna(out.at[idx, "Open"]) and "Open" in barre_giorno.columns:
+                opens_1m = barre_giorno["Open"].dropna()
+                if not opens_1m.empty:
+                    out.at[idx, "Open"] = float(opens_1m.iloc[0])
+            if "Volume" in out.columns and (pd.isna(out.at[idx, "Volume"]) or float(out.at[idx, "Volume"] or 0) <= 0):
+                if "Volume" in barre_giorno.columns:
+                    vol_sum = float(barre_giorno["Volume"].fillna(0).sum())
+                    if vol_sum > 0:
+                        out.at[idx, "Volume"] = vol_sum
+        return out
+    except Exception:
+        return df
+
+
 def _scarica_ohlc_singolo(ticker, period="14mo"):
     """Scarica storico giornaliero pulito da Yahoo Finance per un singolo ticker."""
     if yf is None:
         return None
     try:
-        df = yf.Ticker(str(ticker).strip().upper()).history(period=period, interval="1d")
+        tk_u = str(ticker).strip().upper()
+        df = yf.Ticker(tk_u).history(period=period, interval="1d")
+        df = _ripara_close_nan_da_1m(df, tk_u)
         return _calcola_indicatori_cavallo(df)
     except Exception:
         return None
@@ -1045,14 +1105,14 @@ def _scarica_batch_scuderia(tickers_list, period="8mo"):
         if raw is None or raw.empty:
             return out
         if len(tks) == 1:
-            df_c = _calcola_indicatori_cavallo(raw)
+            df_c = _calcola_indicatori_cavallo(_ripara_close_nan_da_1m(raw, tks[0]))
             if df_c is not None:
                 out[tks[0]] = df_c
         else:
             lvl0 = set(raw.columns.get_level_values(0)) if isinstance(raw.columns, pd.MultiIndex) else set()
             for tk in tks:
                 if tk in lvl0:
-                    df_c = _calcola_indicatori_cavallo(raw[tk])
+                    df_c = _calcola_indicatori_cavallo(_ripara_close_nan_da_1m(raw[tk], tk))
                     if df_c is not None:
                         out[tk] = df_c
     except Exception:

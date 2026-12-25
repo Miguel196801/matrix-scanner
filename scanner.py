@@ -4814,13 +4814,16 @@ def get_prezzi_corretti(ticker_obj, eurusd_rate):
 
 def calcola_variazione_giornaliera(ticker_obj):
     try:
-        hist = ticker_obj.history(period="2d")
+        hist = ticker_obj.history(period="5d")
         if len(hist) < 2:
             return None, None
+        tk_nome = getattr(ticker_obj, "ticker", "") or ""
+        if tk_nome:
+            hist = _ripara_close_nan_da_1m(hist, tk_nome)
         _c = hist['Close'].dropna()
         if len(_c) < 2: return None, None
         variazione_pct = ((_c.iloc[-1] - _c.iloc[-2]) / _c.iloc[-2]) * 100
-        return round(variazione_pct, 2), round(hist['Close'].iloc[-1] - hist['Close'].iloc[-2], 2)
+        return round(variazione_pct, 2), round(_c.iloc[-1] - _c.iloc[-2], 2)
     except:
         return None, None
 
@@ -7071,7 +7074,8 @@ def _aggiorna_solo_prezzi_live_portafoglio(portafoglio, eurusd_rate, salute_map=
                         sub = raw[tk]
                     else:
                         continue
-                    closes = sub["Close"].dropna()
+                    sub_fix = _ripara_close_nan_da_1m(sub, tk)
+                    closes = sub_fix["Close"].dropna()
                     if closes.empty:
                         continue
                     c_now = float(closes.iloc[-1])
@@ -7336,6 +7340,57 @@ def avvia_podc(portafoglio, eurusd_rate, catalizzatori_input, stato_mercato="N/D
 # ==============================================================================
 # MARKET DATA HUB CONDIVISO (@st.cache_data) & MOTORI ESTRATTI UNIFICATI
 # ==============================================================================
+def _ripara_close_nan_da_1m(df, ticker, max_ultime=3):
+    """
+    Ripara eventuali candele daily recenti con Close = NaN (bug Yahoo Finance)
+    recuperando l'ultimo Close intraday a 1 minuto dello stesso giorno.
+    A costo zero (0 ms, nessuna chiamata di rete) se non ci sono NaN nelle ultime righe.
+    """
+    if df is None or not isinstance(df, pd.DataFrame) or df.empty or "Close" not in df.columns:
+        return df
+    try:
+        coda = df.tail(max_ultime)
+        righe_nan = [idx for idx, val in coda["Close"].items() if pd.isna(val)]
+        if not righe_nan:
+            return df
+        tk_u = str(ticker or "").strip().upper()
+        if not tk_u:
+            return df
+        # Scarica le barre 1m solo se almeno una delle ultime candele ha Close vuoto
+        df_1m = yf.Ticker(tk_u).history(period="5d", interval="1m", prepost=False)
+        if df_1m is None or df_1m.empty or "Close" not in df_1m.columns:
+            return df
+        out = df.copy()
+        idx_1m_dates = df_1m.index.date
+        for idx in righe_nan:
+            data_rif = idx.date() if hasattr(idx, "date") else pd.Timestamp(idx).date()
+            barre_giorno = df_1m[idx_1m_dates == data_rif]
+            if barre_giorno.empty:
+                continue
+            closes_1m = barre_giorno["Close"].dropna()
+            if closes_1m.empty:
+                continue
+            c_fix = float(closes_1m.iloc[-1])
+            # Limita (clamp) il Close ricostruito al range [Low, High] giornaliero se valorizzato
+            if "Low" in out.columns and pd.notna(out.at[idx, "Low"]):
+                c_fix = max(c_fix, float(out.at[idx, "Low"]))
+            if "High" in out.columns and pd.notna(out.at[idx, "High"]):
+                c_fix = min(c_fix, float(out.at[idx, "High"]))
+            out.at[idx, "Close"] = c_fix
+            if "Open" in out.columns and pd.isna(out.at[idx, "Open"]) and "Open" in barre_giorno.columns:
+                opens_1m = barre_giorno["Open"].dropna()
+                if not opens_1m.empty:
+                    out.at[idx, "Open"] = float(opens_1m.iloc[0])
+            if "Volume" in out.columns and (pd.isna(out.at[idx, "Volume"]) or float(out.at[idx, "Volume"] or 0) <= 0):
+                if "Volume" in barre_giorno.columns:
+                    vol_sum = float(barre_giorno["Volume"].fillna(0).sum())
+                    if vol_sum > 0:
+                        out.at[idx, "Volume"] = vol_sum
+        return out
+    except Exception:
+        return df
+
+
 @st.cache_data(ttl=900, show_spinner=False)
 def _scarica_ohlc_batch_cached(tickers_tuple, period="1y"):
     """
@@ -7363,11 +7418,13 @@ def _scarica_ohlc_batch_cached(tickers_tuple, period="1y"):
             lvl0 = set(raw.columns.get_level_values(0))
             for tk in tks:
                 if tk in lvl0:
-                    sub = raw[tk].dropna(subset=["Close"]).copy()
+                    sub_raw = _ripara_close_nan_da_1m(raw[tk], tk)
+                    sub = sub_raw.dropna(subset=["Close"]).copy()
                     if not sub.empty:
                         out[tk] = sub
         else:
-            sub = raw.dropna(subset=["Close"]).copy()
+            raw_fix = _ripara_close_nan_da_1m(raw, tks[0])
+            sub = raw_fix.dropna(subset=["Close"]).copy()
             if not sub.empty:
                 out[tks[0]] = sub
     except Exception:
@@ -7398,6 +7455,7 @@ def _get_single_ohlc_cached(ticker, period="1y"):
     try:
         df_s = yf.Ticker(tk_u).history(period=per_u, interval="1d")
         if df_s is not None and not df_s.empty:
+            df_s = _ripara_close_nan_da_1m(df_s, tk_u)
             df_clean = df_s.dropna(subset=["Close"]).copy()
             if not df_clean.empty:
                 store[chiave] = (now_ts, df_clean)
@@ -10488,7 +10546,8 @@ def _scarica_live_rampa_palestra(tickers_tuple):
                 sub = raw if len(tks) == 1 else (raw[tk] if isinstance(raw.columns, pd.MultiIndex) and tk in raw.columns.get_level_values(0) else None)
                 if sub is None or sub.empty:
                     continue
-                cl = sub["Close"].dropna()
+                sub_fix = _ripara_close_nan_da_1m(sub, tk)
+                cl = sub_fix["Close"].dropna()
                 if len(cl) < 2:
                     continue
                 p_now = float(cl.iloc[-1])
@@ -10902,7 +10961,18 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
         ])
         st.markdown(card_tr, unsafe_allow_html=True)
 
-    # 3) Panchina Pronta (Top 3 pronti oggi per BUY T1) + In Avvicinamento (già in sconto reale)
+    # 3) Mappa Termica 10 Cluster Operativi (Treemap) + Panchina Pronta & Radar di Oggi
+    _st_clusters_ui = (staffetta_res or {}).get("stato_clusters_10") or {}
+    if _st_clusters_ui:
+        try:
+            import cluster_10_engine as _c10_ui
+            with st.expander("🗺️ Mappa Termica 10 Cluster Operativi (EMA 20 & RS 20gg vs SPY)", expanded=False):
+                _fig_tm = _c10_ui.genera_treemap_10_cluster(_st_clusters_ui, height=320)
+                if _fig_tm is not None:
+                    st.plotly_chart(_fig_tm, use_container_width=True, config={"displayModeBar": False, "responsive": True})
+                    st.caption("Rosso: <40% > EMA20 (pausa nuovi ingressi) • Verde tenue: 40–60% (attivo) • Verde brillante: >60% (leader).")
+        except Exception:
+            pass
     st.markdown("### 🪑 Panchina Pronta & Radar di Oggi" if _demo_pal else "### 🪑 Panchina Pronta & Radar Sconti di Oggi (Modello A5 DNA)")
     if isinstance(staffetta_res, dict):
         campione = staffetta_res.get("campione")
@@ -13416,21 +13486,52 @@ if _sez_att == "portafoglio":
                         else:
                             st.error(_msg_r)
                 # Riusa la mappa Stop Loss TR calcolata con priorità Portafoglio Reale + SL_Personalizzato_TR
+                _salute_card_map = st.session_state.get("home_salute_portafoglio") or {}
                 for idx_pos, pos in enumerate(portafoglio):
                     if idx_pos % 2 == 0:
                         grid_cols = st.columns(2)
                     with grid_cols[idx_pos % 2].container(border=True):
                         ticker = pos['Ticker']
+                        tk_u_card = str(ticker).strip().upper()
+                        _inf_sal_c = _salute_card_map.get(tk_u_card) if isinstance(_salute_card_map, dict) else {}
+                        if not isinstance(_inf_sal_c, dict):
+                            _inf_sal_c = {}
                         prezzo_eur = pos.get('Prezzo_Attuale_EUR')
-                        var_pct = pos.get('Variazione_Pct')
-                        pnl_pct = pos.get('PnL_%', 0) or 0
+                        var_pct = _inf_sal_c.get('var_pct_oggi') if _inf_sal_c.get('var_pct_oggi') is not None else pos.get('Variazione_Pct')
                         stato_pac = pos.get('Stato_PAC', 'N/A')
                         ultimo_segnale = pos.get('Ultimo_Segnale', 'N/D')
                         trend = pos.get('Trend', 'N/D')
                         earnings = pos.get('Earnings', 'N/D')
-                        prezzo_medio = pos.get('Prezzo_Medio', 0)
-                        quantita = pos.get('Quantita', 0)
-                        pnl_eur = pos.get('PnL_EUR', 0) or 0
+                        prezzo_medio = float(pos.get('Prezzo_Medio', 0) or 0)
+                        quantita = float(pos.get('Quantita', 0) or 0)
+                        # Allinea prezzo, valore e P&L della card alla fonte live condivisa (salute_map)
+                        _close_oggi_c = _inf_sal_c.get('close_oggi')
+                        if _close_oggi_c is not None and float(_close_oggi_c or 0) > 0:
+                            _cur_c = str((_get_info_cached(tk_u_card) or {}).get('currency') or 'USD').strip().upper()
+                            prezzo_eur = round(float(_close_oggi_c) / eurusd_rate, 2) if (_cur_c == 'USD' and eurusd_rate and eurusd_rate > 0) else round(float(_close_oggi_c), 2)
+                        elif _inf_sal_c.get('prezzo_eur') is not None and float(_inf_sal_c.get('prezzo_eur') or 0) > 0:
+                            prezzo_eur = round(float(_inf_sal_c.get('prezzo_eur')), 2)
+                        if prezzo_eur is not None and quantita > 0:
+                            _val_att_c = round(float(prezzo_eur) * quantita, 2)
+                            pnl_eur = round(_val_att_c - (prezzo_medio * quantita), 2)
+                            pnl_pct = round(((float(prezzo_eur) / prezzo_medio) - 1.0) * 100.0, 2) if prezzo_medio > 0 else 0.0
+                        else:
+                            _val_att_c = float(pos.get('Valore_Attuale') or (prezzo_medio * quantita))
+                            pnl_pct = pos.get('PnL_%', 0) or 0
+                            pnl_eur = pos.get('PnL_EUR', 0) or 0
+                        # S-Score coerente con la tabella superiore
+                        _s_score_c = _inf_sal_c.get('s_score')
+                        if _s_score_c is None:
+                            try:
+                                _s_score_c = calcola_s_score(_get_info_cached(tk_u_card), tk_u_card)
+                            except Exception:
+                                _s_score_c = None
+                        if _s_score_c is not None:
+                            _s_sc_int = int(_s_score_c)
+                            _s_sc_col = "#4ADE80" if _s_sc_int >= 70 else ("#FBBF24" if _s_sc_int >= 50 else "#F87171")
+                            _s_score_html = f'<span style="color:{_s_sc_col};font-weight:700;">{_s_sc_int}/100</span>'
+                        else:
+                            _s_score_html = '<span style="color:#787B86;">N/D</span>'
                         if prezzo_medio > 0 and prezzo_eur:
                             var_acquisto = ((prezzo_eur / prezzo_medio) - 1) * 100
                         else:
@@ -13477,7 +13578,9 @@ if _sez_att == "portafoglio":
                             dots_display = f'{dots_html} <span class="target-tooltip">{target_raggiunti}/3 Target</span>'
                         else:
                             dots_display = '<span class="target-tooltip">N/D</span>'
-                        trigger_by_fabio, motivo_by_fabio = verifica_by_fabio(ticker_obj.history(period='1y'), 50, ticker_obj) if not ticker_obj.history(period='1y').empty else (False, "")
+                        # Riusa la cache OHLC 15 min per evitare doppi download history('1y') ad ogni card
+                        _df_card_1y = _get_single_ohlc_cached(tk_u_card, period='1y')
+                        trigger_by_fabio, motivo_by_fabio = verifica_by_fabio(_df_card_1y, 50, ticker_obj) if (_df_card_1y is not None and not _df_card_1y.empty) else (False, "")
                         by_fabio_indicator = '<span class="by-fabio-badge" title="Ingresso matematicamente validato: Fortezza + Grafico">🟢 BY FABIO</span>' if trigger_by_fabio else ''
                         stato_pac = _stato_pac_manuale(pos)
                         pill_bg = "#089981" if (var_pct is not None and not math.isnan(var_pct) and var_pct > 0) else ("#F23645" if (var_pct is not None and not math.isnan(var_pct) and var_pct < 0) else "#363A45")
@@ -13504,7 +13607,7 @@ if _sez_att == "portafoglio":
                             f'<span style="font-family:\'JetBrains Mono\',monospace;color:#4ADE80;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">€ {_sl_tr_val_c:.2f}{_sl_tr_qty_txt}</span></div>'
                             if _sl_tr_val_c > 0 else ""
                         )
-                        st.markdown(f"""<div style="background-color:#131722;border:1px solid #2A2E39;border-radius:8px;padding:0.85rem 1rem;margin-bottom:0.45rem;border-left:4px solid {border_color};"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.2rem;"><div><span style="font-size:1.35rem;color:#FFFFFF;font-weight:700;">{ticker}</span>{by_fabio_indicator}</div><span style="background-color:{pill_bg};color:#FFFFFF;font-family:'JetBrains Mono',monospace;font-size:0.82rem;font-weight:700;padding:3px 9px;border-radius:5px;">{pill_txt}</span></div><div style="font-size:0.78rem;color:#787B86;margin-bottom:0.55rem;border-bottom:1px solid #1E222D;padding-bottom:0.4rem;">{stato_pac} ({_badge_tipo_c}) &nbsp;•&nbsp; PMC €{prezzo_medio:.2f}<br><span style='color:#D1D4DC;font-weight:600;'>In carico: {quantita:.4f} az. &nbsp;•&nbsp; Valore €{(pos.get('Valore_Attuale') or (prezzo_medio * quantita)):.2f}</span>{_ripart_html_c}</div><div style="display:flex;justify-content:space-between;font-size:0.84rem;margin-bottom:0.22rem;"><span style="color:#787B86;">Prezzo Attuale</span><span style="font-family:'JetBrains Mono',monospace;color:#FFFFFF;font-weight:700;font-size:0.96rem;">€ {prezzo_display}</span></div><div style="display:flex;justify-content:space-between;font-size:0.84rem;margin-bottom:0.22rem;"><span style="color:#787B86;">P&L Totale</span><span style="font-family:'JetBrains Mono',monospace;color:{acqu_color};font-weight:600;">{acqu_symbol} {var_acquisto:+.1f}% | {netto_label}</span></div><div style="display:flex;justify-content:space-between;font-size:0.8rem;margin-bottom:0.22rem;"><span style="color:#787B86;">Ultimo Segnale</span><span style="color:#D1D4DC;">{ultimo_segnale}</span></div><div style="display:flex;justify-content:space-between;font-size:0.8rem;margin-bottom:0.4rem;"><span style="color:#787B86;">Trend</span><span style="color:#D1D4DC;">{trend}</span></div><div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid #1E222D;padding-top:0.4rem;font-size:0.78rem;"><span style="color:#787B86;">Target</span><div>{dots_display}</div></div>{_sl_tr_row_html}</div>""", unsafe_allow_html=True)
+                        st.markdown(f"""<div style="background-color:#131722;border:1px solid #2A2E39;border-radius:8px;padding:0.85rem 1rem;margin-bottom:0.45rem;border-left:4px solid {border_color};"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.2rem;"><div><span style="font-size:1.35rem;color:#FFFFFF;font-weight:700;">{ticker}</span>{by_fabio_indicator}</div><span style="background-color:{pill_bg};color:#FFFFFF;font-family:'JetBrains Mono',monospace;font-size:0.82rem;font-weight:700;padding:3px 9px;border-radius:5px;">{pill_txt}</span></div><div style="font-size:0.78rem;color:#787B86;margin-bottom:0.55rem;border-bottom:1px solid #1E222D;padding-bottom:0.4rem;">{stato_pac} ({_badge_tipo_c}) &nbsp;•&nbsp; PMC €{prezzo_medio:.2f}<br><span style='color:#D1D4DC;font-weight:600;'>In carico: {quantita:.4f} az. &nbsp;•&nbsp; Valore €{_val_att_c:.2f}</span>{_ripart_html_c}</div><div style="display:flex;justify-content:space-between;font-size:0.84rem;margin-bottom:0.22rem;"><span style="color:#787B86;">Prezzo Attuale</span><span style="font-family:'JetBrains Mono',monospace;color:#FFFFFF;font-weight:700;font-size:0.96rem;">€ {prezzo_display}</span></div><div style="display:flex;justify-content:space-between;font-size:0.84rem;margin-bottom:0.22rem;"><span style="color:#787B86;">P&L Totale</span><span style="font-family:'JetBrains Mono',monospace;color:{acqu_color};font-weight:600;">{acqu_symbol} {var_acquisto:+.1f}% | {netto_label}</span></div><div style="display:flex;justify-content:space-between;font-size:0.8rem;margin-bottom:0.22rem;"><span style="color:#787B86;">S-Score</span>{_s_score_html}</div><div style="display:flex;justify-content:space-between;font-size:0.8rem;margin-bottom:0.22rem;"><span style="color:#787B86;">Ultimo Segnale</span><span style="color:#D1D4DC;">{ultimo_segnale}</span></div><div style="display:flex;justify-content:space-between;font-size:0.8rem;margin-bottom:0.4rem;"><span style="color:#787B86;">Trend</span><span style="color:#D1D4DC;">{trend}</span></div><div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid #1E222D;padding-top:0.4rem;font-size:0.78rem;"><span style="color:#787B86;">Target</span><div>{dots_display}</div></div>{_sl_tr_row_html}</div>""", unsafe_allow_html=True)
                         # Controllo 100% manuale dello stato PAC (Attivo / Sospeso — Long) per posizioni con quote PAC
                         if _q_pac_c > 1e-6:
                             _pac_is_sosp = bool(pos.get("PAC_Sospeso", False))

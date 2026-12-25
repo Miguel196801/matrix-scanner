@@ -342,6 +342,55 @@ def _calcola_trailing_stop_adattivo_grafico(df_ohlc, mx_eur, p_live_eur, pmc_eur
     return sl_fin, dist_eff, motivo
 
 
+def _ripara_close_nan_da_1m(df, ticker, max_ultime=3):
+    """
+    Ripara eventuali candele daily recenti con Close = NaN (bug Yahoo Finance)
+    recuperando l'ultimo Close intraday a 1 minuto dello stesso giorno.
+    A costo zero (0 ms, nessuna chiamata di rete) se non ci sono NaN nelle ultime righe.
+    """
+    if df is None or not isinstance(df, pd.DataFrame) or df.empty or "Close" not in df.columns:
+        return df
+    try:
+        coda = df.tail(max_ultime)
+        righe_nan = [idx for idx, val in coda["Close"].items() if pd.isna(val)]
+        if not righe_nan:
+            return df
+        tk_u = str(ticker or "").strip().upper()
+        if not tk_u or tk_u == "EURUSD=X":
+            return df
+        df_1m = yf.Ticker(tk_u).history(period="5d", interval="1m", prepost=False)
+        if df_1m is None or df_1m.empty or "Close" not in df_1m.columns:
+            return df
+        out = df.copy()
+        idx_1m_dates = df_1m.index.date
+        for idx in righe_nan:
+            data_rif = idx.date() if hasattr(idx, "date") else pd.Timestamp(idx).date()
+            barre_giorno = df_1m[idx_1m_dates == data_rif]
+            if barre_giorno.empty:
+                continue
+            closes_1m = barre_giorno["Close"].dropna()
+            if closes_1m.empty:
+                continue
+            c_fix = float(closes_1m.iloc[-1])
+            if "Low" in out.columns and pd.notna(out.at[idx, "Low"]):
+                c_fix = max(c_fix, float(out.at[idx, "Low"]))
+            if "High" in out.columns and pd.notna(out.at[idx, "High"]):
+                c_fix = min(c_fix, float(out.at[idx, "High"]))
+            out.at[idx, "Close"] = c_fix
+            if "Open" in out.columns and pd.isna(out.at[idx, "Open"]) and "Open" in barre_giorno.columns:
+                opens_1m = barre_giorno["Open"].dropna()
+                if not opens_1m.empty:
+                    out.at[idx, "Open"] = float(opens_1m.iloc[0])
+            if "Volume" in out.columns and (pd.isna(out.at[idx, "Volume"]) or float(out.at[idx, "Volume"] or 0) <= 0):
+                if "Volume" in barre_giorno.columns:
+                    vol_sum = float(barre_giorno["Volume"].fillna(0).sum())
+                    if vol_sum > 0:
+                        out.at[idx, "Volume"] = vol_sum
+        return out
+    except Exception:
+        return df
+
+
 def _estrai_df_da_batch(raw_df, tk, multi_ticker):
     """Estrae in modo sicuro il DataFrame OHLC di un singolo ticker da yf.download()."""
     if raw_df is None or raw_df.empty:
@@ -359,7 +408,10 @@ def _estrai_df_da_batch(raw_df, tk, multi_ticker):
         cols = [c for c in ("Open", "High", "Low", "Close", "Volume") if c in sub.columns]
         if "Close" not in cols:
             return pd.DataFrame()
-        return sub[cols].dropna(subset=["Close"])
+        sub_cols = sub[cols]
+        if tk != "EURUSD=X":
+            sub_cols = _ripara_close_nan_da_1m(sub_cols, tk)
+        return sub_cols.dropna(subset=["Close"])
     except Exception:
         return pd.DataFrame()
 
@@ -1724,7 +1776,10 @@ def main():
                 st_para = _carica_json(STATE_FILE.name, {})
                 if isinstance(st_para, dict) and _invia_heartbeat_serale_tutto_ok(bot_token, st_para, profili_attivi, _ultima_seduta_usa_conclusa_iso(now_it)):
                     _salva_stato(st_para)
-                print(f"[AUTO] {now_it.strftime('%H:%M')} italiane fuori fascia Wall Street: uscita.")
+                if orario_ridotto_oggi and hm > fine_hm:
+                    print(f"[AUTO] Giornata NYSE a orario ridotto (chiusura 19:00 IT): EOD già gestito in fascia 18:35-19:35, salto il giro serale ({now_it.strftime('%H:%M')}).")
+                else:
+                    print(f"[AUTO] {now_it.strftime('%H:%M')} italiane fuori fascia Wall Street: uscita.")
                 return 0
     elif mode_eff == "intraday":
         _, orari_ridotti = _get_calendario_nyse_anno(oggi_d.year)

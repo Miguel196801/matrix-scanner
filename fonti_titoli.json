@@ -173,5 +173,18 @@
         "prezzo_inserimento_usd": 98.51,
         "note": "Sleeping Giants Report (Cerebras AI chip, IPO recente) — Radar IPO finché matura storico 120/200gg",
         "aggiornato_il": "2026-12-20"
-    }
+    },
+    "POWL": {"fonte": "Ufficio Collocamento 2027", "data_inserimento": "2026-12-25", "note": "Promosso Palestra (C6 Energia/Reti AI, S-Score 100, +$4.445 5Y)", "aggiornato_il": "2026-12-25"},
+    "ATEN": {"fonte": "Ufficio Collocamento 2027", "data_inserimento": "2026-12-25", "note": "Promosso Palestra (C3 Cyber, S-Score 96, RS +149%, +$1.590 5Y)", "aggiornato_il": "2026-12-25"},
+    "CVLT": {"fonte": "Ufficio Collocamento 2027", "data_inserimento": "2026-12-25", "note": "Promosso Palestra (C3 Cyber, S-Score 95, Surf20 84%, +$1.399 5Y)", "aggiornato_il": "2026-12-25"},
+    "VLO":  {"fonte": "Ufficio Collocamento 2027", "data_inserimento": "2026-12-25", "note": "Promosso Palestra (C5 Minerali/Acciaio, S-Score 100, RS +115%, +$1.449 5Y)", "aggiornato_il": "2026-12-25"},
+    "NUE":  {"fonte": "Ufficio Collocamento 2027", "data_inserimento": "2026-12-25", "note": "Promosso Palestra (C5 Minerali/Acciaio, S-Score 96, +$1.484 5Y)", "aggiornato_il": "2026-12-25"},
+    "FLEX": {"fonte": "Ufficio Collocamento 2027", "data_inserimento": "2026-12-25", "note": "Promosso Palestra (C1 Chip/DC AI, S-Score 85, +$1.954 5Y)", "aggiornato_il": "2026-12-25"},
+    "BLBD": {"fonte": "Ufficio Collocamento 2027", "data_inserimento": "2026-12-25", "note": "Promosso Palestra (C7 Spazio/Droni/Auto, S-Score 93, +$3.093 5Y)", "aggiornato_il": "2026-12-25"},
+    "ROST": {"fonte": "Ufficio Collocamento 2027", "data_inserimento": "2026-12-25", "note": "Promosso Palestra (C2 SW/Cloud/B2B, S-Score 85, +$1.152 5Y)", "aggiornato_il": "2026-12-25"},
+    "MANH": {"fonte": "Ufficio Collocamento 2027", "data_inserimento": "2026-12-25", "note": "Promosso Palestra (C2 SW/Cloud/B2B, S-Score 83, +$872 5Y)", "aggiornato_il": "2026-12-25"},
+    "SHOP": {"fonte": "Ufficio Collocamento 2027", "data_inserimento": "2026-12-25", "note": "Promosso Palestra (C2 SW/Cloud/B2B, Prova Cieca: +$2.174 5Y, 100% WR)", "aggiornato_il": "2026-12-25"},
+    "HNGE": {"fonte": "Ufficio Collocamento 2027", "data_inserimento": "2026-12-25", "note": "Promosso Cavalli Pazzi (C8 Health/MedTech, S-Score 89, Surf20 93%, +$2.298 5Y)", "aggiornato_il": "2026-12-25"},
+    "NVTS": {"fonte": "Ufficio Collocamento 2027", "data_inserimento": "2026-12-25", "note": "Promosso Cavalli Pazzi (C1 Chip/DC AI, +$4.152 5Y)", "aggiornato_il": "2026-12-25"},
+    "IREN": {"fonte": "Ufficio Collocamento 2027", "data_inserimento": "2026-12-25", "note": "Promosso Cavalli Pazzi (C9 Crypto/FinTech, +$2.612 5Y)", "aggiornato_il": "2026-12-25"}
 }

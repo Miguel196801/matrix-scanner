@@ -24,6 +24,11 @@ from datetime import datetime
 import numpy as np
 import pandas as pd
 
+try:
+    import cluster_10_engine as _c10
+except Exception:
+    _c10 = None
+
 
 # ==============================================================================
 # COSTANTI OPERATIVE — MODELLO A5 DNA (NUOVA PALESTRA STAFFETTA)
@@ -93,8 +98,12 @@ for _sett, _tks in {
 
 
 def _settore_palestra(ticker, info_getter=None):
-    """Risolve il settore di un ticker (mappa 0 ms, poi fallback su industry/sector Yahoo). 'Altro:<TK>' = settore ignoto (mai bloccato dal TETTO_2)."""
+    """Risolve il Cluster (10 Cluster Operativi 2027, 0 ms) con fallback ai settori storici / Yahoo."""
     tk_u = str(ticker or "").strip().upper()
+    if _c10 is not None:
+        cl_10 = _c10.risolvi_cluster_10(tk_u)
+        if cl_10:
+            return cl_10
     if tk_u in _SETTORI_PALESTRA:
         return _SETTORI_PALESTRA[tk_u]
     try:
@@ -796,6 +805,8 @@ def valuta_staffetta_tom_nash(
             "da zona di sconto reale. Controlla i titoli in avvicinamento qui sotto!"
         )
 
+    stato_clusters_10 = _c10.calcola_semaforo_10_cluster(ohlc_map) if _c10 is not None else {}
+
     return {
         "modello": SCHEMA_VERSION_PALESTRA,
         "stato_box": stato_box,
@@ -812,6 +823,7 @@ def valuta_staffetta_tom_nash(
         "termometro_watchlist": termometro_wl,
         "spy_sopra_sma200": spy_sopra_200,
         "soglia_prezzo_intera_usd": soglia_prezzo_intera,
+        "stato_clusters_10": stato_clusters_10,
     }
 
 
@@ -1711,8 +1723,14 @@ def aggiorna_palestra_virtuale(
                 if tk_new in tks_gia_aperti or tk_new in tks_chiusi_oggi:
                     continue
 
-                # TETTO_2: max 2 slot aperti nello stesso settore (vale solo per i NUOVI ingressi, mai sugli slot già attivi)
+                # TETTO_2: max 2 slot aperti nello stesso Cluster/settore (vale solo per i NUOVI ingressi, mai sugli slot già attivi)
                 sett_new = _settore_palestra(tk_new, info_getter)
+                # Semaforo Settoriale 10 Cluster (EMA 20 >= 40%) solo sui nuovi ingressi T1
+                _st_cl_map = (staffetta_res or {}).get("stato_clusters_10") or {}
+                if _c10 is not None and sett_new in _st_cl_map:
+                    _cl_info = _st_cl_map.get(sett_new) or {}
+                    if int(_cl_info.get("n_titoli") or 0) >= 2 and not bool(_cl_info.get("attivo", True)):
+                        continue
                 if not sett_new.startswith("Altro:"):
                     n_stesso_sett = sum(
                         1 for x_sl in nuovi_slots
