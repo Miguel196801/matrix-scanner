@@ -2236,6 +2236,18 @@ def render_pagina_cavalli_pazzi(
                     else:
                         st.info(f"✅ **{tk_r}** è già presente nella Scuderia ({stato['scuderia'][tk_r]}).")
 
+    # Mappa Termica 10 Cluster Operativi IN ALTO (chiusa a tendina, 2 livelli cliccabili, 0 ms extra)
+    _st_cl_cp_ui = ((st.session_state.get("staffetta_tom_nash") or {}).get("stato_clusters_10")) or {}
+    if _c10_cp is not None and _st_cl_cp_ui:
+        try:
+            with st.expander("🗺️ Mappa Termica 10 Cluster Operativi (clicca un Cluster per vedere i titoli)", expanded=False):
+                _fig_tm_cp = _c10_cp.genera_treemap_10_cluster(_st_cl_cp_ui, height=360)
+                if _fig_tm_cp is not None:
+                    st.plotly_chart(_fig_tm_cp, use_container_width=True, config={"displayModeBar": False, "responsive": True})
+                    st.caption("Rosso: <40% > EMA20 (pausa) • Verde tenue: 40–60% (attivo) • Verde brillante: >60% (leader). Clicca la barra in alto per tornare ai 10 Cluster.")
+        except Exception:
+            pass
+
     # ==========================================================================
     # BOX 2: 🐎 POSIZIONI APERTE NELLA STALLA (MAX 2 SLOT AUTOALIMENTATI)
     # ==========================================================================

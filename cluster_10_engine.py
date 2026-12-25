@@ -65,15 +65,17 @@ def risolvi_cluster_10(ticker):
     return _TICKER_TO_CLUSTER.get(tk_u)
 
 
-def calcola_semaforo_10_cluster(ohlc_map):
+def calcola_semaforo_10_cluster(ohlc_map, s_score_map=None):
     """
     Calcola a costo zero (solo OHLC già in memoria) lo stato dei 10 Cluster Operativi:
     - pct_ema20: % titoli del Cluster con ultimo Close > EMA 20
     - rs20: rendimento 20gg medio del Cluster meno rendimento 20gg di SPY
     - stato: 'PAUSA' (<40%), 'ATTIVO' (40..60%), 'LEADER' (>60%)
     - attivo: True se pct_ema20 >= 40% (oppure se non ci sono dati sufficienti)
+    - titoli: lista dei singoli titoli ordinati dal più caldo al più freddo (per Treemap a 2 livelli)
     """
     ohlc = ohlc_map if isinstance(ohlc_map, dict) else {}
+    s_map = s_score_map if isinstance(s_score_map, dict) else {}
     spy_ret20 = 0.0
     df_spy = ohlc.get("SPY")
     if isinstance(df_spy, pd.DataFrame) and not df_spy.empty and "Close" in df_spy.columns:
@@ -87,6 +89,7 @@ def calcola_semaforo_10_cluster(ohlc_map):
         sopra_ema = 0
         tot = 0
         rets = []
+        titoli_det = []
         for tk in tks:
             df = ohlc.get(tk)
             if not isinstance(df, pd.DataFrame) or df.empty or "Close" not in df.columns:
@@ -95,11 +98,33 @@ def calcola_semaforo_10_cluster(ohlc_map):
             if len(c) < 21:
                 continue
             ema20 = c.ewm(span=20, adjust=False).mean()
+            c_last = float(c.iloc[-1])
+            c_prev = float(c.iloc[-2]) if len(c) >= 2 else c_last
+            e_last = float(ema20.iloc[-1])
+            is_up_ema = bool(c_last > e_last)
+            dist_ema20 = round(((c_last / e_last) - 1.0) * 100.0, 1) if e_last > 0 else 0.0
+            var_1g = round(((c_last / c_prev) - 1.0) * 100.0, 2) if c_prev > 0 else 0.0
+            ret20_tk = ((c_last / float(c.iloc[-21])) - 1.0) * 100.0 if float(c.iloc[-21]) > 0 else 0.0
+            rs20_tk = round(ret20_tk - spy_ret20, 1)
+            s_sc_raw = s_map.get(tk)
+            s_sc_val = int(s_sc_raw) if isinstance(s_sc_raw, (int, float)) and not np.isnan(s_sc_raw) else None
+
             tot += 1
-            if float(c.iloc[-1]) > float(ema20.iloc[-1]):
+            if is_up_ema:
                 sopra_ema += 1
             if float(c.iloc[-21]) > 0:
-                rets.append(((float(c.iloc[-1]) / float(c.iloc[-21])) - 1.0) * 100.0)
+                rets.append(ret20_tk)
+            titoli_det.append({
+                "ticker": tk,
+                "var_1g_pct": var_1g,
+                "dist_ema20_pct": dist_ema20,
+                "rs20": rs20_tk,
+                "sopra_ema20": is_up_ema,
+                "s_score": s_sc_val,
+            })
+
+        # Ordina i titoli dal più caldo al più freddo
+        titoli_det.sort(key=lambda x: (1 if x["sopra_ema20"] else 0, x["rs20"], x["dist_ema20_pct"]), reverse=True)
 
         if tot > 0:
             pct_ema20 = round((sopra_ema / float(tot)) * 100.0, 1)
@@ -122,6 +147,7 @@ def calcola_semaforo_10_cluster(ohlc_map):
             "rs20": rs20,
             "stato": stato,
             "attivo": attivo,
+            "titoli": titoli_det,
         }
     return out
 
@@ -178,64 +204,113 @@ def rileva_doppio_minimo_wdb(df):
         return False
 
 
-def genera_treemap_10_cluster(stato_clusters, height=320):
+def genera_treemap_10_cluster(stato_clusters, height=360):
     """
-    Genera una Heatmap Plotly Treemap dei 10 Cluster Operativi (mobile-friendly, tema scuro):
-    - Pavimento minimo size >= 25 così anche i Cluster in pausa (0%) restano sempre leggibili
-    - Scala colori: Rosso (<40%), Verde tenue (40-60%), Verde brillante (>60%)
+    Genera una Heatmap Plotly Treemap gerarchica a 2 livelli (Cluster -> Singoli Titoli, maxdepth=2):
+    - Livello 1: i 10 Cluster Operativi (pavimento size >= 25 così i rossi non spariscono mai)
+    - Livello 2: cliccando un Cluster esplode nei suoi singoli titoli ordinati dal più caldo al più freddo
+    - Contrasto nitido: testo scuro #081018 in grassetto sui verdi, bianco #FFFFFF sui rossi
     """
     import plotly.graph_objects as go
 
     if not isinstance(stato_clusters, dict) or not stato_clusters:
         return None
 
+    ids = []
     labels = []
     parents = []
     values = []
     colors = []
-    custom_text = []
+    texts = []
 
     for cl_cod, info in stato_clusters.items():
         nome = str(info.get("nome") or cl_cod)
         emoji = str(info.get("emoji") or "")
         pct = float(info.get("pct_ema20") or 0.0)
         rs20 = float(info.get("rs20") or 0.0)
-        stato = str(info.get("stato") or "ATTIVO")
-        # Pavimento minimo per mantenere sempre visibili anche i riquadri rossi a 0%
-        sz = max(25.0, pct + max(0.0, rs20))
+        titoli = list(info.get("titoli") or [])
+        cl_size = round(max(25.0, pct + max(0.0, rs20)), 2)
+
         if pct < 40.0:
-            col = "#B91C1C"
+            col_cl = "#B91C1C"
+            txt_col_cl = "#FFFFFF"
             ico_st = "⏸️ PAUSA"
         elif pct <= 60.0:
-            col = "#15803D"
+            col_cl = "#4ADE80"
+            txt_col_cl = "#081018"
             ico_st = "🟢 ATTIVO"
         else:
-            col = "#22C55E"
+            col_cl = "#22C55E"
+            txt_col_cl = "#081018"
             ico_st = "🔥 LEADER"
 
-        labels.append(f"{emoji} {nome}")
+        cl_id = f"CL::{cl_cod}"
+        cl_label = f"{emoji} {nome}"
+        ids.append(cl_id)
+        labels.append(cl_label)
         parents.append("")
-        values.append(round(sz, 1))
-        colors.append(col)
-        custom_text.append(f"{ico_st}<br>{pct:.0f}% > EMA20<br>RS20: {rs20:+.1f}%")
+        values.append(cl_size)
+        colors.append(col_cl)
+        texts.append(
+            f"<span style='color:{txt_col_cl};font-weight:800;'>{cl_label}</span><br>"
+            f"<span style='color:{txt_col_cl};font-weight:700;'>{ico_st}</span><br>"
+            f"<span style='color:{txt_col_cl};'>{pct:.0f}% &gt; EMA20 • RS20: {rs20:+.1f}%</span>"
+        )
+
+        # Figli di livello 2 (pesi normalizzati esattamente a cl_size per branchvalues='total')
+        if titoli:
+            raw_w = [max(1.0, 10.0 + float(t.get("rs20") or 0.0) * 0.35 + float(t.get("dist_ema20_pct") or 0.0) * 0.25) for t in titoli]
+            somma_w = sum(raw_w) if sum(raw_w) > 0 else float(len(titoli))
+            allocati = [round(cl_size * (w / somma_w), 2) for w in raw_w]
+            # Correggi eventuale arrotondamento sull'ultimo figlio
+            delta_arr = round(cl_size - sum(allocati), 2)
+            allocati[-1] = round(max(0.01, allocati[-1] + delta_arr), 2)
+            for t, w_t in zip(titoli, allocati):
+                tk = str(t.get("ticker") or "")
+                var1g = float(t.get("var_1g_pct") or 0.0)
+                dist_e = float(t.get("dist_ema20_pct") or 0.0)
+                rs_t = float(t.get("rs20") or 0.0)
+                up_ema = bool(t.get("sopra_ema20"))
+                s_sc = t.get("s_score")
+                if up_ema and rs_t > 0:
+                    col_t, txt_t = "#22C55E", "#081018"
+                elif up_ema:
+                    col_t, txt_t = "#4ADE80", "#081018"
+                else:
+                    col_t, txt_t = "#B91C1C", "#FFFFFF"
+                sc_line = f"<br><span style='color:{txt_t};'>S-Score: {int(s_sc)}</span>" if s_sc is not None else ""
+                ids.append(f"TK::{cl_cod}::{tk}")
+                labels.append(tk)
+                parents.append(cl_id)
+                values.append(w_t)
+                colors.append(col_t)
+                texts.append(
+                    f"<span style='color:{txt_t};font-weight:800;'>{tk}</span><br>"
+                    f"<span style='color:{txt_t};'>Oggi: {var1g:+.2f}%</span><br>"
+                    f"<span style='color:{txt_t};'>EMA20: {dist_e:+.1f}%</span>{sc_line}"
+                )
 
     fig = go.Figure(
         go.Treemap(
+            ids=ids,
             labels=labels,
             parents=parents,
             values=values,
-            text=custom_text,
-            texttemplate="<b>%{label}</b><br>%{text}",
-            hovertemplate="<b>%{label}</b><br>%{text}<extra></extra>",
+            text=texts,
+            branchvalues="total",
+            maxdepth=2,
+            texttemplate="%{text}",
+            hovertemplate="%{text}<extra></extra>",
+            pathbar=dict(visible=True, thickness=24),
             marker=dict(
                 colors=colors,
                 line=dict(color="#0E1117", width=2),
             ),
-            textfont=dict(color="#FFFFFF", size=12),
+            textfont=dict(size=14),
         )
     )
     fig.update_layout(
-        margin=dict(t=8, l=4, r=4, b=4),
+        margin=dict(t=28, l=4, r=4, b=4),
         paper_bgcolor="#0E1117",
         plot_bgcolor="#0E1117",
         height=height,

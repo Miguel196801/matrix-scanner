@@ -10693,6 +10693,19 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
         fonte_radar_eod = str(_rad_eod.get("aggiornato_il") or tracker_pal.get("ultimo_check_data") or "EOD")
 
     eurusd_live = get_live_eurusd()
+
+    # Mappa Termica 10 Cluster Operativi IN ALTO (chiusa a tendina, 2 livelli cliccabili)
+    _st_clusters_ui = (staffetta_res or {}).get("stato_clusters_10") or {}
+    if _st_clusters_ui:
+        try:
+            import cluster_10_engine as _c10_ui
+            with st.expander("🗺️ Mappa Termica 10 Cluster Operativi (clicca un Cluster per vedere i titoli)", expanded=False):
+                _fig_tm = _c10_ui.genera_treemap_10_cluster(_st_clusters_ui, height=360)
+                if _fig_tm is not None:
+                    st.plotly_chart(_fig_tm, use_container_width=True, config={"displayModeBar": False, "responsive": True})
+                    st.caption("Rosso: <40% > EMA20 (pausa) • Verde tenue: 40–60% (attivo) • Verde brillante: >60% (leader). Clicca la barra in alto per tornare ai 10 Cluster.")
+        except Exception:
+            pass
     ohlc_trade = {}
     _slots_open_raw = list(tracker_pal.get("slots_attivi") or [])
     if (not _slots_open_raw) and isinstance(tracker_pal.get("trade_attivo"), dict) and tracker_pal["trade_attivo"].get("ticker"):
@@ -10961,18 +10974,7 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
         ])
         st.markdown(card_tr, unsafe_allow_html=True)
 
-    # 3) Mappa Termica 10 Cluster Operativi (Treemap) + Panchina Pronta & Radar di Oggi
-    _st_clusters_ui = (staffetta_res or {}).get("stato_clusters_10") or {}
-    if _st_clusters_ui:
-        try:
-            import cluster_10_engine as _c10_ui
-            with st.expander("🗺️ Mappa Termica 10 Cluster Operativi (EMA 20 & RS 20gg vs SPY)", expanded=False):
-                _fig_tm = _c10_ui.genera_treemap_10_cluster(_st_clusters_ui, height=320)
-                if _fig_tm is not None:
-                    st.plotly_chart(_fig_tm, use_container_width=True, config={"displayModeBar": False, "responsive": True})
-                    st.caption("Rosso: <40% > EMA20 (pausa nuovi ingressi) • Verde tenue: 40–60% (attivo) • Verde brillante: >60% (leader).")
-        except Exception:
-            pass
+    # 3) Panchina Pronta & Radar di Oggi
     st.markdown("### 🪑 Panchina Pronta & Radar di Oggi" if _demo_pal else "### 🪑 Panchina Pronta & Radar Sconti di Oggi (Modello A5 DNA)")
     if isinstance(staffetta_res, dict):
         campione = staffetta_res.get("campione")
