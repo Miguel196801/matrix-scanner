@@ -10694,16 +10694,26 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
 
     eurusd_live = get_live_eurusd()
 
-    # Mappa Termica 10 Cluster Operativi IN ALTO (chiusa a tendina, 2 livelli cliccabili)
+    # Mappa Termica 10 Cluster Operativi a PAGINA INTERA (height=780) all'ingresso in Palestra
     _st_clusters_ui = (staffetta_res or {}).get("stato_clusters_10") or {}
     if _st_clusters_ui:
         try:
             import cluster_10_engine as _c10_ui
-            with st.expander("🗺️ Mappa Termica 10 Cluster Operativi (clicca un Cluster per vedere i titoli)", expanded=False):
-                _fig_tm = _c10_ui.genera_treemap_10_cluster(_st_clusters_ui, height=360)
+            _k_tm_pal = "mappa_10cl_aperta_palestra"
+            if st.session_state.get(_k_tm_pal, True):
+                st.markdown("### 🗺️ Mappa Termica 10 Cluster Operativi (EMA 20 & RS 20gg vs SPY)")
+                if st.button("✖ Chiudi Mappa e Vai ai Portafogli", type="primary", use_container_width=True, key="btn_chiudi_tm_palestra"):
+                    st.session_state[_k_tm_pal] = False
+                    st.rerun()
+                _fig_tm = _c10_ui.genera_treemap_10_cluster(_st_clusters_ui, height=780)
                 if _fig_tm is not None:
                     st.plotly_chart(_fig_tm, use_container_width=True, config={"displayModeBar": False, "responsive": True})
-                    st.caption("Rosso: <40% > EMA20 (pausa) • Verde tenue: 40–60% (attivo) • Verde brillante: >60% (leader). Clicca la barra in alto per tornare ai 10 Cluster.")
+                    st.caption("Rosso: <40% > EMA20 (pausa) • Verde scuro/tenue: 40–60% (attivo) • Verde brillante: >60% (leader). Clicca un Cluster per esplodere i titoli; clicca la barra in alto per tornare ai 10 Cluster.")
+                return
+            else:
+                if st.button("🗺️ Apri Mappa Termica 10 Cluster", use_container_width=True, key="btn_apri_tm_palestra"):
+                    st.session_state[_k_tm_pal] = True
+                    st.rerun()
         except Exception:
             pass
     ohlc_trade = {}

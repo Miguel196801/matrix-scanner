@@ -2236,15 +2236,25 @@ def render_pagina_cavalli_pazzi(
                     else:
                         st.info(f"✅ **{tk_r}** è già presente nella Scuderia ({stato['scuderia'][tk_r]}).")
 
-    # Mappa Termica 10 Cluster Operativi IN ALTO (chiusa a tendina, 2 livelli cliccabili, 0 ms extra)
+    # Mappa Termica 10 Cluster Operativi a PAGINA INTERA (height=780) all'ingresso in Cavalli Pazzi
     _st_cl_cp_ui = ((st.session_state.get("staffetta_tom_nash") or {}).get("stato_clusters_10")) or {}
     if _c10_cp is not None and _st_cl_cp_ui:
         try:
-            with st.expander("🗺️ Mappa Termica 10 Cluster Operativi (clicca un Cluster per vedere i titoli)", expanded=False):
-                _fig_tm_cp = _c10_cp.genera_treemap_10_cluster(_st_cl_cp_ui, height=360)
+            _k_tm_cp = "mappa_10cl_aperta_cavalli"
+            if st.session_state.get(_k_tm_cp, True):
+                st.markdown("### 🗺️ Mappa Termica 10 Cluster Operativi (EMA 20 & RS 20gg vs SPY)")
+                if st.button("✖ Chiudi Mappa e Vai ai Portafogli", type="primary", use_container_width=True, key="btn_chiudi_tm_cavalli"):
+                    st.session_state[_k_tm_cp] = False
+                    st.rerun()
+                _fig_tm_cp = _c10_cp.genera_treemap_10_cluster(_st_cl_cp_ui, height=780)
                 if _fig_tm_cp is not None:
                     st.plotly_chart(_fig_tm_cp, use_container_width=True, config={"displayModeBar": False, "responsive": True})
-                    st.caption("Rosso: <40% > EMA20 (pausa) • Verde tenue: 40–60% (attivo) • Verde brillante: >60% (leader). Clicca la barra in alto per tornare ai 10 Cluster.")
+                    st.caption("Rosso: <40% > EMA20 (pausa) • Verde scuro/tenue: 40–60% (attivo) • Verde brillante: >60% (leader). Clicca un Cluster per esplodere i titoli; clicca la barra in alto per tornare ai 10 Cluster.")
+                return
+            else:
+                if st.button("🗺️ Apri Mappa Termica 10 Cluster", use_container_width=True, key="btn_apri_tm_cavalli"):
+                    st.session_state[_k_tm_cp] = True
+                    st.rerun()
         except Exception:
             pass
 

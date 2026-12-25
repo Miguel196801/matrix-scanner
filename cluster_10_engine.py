@@ -204,12 +204,13 @@ def rileva_doppio_minimo_wdb(df):
         return False
 
 
-def genera_treemap_10_cluster(stato_clusters, height=360):
+def genera_treemap_10_cluster(stato_clusters, height=780):
     """
     Genera una Heatmap Plotly Treemap gerarchica a 2 livelli (Cluster -> Singoli Titoli, maxdepth=2):
     - Livello 1: i 10 Cluster Operativi (pavimento size >= 25 così i rossi non spariscono mai)
     - Livello 2: cliccando un Cluster esplode nei suoi singoli titoli ordinati dal più caldo al più freddo
-    - Contrasto nitido: testo scuro #081018 in grassetto sui verdi, bianco #FFFFFF sui rossi
+    - Contrasto nitido: bianco brillante #FFFFFF nella fascia header dei Cluster, testo scuro #081018
+      dentro i riquadri verdi dei singoli titoli, hoverlabel ad alto contrasto su sfondo #0f172a
     """
     import plotly.graph_objects as go
 
@@ -222,6 +223,7 @@ def genera_treemap_10_cluster(stato_clusters, height=360):
     values = []
     colors = []
     texts = []
+    hover_texts = []
 
     for cl_cod, info in stato_clusters.items():
         nome = str(info.get("nome") or cl_cod)
@@ -231,17 +233,15 @@ def genera_treemap_10_cluster(stato_clusters, height=360):
         titoli = list(info.get("titoli") or [])
         cl_size = round(max(25.0, pct + max(0.0, rs20)), 2)
 
+        # Fascia superiore Cluster con verde scuro / rosso scuro e testo bianco brillante #FFFFFF
         if pct < 40.0:
             col_cl = "#B91C1C"
-            txt_col_cl = "#FFFFFF"
             ico_st = "⏸️ PAUSA"
         elif pct <= 60.0:
-            col_cl = "#4ADE80"
-            txt_col_cl = "#081018"
+            col_cl = "#166534"
             ico_st = "🟢 ATTIVO"
         else:
-            col_cl = "#22C55E"
-            txt_col_cl = "#081018"
+            col_cl = "#15803D"
             ico_st = "🔥 LEADER"
 
         cl_id = f"CL::{cl_cod}"
@@ -252,9 +252,12 @@ def genera_treemap_10_cluster(stato_clusters, height=360):
         values.append(cl_size)
         colors.append(col_cl)
         texts.append(
-            f"<span style='color:{txt_col_cl};font-weight:800;'>{cl_label}</span><br>"
-            f"<span style='color:{txt_col_cl};font-weight:700;'>{ico_st}</span><br>"
-            f"<span style='color:{txt_col_cl};'>{pct:.0f}% &gt; EMA20 • RS20: {rs20:+.1f}%</span>"
+            f"<span style='color:#FFFFFF;font-weight:800;'>{cl_label}</span><br>"
+            f"<span style='color:#FFFFFF;font-weight:700;'>{ico_st}</span><br>"
+            f"<span style='color:#FFFFFF;'>{pct:.0f}% &gt; EMA20 • RS20: {rs20:+.1f}%</span>"
+        )
+        hover_texts.append(
+            f"<b>{cl_label}</b><br>{ico_st} • {pct:.0f}% > EMA20 • RS20: {rs20:+.1f}%"
         )
 
         # Figli di livello 2 (pesi normalizzati esattamente a cl_size per branchvalues='total')
@@ -262,7 +265,6 @@ def genera_treemap_10_cluster(stato_clusters, height=360):
             raw_w = [max(1.0, 10.0 + float(t.get("rs20") or 0.0) * 0.35 + float(t.get("dist_ema20_pct") or 0.0) * 0.25) for t in titoli]
             somma_w = sum(raw_w) if sum(raw_w) > 0 else float(len(titoli))
             allocati = [round(cl_size * (w / somma_w), 2) for w in raw_w]
-            # Correggi eventuale arrotondamento sull'ultimo figlio
             delta_arr = round(cl_size - sum(allocati), 2)
             allocati[-1] = round(max(0.01, allocati[-1] + delta_arr), 2)
             for t, w_t in zip(titoli, allocati):
@@ -279,6 +281,7 @@ def genera_treemap_10_cluster(stato_clusters, height=360):
                 else:
                     col_t, txt_t = "#B91C1C", "#FFFFFF"
                 sc_line = f"<br><span style='color:{txt_t};'>S-Score: {int(s_sc)}</span>" if s_sc is not None else ""
+                sc_hov = f"<br>S-Score: {int(s_sc)}" if s_sc is not None else ""
                 ids.append(f"TK::{cl_cod}::{tk}")
                 labels.append(tk)
                 parents.append(cl_id)
@@ -289,6 +292,9 @@ def genera_treemap_10_cluster(stato_clusters, height=360):
                     f"<span style='color:{txt_t};'>Oggi: {var1g:+.2f}%</span><br>"
                     f"<span style='color:{txt_t};'>EMA20: {dist_e:+.1f}%</span>{sc_line}"
                 )
+                hover_texts.append(
+                    f"<b>{tk}</b> ({nome})<br>Oggi: {var1g:+.2f}%<br>EMA20: {dist_e:+.1f}%<br>RS20: {rs_t:+.1f}%{sc_hov}"
+                )
 
     fig = go.Figure(
         go.Treemap(
@@ -297,11 +303,22 @@ def genera_treemap_10_cluster(stato_clusters, height=360):
             parents=parents,
             values=values,
             text=texts,
+            customdata=hover_texts,
             branchvalues="total",
             maxdepth=2,
             texttemplate="%{text}",
-            hovertemplate="%{text}<extra></extra>",
-            pathbar=dict(visible=True, thickness=24),
+            hovertemplate="%{customdata}<extra></extra>",
+            hoverlabel=dict(
+                bgcolor="#0f172a",
+                font_color="#ffffff",
+                font_size=13,
+                bordercolor="#334155",
+            ),
+            pathbar=dict(
+                visible=True,
+                thickness=26,
+                textfont=dict(color="#FFFFFF", size=13),
+            ),
             marker=dict(
                 colors=colors,
                 line=dict(color="#0E1117", width=2),
@@ -310,7 +327,7 @@ def genera_treemap_10_cluster(stato_clusters, height=360):
         )
     )
     fig.update_layout(
-        margin=dict(t=28, l=4, r=4, b=4),
+        margin=dict(t=32, l=4, r=4, b=4),
         paper_bgcolor="#0E1117",
         plot_bgcolor="#0E1117",
         height=height,
