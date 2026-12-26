@@ -16,7 +16,9 @@
         "VRT": "C6_ENERGIA_RETI",
         "AVAV": "C7_SPAZIO_DRONI",
         "VRNS": "C2_SW_CLOUD_B2B",
-        "GKOS": "C8_HEALTH_MEDTECH"
+        "GKOS": "C8_HEALTH_MEDTECH",
+        "AFRM": "C9_CRYPTO_FINTECH",
+        "XYZ": "C9_CRYPTO_FINTECH"
     },
     "surfisti": [
         "GKOS"
