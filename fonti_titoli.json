@@ -334,5 +334,23 @@
         "data_inserimento": "2026-12-26",
         "note": "🐎 Promosso Cavalli (Palestra piena • Pagella 24M VERDE)",
         "aggiornato_il": "2026-12-26"
+    },
+    "HOOD": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-26",
+        "note": "🟢 Posto libero (2/5)",
+        "aggiornato_il": "2026-12-26"
+    },
+    "TEAM": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-26",
+        "note": "🔄 Sostituisce GOOGL (37.1 → 55.8, +18.7 pt)",
+        "aggiornato_il": "2026-12-26"
+    },
+    "GLXY": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-26",
+        "note": "🐎 Promosso Cavalli (Pagella 24M VERDE)",
+        "aggiornato_il": "2026-12-26"
     }
 }
