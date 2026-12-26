@@ -400,5 +400,17 @@
         "data_inserimento": "2026-12-26",
         "note": "🐎 Promosso Cavalli (Pagella 24M VERDE)",
         "aggiornato_il": "2026-12-26"
+    },
+    "AFRM": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-26",
+        "note": "🟢 Posto libero (3/5)",
+        "aggiornato_il": "2026-12-26"
+    },
+    "XYZ": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-26",
+        "note": "🟢 Posto libero (3/5)",
+        "aggiornato_il": "2026-12-26"
     }
 }
