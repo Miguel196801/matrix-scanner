@@ -71,18 +71,18 @@ CLUSTER_10_TICKERS = {
         "PLTR", "DDOG", "ORCL", "NOW", "CRM", "NFLX", "MANH", "WCC", "ROST", "CCL", "SHOP",
         "MSFT", "AAPL", "GOOGL", "AMZN", "META", "ADBE", "APP", "INTU", "SNPS", "CDNS", "MELI",
         "TOST", "COST", "MCD", "DIS", "SBUX", "PEP", "NKE", "SHAK", "CELH", "GM", "KSPI", "ICE",
-        "UI", "CLS", "OKTA", "HPE",
+        "UI", "CLS", "OKTA", "HPE", "TEAM",
     ],
-    "C3_CYBER": ["CRWD", "FTNT", "PANW", "ZS", "ATEN", "CVLT", "QLYS"],
+    "C3_CYBER": ["CRWD", "FTNT", "PANW", "ZS", "ATEN", "CVLT", "QLYS", "VRNS"],
     "C4_QUANTUM": ["IONQ", "RGTI", "QBTS"],
     "C5_MINERALI_ACCIAIO": ["UUUU", "CCJ", "UEC", "LAC", "ALB", "FCX", "MP", "NUE", "STLD", "MT", "CLF", "VLO", "ATI", "WPM", "SQM"],
-    "C6_ENERGIA_RETI": ["CEG", "VST", "OKLO", "SMR", "GEV", "BE", "POWL", "FIX", "BMI", "ETN", "AGX", "NVT", "GNRC"],
+    "C6_ENERGIA_RETI": ["CEG", "VST", "OKLO", "SMR", "GEV", "BE", "POWL", "FIX", "BMI", "ETN", "AGX", "NVT", "GNRC", "VRT"],
     "C7_SPAZIO_DRONI": ["RKLB", "ASTS", "SYM", "AVAV", "BLBD", "HWM", "RDW", "MRCY", "SPCX", "HEI"],
     "C8_HEALTH_MEDTECH": [
         "LLY", "ISRG", "STVN", "TEM", "HNGE", "LMAT", "GMED", "ABT", "SYK", "RPRX", "TCMD",
-        "VRTX", "RMD", "HIMS", "HAE", "CDNA",
+        "VRTX", "RMD", "HIMS", "HAE", "CDNA", "GKOS", "TMDX",
     ],
-    "C9_CRYPTO_FINTECH": ["HUT", "MARA", "CLSK", "COIN", "SOFI", "HOOD", "IREN", "NU", "PAYS"],
+    "C9_CRYPTO_FINTECH": ["HUT", "MARA", "CLSK", "COIN", "SOFI", "HOOD", "IREN", "NU", "PAYS", "AFRM", "XYZ", "GLXY"],
     "C10_SMALLCAP_UNDER10": ["QUBT", "RCAT", "LUNR", "LAES", "BBAI", "SOUN", "RZLV", "ONDS", "PLUG", "EOSE", "JOBY"],
 }
 
