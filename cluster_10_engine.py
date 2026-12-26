@@ -1123,11 +1123,12 @@ def esamina_nuovi_titoli_ufficio_collocamento(
                     recinto = "Cavalli"
                     azione_sa = "PROMOSSO_CAVALLI"
                     esito_sa = "🐎 Promosso Cavalli (Palestra piena • Pagella 24M VERDE)"
-        elif (scudo_tn or scudo_vdm) and ("VERDE" in sem_cp or net_cp >= 150.0):
+        elif "VERDE" in sem_cp:
             verdetto = "PROMOSSO_CAVALLI"
             recinto = "Cavalli"
-            motivo = f"Scudo {'TN' if scudo_tn else 'VdM'} ON • Pagella 24M {sem_cp} (${net_cp:+.0f})"
-            esito_sa = "🐎 Cavalli Pazzi"
+            azione_sa = "PROMOSSO_CAVALLI"
+            motivo = f"Pagella Cavalli 24M {sem_cp} (${net_cp:+.0f}) • S-Score {s_score}/100"
+            esito_sa = f"🐎 Promosso Cavalli (Pagella 24M VERDE)"
         else:
             verdetto = "SCARTATO"
             recinto = "-"
