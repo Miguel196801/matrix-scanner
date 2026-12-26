@@ -43,7 +43,7 @@ CLUSTER_10_TERMOMETRO_EXTRA = {
 }
 
 # Badge base Surfisti EMA 20 (si sommano quelli salvati in cluster_10_custom.json)
-SURFISTI_DEFAULT = {"HNGE", "CVLT", "VLO", "ATEN"}
+SURFISTI_DEFAULT = {"HNGE", "CVLT", "VLO", "ATEN", "OKTA", "CDNA"}
 
 # Metadati visivi dei 10 Cluster Operativi
 CLUSTER_10_META = {
@@ -65,22 +65,22 @@ CLUSTER_10_TICKERS = {
         "NVDA", "AVGO", "TSM", "MU", "SNDK", "WDC", "STX", "SMTC", "MRAM", "FLEX", "NVTS",
         "AMD", "LRCX", "KLAC", "ASML", "MPWR", "ARM", "COHR", "LITE", "ALAB", "CRDO", "FORM",
         "FN", "TER", "ONTO", "TTMI", "SMCI", "TXN", "INTC", "APH", "ANET", "GLW", "NBIS",
-        "APLD", "AAOI",
+        "APLD", "AAOI", "MRVL",
     ],
     "C2_SW_CLOUD_B2B": [
         "PLTR", "DDOG", "ORCL", "NOW", "CRM", "NFLX", "MANH", "WCC", "ROST", "CCL", "SHOP",
         "MSFT", "AAPL", "GOOGL", "AMZN", "META", "ADBE", "APP", "INTU", "SNPS", "CDNS", "MELI",
         "TOST", "COST", "MCD", "DIS", "SBUX", "PEP", "NKE", "SHAK", "CELH", "GM", "KSPI", "ICE",
-        "UI", "CLS",
+        "UI", "CLS", "OKTA", "HPE",
     ],
     "C3_CYBER": ["CRWD", "FTNT", "PANW", "ZS", "ATEN", "CVLT", "QLYS"],
     "C4_QUANTUM": ["IONQ", "RGTI", "QBTS"],
-    "C5_MINERALI_ACCIAIO": ["UUUU", "CCJ", "UEC", "LAC", "ALB", "FCX", "MP", "NUE", "STLD", "MT", "CLF", "VLO", "ATI", "WPM"],
+    "C5_MINERALI_ACCIAIO": ["UUUU", "CCJ", "UEC", "LAC", "ALB", "FCX", "MP", "NUE", "STLD", "MT", "CLF", "VLO", "ATI", "WPM", "SQM"],
     "C6_ENERGIA_RETI": ["CEG", "VST", "OKLO", "SMR", "GEV", "BE", "POWL", "FIX", "BMI", "ETN", "AGX", "NVT"],
     "C7_SPAZIO_DRONI": ["RKLB", "ASTS", "SYM", "AVAV", "BLBD", "HWM", "RDW", "MRCY", "SPCX", "HEI"],
     "C8_HEALTH_MEDTECH": [
         "LLY", "ISRG", "STVN", "TEM", "HNGE", "LMAT", "GMED", "ABT", "SYK", "RPRX", "TCMD",
-        "VRTX", "RMD", "HIMS",
+        "VRTX", "RMD", "HIMS", "HAE", "CDNA",
     ],
     "C9_CRYPTO_FINTECH": ["HUT", "MARA", "CLSK", "COIN", "SOFI", "HOOD", "IREN", "NU", "PAYS"],
     "C10_SMALLCAP_UNDER10": ["QUBT", "RCAT", "LUNR", "LAES", "BBAI", "SOUN", "RZLV", "ONDS", "PLUG", "EOSE", "JOBY"],
@@ -857,10 +857,12 @@ def calcola_classifica_serie_a_palestra(wl_tickers, protetti_set=None):
         if cl not in per_cluster:
             per_cluster[cl] = []
         met = calcola_voto_serie_a_titolo(ohlc_map.get(tk), df_spy=df_spy, vix_s=vix_s, s_score=None)
+        _meta_cl = CLUSTER_10_META.get(cl) or {}
+        _cl_lbl = formatta_badge_cluster_10(tk) or f"{_meta_cl.get('emoji', '📦')} {cl.split('_', 1)[0]} • {_meta_cl.get('nome', cl)}"
         per_cluster[cl].append({
             "ticker": tk,
             "cluster_cod": cl,
-            "cluster_lbl": formatta_badge_cluster_10(tk) or cl,
+            "cluster_lbl": _cl_lbl,
             "voto": met["voto"],
             "wf_netto": met["wf_netto"],
             "wf_maxdd": met["wf_maxdd"],
