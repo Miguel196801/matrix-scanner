@@ -1086,6 +1086,8 @@ def _is_file_sincronizzabile_github(fname):
         "staffetta_tracker",
         "cavalli_pazzi_tracker",
         "fonti_titoli",
+        "archivio_panchina",
+        "cluster_10_custom",
     )
     if fn == "insider_promossi.json":
         return True
@@ -10736,86 +10738,268 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
         except Exception as _e_tm_pal:
             st.warning(f"⚠️ Errore visualizzazione Mappa Termica: {_e_tm_pal}")
 
-    # 🏢 Ufficio Collocamento 1-Click (singolo ticker o lista separata da virgola)
-    with st.expander("🏢 Ufficio Collocamento 1-Click (Esamina & Aggiungi Nuovi Titoli)", expanded=False):
-        _in_uc_raw = st.text_input(
-            "Digita uno o più ticker USA separati da virgola (es. OKTA, RBRK, HAE, SQM)",
-            key="in_ufficio_collocamento_tks",
-        )
-        if st.button("🔍 Esamina Titoli", key="btn_esamina_ufficio_collocamento", use_container_width=True):
-            _tks_uc = [x.strip().upper() for x in str(_in_uc_raw or "").replace(";", ",").split(",") if x.strip()]
-            if not _tks_uc:
-                st.warning("Inserisci almeno un ticker valido.")
-            else:
-                with st.spinner("Esame fondamentali, Scudo Tom Nash, Surf EMA 20 e Pagella 24M in corso..."):
-                    import cluster_10_engine as _c10_uc
-                    _wl_pal_set = {
-                        x.strip().upper()
-                        for x in re.split(r"[,;\s\n]+", str((impostazioni or {}).get("lista_ticker_default") or ""))
-                        if x.strip()
-                    }
-                    _cp_st_uc = carica_json("cavalli_pazzi_tracker.json", default={}) or {}
-                    _sc_cp_set = {str(k).strip().upper() for k in (_cp_st_uc.get("scuderia") or {}).keys()}
-                    st.session_state["ufficio_collocamento_res"] = _c10_uc.esamina_nuovi_titoli_ufficio_collocamento(
-                        _tks_uc,
-                        wl_palestra_set=_wl_pal_set,
-                        scuderia_cavalli_set=_sc_cp_set,
+    # 🏢 Ufficio Collocamento 1-Click & Serie A 2027 (TETTI_18 + Decisione Matematica Delta >= +8 pt + Archivio Panchina)
+    with st.expander("🏢 Ufficio Collocamento 1-Click & Serie A 2027 (Tetti 18)", expanded=False):
+        _imp_live_uc = carica_json("impostazioni.json", default=impostazioni or {}) or {}
+        _wl_pal_live_uc = [
+            x.strip().upper()
+            for x in re.split(r"[,;\s\n]+", str(_imp_live_uc.get("lista_ticker_default") or ""))
+            if x.strip()
+        ]
+        _cp_st_uc = carica_json("cavalli_pazzi_tracker.json", default={}) or {}
+        _sc_cp_set_uc = {str(k).strip().upper() for k in (_cp_st_uc.get("scuderia") or {}).keys()}
+
+        # Titoli protetti (Portafoglio Reale + Slot Palestra + Slot Cavalli) — mai retrocedibili
+        _protetti_uc = set()
+        try:
+            _pf_uc_raw = carica_json(PORTAFOGLIO_FILE, default=[])
+            if isinstance(_pf_uc_raw, list):
+                for _r_pf in _pf_uc_raw:
+                    if isinstance(_r_pf, dict) and _r_pf.get("Ticker") and float(_r_pf.get("Quantita") or 0) > 0:
+                        _protetti_uc.add(str(_r_pf["Ticker"]).strip().upper())
+        except Exception:
+            pass
+        for _sl_p in (tracker_pal.get("slots_attivi") or []):
+            if isinstance(_sl_p, dict) and _sl_p.get("ticker"):
+                _protetti_uc.add(str(_sl_p["ticker"]).strip().upper())
+        if isinstance(tracker_pal.get("trade_attivo"), dict) and tracker_pal["trade_attivo"].get("ticker"):
+            _protetti_uc.add(str(tracker_pal["trade_attivo"]["ticker"]).strip().upper())
+        for _sl_c in (_cp_st_uc.get("slots_attivi") or []):
+            if isinstance(_sl_c, dict) and _sl_c.get("ticker"):
+                _protetti_uc.add(str(_sl_c["ticker"]).strip().upper())
+
+        _tab_uc_es, _tab_uc_cl, _tab_uc_ar = st.tabs([
+            "🔍 Esamina Nuovi",
+            "📊 Classifica Serie A & Pulizia",
+            "📦 Archivio Panchina",
+        ])
+
+        with _tab_uc_es:
+            st.caption("Decisione 100% matematica: se il Cluster è pieno oltre TETTI_18, il nuovo entra solo se batte l'ultimo titolare non protetto di almeno **+8.0 punti**.")
+            _in_uc_raw = st.text_input(
+                "Digita uno o più ticker USA separati da virgola (es. OKTA, RBRK, HAE, SQM)",
+                key="in_ufficio_collocamento_tks",
+            )
+            if st.button("🔍 Esamina Titoli", key="btn_esamina_ufficio_collocamento", use_container_width=True):
+                _tks_uc = [x.strip().upper() for x in str(_in_uc_raw or "").replace(";", ",").split(",") if x.strip()]
+                if not _tks_uc:
+                    st.warning("Inserisci almeno un ticker valido.")
+                else:
+                    with st.spinner("Esame fondamentali, Scudo Tom Nash, Surf EMA 20 e Voto Serie A (4 anni)..."):
+                        import cluster_10_engine as _c10_uc
+                        st.session_state["ufficio_collocamento_res"] = _c10_uc.esamina_nuovi_titoli_ufficio_collocamento(
+                            _tks_uc,
+                            wl_palestra_set=set(_wl_pal_live_uc),
+                            scuderia_cavalli_set=_sc_cp_set_uc,
+                            protetti_set=_protetti_uc,
+                            valuta_serie_a=True,
+                        )
+            _uc_res = st.session_state.get("ufficio_collocamento_res") or []
+            if _uc_res:
+                _rows_uc = []
+                for _it_uc in _uc_res:
+                    _az_uc = str(_it_uc.get("azione_serie_a") or "NESSUNA")
+                    _vrd_uc = str(_it_uc.get("verdetto") or "")
+                    _selezionabile = _az_uc in ("POSTO_LIBERO", "SOSTITUISCE") or _vrd_uc == "PROMOSSO_CAVALLI"
+                    _rows_uc.append({
+                        "Seleziona": bool(_selezionabile),
+                        "Ticker": _it_uc.get("ticker"),
+                        "Verdetto": _vrd_uc,
+                        "Cluster": _it_uc.get("cluster_lbl"),
+                        "Voto": f"{_it_uc['voto_serie_a']:.1f}" if _it_uc.get("voto_serie_a") is not None else "-",
+                        "WF 4A $": f"${_it_uc['wf_netto']:+.0f}" if _it_uc.get("wf_netto") is not None else "-",
+                        "MaxDD $": f"${_it_uc['wf_maxdd']:+.0f}" if _it_uc.get("wf_maxdd") is not None else "-",
+                        "Surf20%": f"{_it_uc['surf_ema20_pct']:.0f}%" if _it_uc.get("surf_ema20_pct") is not None else "-",
+                        "S-Score": _it_uc.get("s_score") if _it_uc.get("s_score") is not None else "-",
+                        "Esito Serie A": _it_uc.get("esito_serie_a") or _it_uc.get("motivo"),
+                    })
+                _df_uc_edit = st.data_editor(
+                    pd.DataFrame(_rows_uc),
+                    use_container_width=True,
+                    hide_index=True,
+                    disabled=[c for c in ["Ticker", "Verdetto", "Cluster", "Voto", "WF 4A $", "MaxDD $", "Surf20%", "S-Score", "Esito Serie A"]],
+                    key="editor_ufficio_collocamento_sa",
+                )
+                _sel_tks = {
+                    str(_r_ed["Ticker"]).strip().upper()
+                    for _, _r_ed in _df_uc_edit.iterrows()
+                    if bool(_r_ed.get("Seleziona"))
+                }
+                _prom_sel = [
+                    x for x in _uc_res
+                    if x.get("ticker") in _sel_tks
+                    and (x.get("azione_serie_a") in ("POSTO_LIBERO", "SOSTITUISCE") or x.get("verdetto") == "PROMOSSO_CAVALLI")
+                ]
+                if _prom_sel:
+                    if st.button(f"✅ Applica Decisioni Selezionate ({len(_prom_sel)})", type="primary", use_container_width=True, key="btn_conferma_ufficio_collocamento"):
+                        import cluster_10_engine as _c10_uc_s
+                        _imp_uc = carica_json("impostazioni.json", default={}) or {}
+                        _wl_list = [x.strip().upper() for x in re.split(r"[,;\s\n]+", str(_imp_uc.get("lista_ticker_default") or "")) if x.strip()]
+                        _cp_tr_uc = carica_json("cavalli_pazzi_tracker.json", default={}) or {}
+                        _sc_map_uc = dict(_cp_tr_uc.get("scuderia") or {})
+                        _ft_uc = carica_json(FONTI_TITOLI_FILE, default={}) or {}
+                        _arch_uc = carica_json("archivio_panchina.json", default={}) or {}
+                        _custom_uc = carica_json("cluster_10_custom.json", default={"custom_clusters": {}, "surfisti": []}) or {"custom_clusters": {}, "surfisti": []}
+                        _oggi_uc = datetime.now().strftime("%Y-%m-%d")
+                        _aggiunti_pal, _aggiunti_cp, _retrocessi_uc = [], [], []
+                        for _p_uc in _prom_sel:
+                            _tk_p = _p_uc["ticker"]
+                            _cl_p = _p_uc.get("cluster_cod") or "C2_SW_CLOUD_B2B"
+                            _az_p = _p_uc.get("azione_serie_a")
+                            if _p_uc["verdetto"] == "PROMOSSO_PALESTRA" and _az_p in ("POSTO_LIBERO", "SOSTITUISCE"):
+                                if _tk_p not in _wl_list:
+                                    _wl_list.append(_tk_p)
+                                    _aggiunti_pal.append(_tk_p)
+                                if _az_p == "SOSTITUISCE":
+                                    _tk_out = str(_p_uc.get("sostituisce_ticker") or "").strip().upper()
+                                    if _tk_out and _tk_out in _wl_list and _tk_out not in _protetti_uc:
+                                        _wl_list = [x for x in _wl_list if x != _tk_out]
+                                        _info_out = _p_uc.get("sostituisce_info") or {}
+                                        _arch_uc[_tk_out] = {
+                                            "ticker": _tk_out,
+                                            "cluster_cod": _cl_p,
+                                            "cluster_lbl": _p_uc.get("cluster_lbl") or _cl_p,
+                                            "voto": _info_out.get("voto"),
+                                            "wf_netto": _info_out.get("wf_netto"),
+                                            "wf_maxdd": _info_out.get("wf_maxdd"),
+                                            "surf20": _info_out.get("surf20"),
+                                            "data_uscita": _oggi_uc,
+                                            "motivo": f"Sostituito da {_tk_p} (+{_p_uc.get('delta_serie_a', 0):.1f} pt)",
+                                        }
+                                        _retrocessi_uc.append(_tk_out)
+                                # Rimuovi il nuovo dall'archivio se era un ripescato
+                                _arch_uc.pop(_tk_p, None)
+                            elif _p_uc["verdetto"] == "PROMOSSO_CAVALLI" and _tk_p not in _sc_map_uc:
+                                _sc_map_uc[_tk_p] = "Batterie / Next-Gen" if "C8_" in _cl_p else "AI / Data Center"
+                                _aggiunti_cp.append(_tk_p)
+                            _custom_uc.setdefault("custom_clusters", {})[_tk_p] = _cl_p
+                            if bool(_p_uc.get("is_surf")) and _tk_p not in _custom_uc.setdefault("surfisti", []):
+                                _custom_uc["surfisti"].append(_tk_p)
+                                _custom_uc["surfisti"] = sorted(set(_custom_uc["surfisti"]))
+                            _ft_uc[_tk_p] = {
+                                "fonte": "Ufficio Collocamento 1-Click & Serie A",
+                                "data_inserimento": _oggi_uc,
+                                "note": _p_uc.get("esito_serie_a") or _p_uc.get("motivo", ""),
+                                "aggiornato_il": _oggi_uc,
+                            }
+                        if _aggiunti_pal or _retrocessi_uc:
+                            _imp_uc["lista_ticker_default"] = ", ".join(_wl_list)
+                            salva_json("impostazioni.json", _imp_uc)
+                        if _aggiunti_cp:
+                            _cp_tr_uc["scuderia"] = _sc_map_uc
+                            salva_json("cavalli_pazzi_tracker.json", _cp_tr_uc)
+                        if _retrocessi_uc or any(x["ticker"] in _arch_uc for x in _prom_sel):
+                            salva_json("archivio_panchina.json", _arch_uc)
+                        salva_json("cluster_10_custom.json", _custom_uc)
+                        salva_json(FONTI_TITOLI_FILE, _ft_uc)
+                        st.session_state.pop("stato_clusters_10_live", None)
+                        st.session_state.pop("ufficio_collocamento_res", None)
+                        st.session_state.pop("serie_a_classifica_res", None)
+                        try:
+                            _get_stato_10_cluster_fallback_cached.clear()
+                        except Exception:
+                            pass
+                        _msg_out = f" | Retrocessi in Panchina: {', '.join(_retrocessi_uc)}" if _retrocessi_uc else ""
+                        st.success(f"✅ Applicato — Palestra: {', '.join(_aggiunti_pal) or 'nessuno'} | Cavalli: {', '.join(_aggiunti_cp) or 'nessuno'}{_msg_out}")
+                        st.rerun()
+
+        with _tab_uc_cl:
+            st.caption("Calcola la classifica oggettiva Serie A (4 anni WF A5 DNA + Surf EMA 20 + Anti-Nervosismo) della Watchlist attuale rispetto a **TETTI_18**. I titoli aperti in Portafoglio o Slot restano sempre **PROTETTI**.")
+            if st.button("📊 Calcola Classifica Serie A Watchlist", key="btn_calcola_classifica_sa", use_container_width=True):
+                with st.spinner("Calcolo classifica matematica Serie A su tutti i Cluster (batch 4 anni)..."):
+                    import cluster_10_engine as _c10_sa
+                    st.session_state["serie_a_classifica_res"] = _c10_sa.calcola_classifica_serie_a_palestra(
+                        _wl_pal_live_uc,
+                        protetti_set=_protetti_uc,
                     )
-        _uc_res = st.session_state.get("ufficio_collocamento_res") or []
-        if _uc_res:
-            _rows_uc = []
-            for _it_uc in _uc_res:
-                _rows_uc.append({
-                    "Ticker": _it_uc.get("ticker"),
-                    "Verdetto": _it_uc.get("verdetto"),
-                    "Recinto": _it_uc.get("recinto"),
-                    "Cluster": _it_uc.get("cluster_lbl"),
-                    "S-Score": _it_uc.get("s_score") if _it_uc.get("s_score") is not None else "-",
-                    "Surf20%": f"{_it_uc['surf_ema20_pct']:.0f}%" if _it_uc.get("surf_ema20_pct") is not None else "-",
-                    "Motivo": _it_uc.get("motivo"),
-                })
-            st.dataframe(pd.DataFrame(_rows_uc), use_container_width=True, hide_index=True)
-            _prom_uc = [x for x in _uc_res if x.get("verdetto") in ("PROMOSSO_PALESTRA", "PROMOSSO_CAVALLI")]
-            if _prom_uc:
-                if st.button(f"✅ Conferma e Inserisci i Promossi ({len(_prom_uc)})", type="primary", use_container_width=True, key="btn_conferma_ufficio_collocamento"):
-                    import cluster_10_engine as _c10_uc_s
-                    _imp_uc = carica_json("impostazioni.json", default={}) or {}
-                    _wl_list = [x.strip().upper() for x in str(_imp_uc.get("lista_ticker_default") or "").split(",") if x.strip()]
-                    _cp_tr_uc = carica_json("cavalli_pazzi_tracker.json", default={}) or {}
-                    _sc_map_uc = dict(_cp_tr_uc.get("scuderia") or {})
-                    _ft_uc = carica_json(FONTI_TITOLI_FILE, default={}) or {}
-                    _oggi_uc = datetime.now().strftime("%Y-%m-%d")
-                    _aggiunti_pal, _aggiunti_cp = [], []
-                    for _p_uc in _prom_uc:
-                        _tk_p = _p_uc["ticker"]
-                        _cl_p = _p_uc.get("cluster_cod") or "C2_SW_CLOUD_B2B"
-                        if _p_uc["verdetto"] == "PROMOSSO_PALESTRA" and _tk_p not in _wl_list:
-                            _wl_list.append(_tk_p)
-                            _aggiunti_pal.append(_tk_p)
-                        elif _p_uc["verdetto"] == "PROMOSSO_CAVALLI" and _tk_p not in _sc_map_uc:
-                            _sc_map_uc[_tk_p] = "Batterie / Next-Gen" if "C8_" in _cl_p else "AI / Data Center"
-                            _aggiunti_cp.append(_tk_p)
-                        _c10_uc_s.registra_titolo_cluster_custom(_tk_p, _cl_p, is_surf=bool(_p_uc.get("is_surf")))
-                        _ft_uc[_tk_p] = {
-                            "fonte": "Ufficio Collocamento 1-Click",
-                            "data_inserimento": _oggi_uc,
-                            "note": _p_uc.get("motivo", ""),
-                            "aggiornato_il": _oggi_uc,
-                        }
-                    if _aggiunti_pal:
-                        _imp_uc["lista_ticker_default"] = ", ".join(_wl_list)
-                        salva_json("impostazioni.json", _imp_uc)
-                    if _aggiunti_cp:
-                        _cp_tr_uc["scuderia"] = _sc_map_uc
-                        salva_json("cavalli_pazzi_tracker.json", _cp_tr_uc)
-                    salva_json(FONTI_TITOLI_FILE, _ft_uc)
+            _sa_res = st.session_state.get("serie_a_classifica_res")
+            if isinstance(_sa_res, dict) and _sa_res.get("righe"):
+                _righe_sa = _sa_res["righe"]
+                _eccedenti_sa = [r for r in _righe_sa if r.get("stato_serie_a") == "ECCESSO_RETROCEDIBILE"]
+                _df_sa_show = pd.DataFrame([
+                    {
+                        "Cluster": r["cluster_lbl"],
+                        "Pos": f"{r['pos_cluster']}/{r['tetto_cluster']}",
+                        "Ticker": r["ticker"],
+                        "Voto": round(float(r["voto"]), 1),
+                        "WF 4A $": round(float(r["wf_netto"]), 0),
+                        "MaxDD $": round(float(r["wf_maxdd"]), 0),
+                        "Trade": int(r["wf_trade"]),
+                        "Surf20%": f"{r['surf20']:.0f}%",
+                        "Stato": r["stato_serie_a"],
+                    }
+                    for r in _righe_sa
+                ])
+                st.dataframe(_df_sa_show, use_container_width=True, hide_index=True)
+                if _eccedenti_sa:
+                    st.info(f"Trovati **{len(_eccedenti_sa)} titoli eccedenti** oltre i tetti TETTI_18 (nessun titolo aperto/protetto verra toccato).")
+                    if st.button(f"🧹 Sposta Eccedenti in Archivio Panchina ({len(_eccedenti_sa)})", type="primary", use_container_width=True, key="btn_sposta_eccedenti_sa"):
+                        _imp_sa = carica_json("impostazioni.json", default={}) or {}
+                        _wl_sa = [x.strip().upper() for x in re.split(r"[,;\s\n]+", str(_imp_sa.get("lista_ticker_default") or "")) if x.strip()]
+                        _arch_sa = carica_json("archivio_panchina.json", default={}) or {}
+                        _oggi_sa = datetime.now().strftime("%Y-%m-%d")
+                        _spostati_sa = []
+                        for _ec in _eccedenti_sa:
+                            _tk_ec = _ec["ticker"]
+                            if _tk_ec in _protetti_uc or _tk_ec not in _wl_sa:
+                                continue
+                            _wl_sa = [x for x in _wl_sa if x != _tk_ec]
+                            _arch_sa[_tk_ec] = {
+                                "ticker": _tk_ec,
+                                "cluster_cod": _ec["cluster_cod"],
+                                "cluster_lbl": _ec["cluster_lbl"],
+                                "voto": _ec["voto"],
+                                "wf_netto": _ec["wf_netto"],
+                                "wf_maxdd": _ec["wf_maxdd"],
+                                "surf20": _ec["surf20"],
+                                "data_uscita": _oggi_sa,
+                                "motivo": f"Eccedenza Serie A ({_ec['pos_cluster']}/{_ec['tetto_cluster']})",
+                            }
+                            _spostati_sa.append(_tk_ec)
+                        if _spostati_sa:
+                            _imp_sa["lista_ticker_default"] = ", ".join(_wl_sa)
+                            salva_json("impostazioni.json", _imp_sa)
+                            salva_json("archivio_panchina.json", _arch_sa)
+                            st.session_state.pop("serie_a_classifica_res", None)
+                            st.session_state.pop("stato_clusters_10_live", None)
+                            try:
+                                _get_stato_10_cluster_fallback_cached.clear()
+                            except Exception:
+                                pass
+                            st.success(f"🧹 Spostati in Archivio Panchina ({len(_spostati_sa)}): {', '.join(_spostati_sa)}")
+                            st.rerun()
+
+        with _tab_uc_ar:
+            _arch_view = carica_json("archivio_panchina.json", default={}) or {}
+            if not _arch_view:
+                st.caption("Nessun titolo attualmente in Archivio Panchina.")
+            else:
+                _rows_ar = []
+                for _tk_ar, _inf_ar in sorted(_arch_view.items()):
+                    if not isinstance(_inf_ar, dict):
+                        continue
+                    _rows_ar.append({
+                        "Ticker": _tk_ar,
+                        "Cluster": _inf_ar.get("cluster_lbl") or _inf_ar.get("cluster_cod") or "-",
+                        "Voto": _inf_ar.get("voto") if _inf_ar.get("voto") is not None else "-",
+                        "WF 4A $": f"${_inf_ar['wf_netto']:+.0f}" if isinstance(_inf_ar.get("wf_netto"), (int, float)) else "-",
+                        "Surf20%": f"{_inf_ar['surf20']:.0f}%" if isinstance(_inf_ar.get("surf20"), (int, float)) else "-",
+                        "Data Uscita": _inf_ar.get("data_uscita") or "-",
+                        "Motivo": _inf_ar.get("motivo") or "-",
+                    })
+                st.dataframe(pd.DataFrame(_rows_ar), use_container_width=True, hide_index=True)
+                _rip_sel = st.selectbox("Scegli un titolo da ripescare in Palestra", options=[r["Ticker"] for r in _rows_ar], key="sel_ripesca_panchina")
+                if st.button("♻️ Ripesca in Palestra", key="btn_ripesca_panchina", use_container_width=True):
+                    _imp_rp = carica_json("impostazioni.json", default={}) or {}
+                    _wl_rp = [x.strip().upper() for x in re.split(r"[,;\s\n]+", str(_imp_rp.get("lista_ticker_default") or "")) if x.strip()]
+                    if _rip_sel and _rip_sel not in _wl_rp:
+                        _wl_rp.append(_rip_sel)
+                        _imp_rp["lista_ticker_default"] = ", ".join(_wl_rp)
+                        salva_json("impostazioni.json", _imp_rp)
+                    _arch_view.pop(_rip_sel, None)
+                    salva_json("archivio_panchina.json", _arch_view)
                     st.session_state.pop("stato_clusters_10_live", None)
-                    st.session_state.pop("ufficio_collocamento_res", None)
-                    try:
-                        _get_stato_10_cluster_fallback_cached.clear()
-                    except Exception:
-                        pass
-                    st.success(f"✅ Inseriti — Palestra: {', '.join(_aggiunti_pal) or 'nessuno'} | Cavalli: {', '.join(_aggiunti_cp) or 'nessuno'}")
+                    st.success(f"♻️ {_rip_sel} ripescato in Palestra!")
                     st.rerun()
     ohlc_trade = {}
     _slots_open_raw = list(tracker_pal.get("slots_attivi") or [])
