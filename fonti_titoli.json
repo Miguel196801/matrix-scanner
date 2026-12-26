@@ -358,5 +358,47 @@
         "data_inserimento": "2026-12-26",
         "note": "🟢 Posto libero (7/10)",
         "aggiornato_il": "2026-12-26"
+    },
+    "STLD": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-26",
+        "note": "🟢 Posto libero (6/8)",
+        "aggiornato_il": "2026-12-26"
+    },
+    "FCX": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-26",
+        "note": "🟢 Posto libero (6/8)",
+        "aggiornato_il": "2026-12-26"
+    },
+    "VST": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-26",
+        "note": "🟢 Posto libero (8/10)",
+        "aggiornato_il": "2026-12-26"
+    },
+    "VRT": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-26",
+        "note": "🟢 Posto libero (8/10)",
+        "aggiornato_il": "2026-12-26"
+    },
+    "AVAV": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-26",
+        "note": "🐎 Promosso Cavalli (Pagella 24M VERDE)",
+        "aggiornato_il": "2026-12-26"
+    },
+    "VRNS": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-26",
+        "note": "🐎 Promosso Cavalli (Pagella 24M VERDE)",
+        "aggiornato_il": "2026-12-26"
+    },
+    "GKOS": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-26",
+        "note": "🐎 Promosso Cavalli (Pagella 24M VERDE)",
+        "aggiornato_il": "2026-12-26"
     }
 }
