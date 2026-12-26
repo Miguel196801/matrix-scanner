@@ -328,5 +328,16 @@
         "surf20": 60.0,
         "data_uscita": "2026-12-26",
         "motivo": "Sostituito da TEAM (+18.7 pt)"
+    },
+    "SQM": {
+        "ticker": "SQM",
+        "cluster_cod": "C5_MINERALI_ACCIAIO",
+        "cluster_lbl": "⛏️ C5 • Minerali & Acciaio",
+        "voto": 27.5,
+        "wf_netto": 368.17,
+        "wf_maxdd": -1919.52,
+        "surf20": 49.4,
+        "data_uscita": "2026-12-26",
+        "motivo": "Sostituito da HL (+35.7 pt)"
     }
 }
