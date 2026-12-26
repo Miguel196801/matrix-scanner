@@ -27,7 +27,8 @@
         "NTNX": "C3_CYBER",
         "GEN": "C3_CYBER",
         "HALO": "C8_HEALTH_MEDTECH",
-        "URI": "C7_SPAZIO_DRONI"
+        "URI": "C7_SPAZIO_DRONI",
+        "RCAT": "C10_SMALLCAP_UNDER10"
     },
     "surfisti": [
         "GKOS",
