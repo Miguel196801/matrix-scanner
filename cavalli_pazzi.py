@@ -1903,7 +1903,7 @@ def render_pagina_cavalli_pazzi(
     zainetto_attivo = float(stato.get("pool_minusvalenze") or 0.0)
     prossima_taglia, _, cassaforte_usd = _calcola_prossima_taglia_slot(stato)
     fisc_lbl = f"0% tasse (Zainetto Minus $ {zainetto_attivo:,.0f})" if zainetto_attivo > 0 else "Tasse 26% attive"
-    _cp_tit_h = "🐎 Stalla Virtuale — Cavalli Pazzi $ 6.000" if _demo_cp else "🐎 Stalla Virtuale — Cavalli Pazzi $ 6.000 (2 Slot Autoalimentati • Fineco USD)"
+    _cp_tit_h = "🐎 Stalla Virtuale — Cavalli Pazzi $ 6.000" if _demo_cp else "🐎 Stalla Virtuale — Cavalli Pazzi $ 6.000 (2 Slot Autoalimentati • Fineco USD) • 🎯 Benchmark 22–26: WR 54,8% • PF 1,70 • ~23 op/anno"
     _cp_sub_h = (
         f"🔒 Motore Proprietario MATRIX PRO — Regole e parametri operativi riservati &nbsp;|&nbsp; SPY: <b>{spy_s}</b> &nbsp;|&nbsp; 🌡️ <b>{_termo_lbl_cp}</b> &nbsp;|&nbsp; 🕒 <b>{agg_s}</b>"
         if _demo_cp
