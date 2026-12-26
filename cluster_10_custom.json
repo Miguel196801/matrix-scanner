@@ -1,0 +1,11 @@
+{
+    "custom_clusters": {
+        "APH": "C1_CHIP_AI",
+        "WDC": "C1_CHIP_AI",
+        "NBIS": "C1_CHIP_AI",
+        "GLW": "C1_CHIP_AI",
+        "APP": "C2_SW_CLOUD_B2B",
+        "ROST": "C2_SW_CLOUD_B2B"
+    },
+    "surfisti": []
+}
