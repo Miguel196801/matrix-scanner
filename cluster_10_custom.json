@@ -18,9 +18,20 @@
         "VRNS": "C2_SW_CLOUD_B2B",
         "GKOS": "C8_HEALTH_MEDTECH",
         "AFRM": "C9_CRYPTO_FINTECH",
-        "XYZ": "C9_CRYPTO_FINTECH"
+        "XYZ": "C9_CRYPTO_FINTECH",
+        "CR": "C7_SPAZIO_DRONI",
+        "CW": "C7_SPAZIO_DRONI",
+        "MOG-A": "C7_SPAZIO_DRONI",
+        "WWD": "C7_SPAZIO_DRONI",
+        "PH": "C7_SPAZIO_DRONI",
+        "NTNX": "C3_CYBER",
+        "GEN": "C3_CYBER",
+        "HALO": "C8_HEALTH_MEDTECH",
+        "URI": "C7_SPAZIO_DRONI"
     },
     "surfisti": [
-        "GKOS"
+        "GKOS",
+        "HALO",
+        "URI"
     ]
 }
