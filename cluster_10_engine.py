@@ -57,11 +57,11 @@ CLUSTER_10_TICKERS = {
         "TOST", "COST", "MCD", "DIS", "SBUX", "PEP", "NKE", "SHAK", "CELH", "GM", "KSPI", "ICE",
         "UI", "CLS",
     ],
-    "C3_CYBER": ["CRWD", "FTNT", "PANW", "ZS", "ATEN", "CVLT"],
+    "C3_CYBER": ["CRWD", "FTNT", "PANW", "ZS", "ATEN", "CVLT", "QLYS"],
     "C4_QUANTUM": ["IONQ", "RGTI", "QBTS"],
-    "C5_MINERALI_ACCIAIO": ["UUUU", "CCJ", "UEC", "LAC", "ALB", "FCX", "MP", "NUE", "STLD", "MT", "CLF", "VLO"],
+    "C5_MINERALI_ACCIAIO": ["UUUU", "CCJ", "UEC", "LAC", "ALB", "FCX", "MP", "NUE", "STLD", "MT", "CLF", "VLO", "ATI", "WPM"],
     "C6_ENERGIA_RETI": ["CEG", "VST", "OKLO", "SMR", "GEV", "BE", "POWL", "FIX", "BMI", "ETN", "AGX", "NVT"],
-    "C7_SPAZIO_DRONI": ["RKLB", "ASTS", "SYM", "AVAV", "BLBD", "HWM", "RDW", "MRCY", "SPCX"],
+    "C7_SPAZIO_DRONI": ["RKLB", "ASTS", "SYM", "AVAV", "BLBD", "HWM", "RDW", "MRCY", "SPCX", "HEI"],
     "C8_HEALTH_MEDTECH": [
         "LLY", "ISRG", "STVN", "TEM", "HNGE", "LMAT", "GMED", "ABT", "SYK", "RPRX", "TCMD",
         "VRTX", "RMD", "HIMS",
@@ -131,24 +131,27 @@ def is_surfista_ema20(ticker):
 
 
 def get_mappa_cluster_10_effettiva():
-    """Restituisce la mappa {cluster_cod: [tickers]} unendo quella base + cluster_10_custom.json."""
+    """Restituisce la mappa {cluster_cod: [tickers]} unendo quella base + cluster_10_custom.json (priorità alla mappa ufficiale)."""
     mappa = {k: list(v) for k, v in CLUSTER_10_TICKERS.items()}
     custom_cc = carica_custom_cluster_10().get("custom_clusters") or {}
     for tk_c, cl_c in custom_cc.items():
+        # Se il ticker è già nella mappa ufficiale, ha precedenza la mappa ufficiale (evita duplicati tra Cluster)
+        if tk_c in _TICKER_TO_CLUSTER:
+            continue
         if cl_c in mappa and tk_c not in mappa[cl_c]:
             mappa[cl_c].append(tk_c)
     return mappa
 
 
 def risolvi_cluster_10(ticker):
-    """Restituisce il codice Cluster (es. 'C3_CYBER') per un ticker (base o custom), oppure None."""
+    """Restituisce il codice Cluster (es. 'C3_CYBER') per un ticker (mappa ufficiale con priorità su custom), oppure None."""
     tk_u = str(ticker or "").strip().upper()
     if not tk_u:
         return None
+    if tk_u in _TICKER_TO_CLUSTER:
+        return _TICKER_TO_CLUSTER[tk_u]
     custom_cc = carica_custom_cluster_10().get("custom_clusters") or {}
-    if tk_u in custom_cc:
-        return custom_cc[tk_u]
-    return _TICKER_TO_CLUSTER.get(tk_u)
+    return custom_cc.get(tk_u)
 
 
 def formatta_badge_cluster_10(ticker):
