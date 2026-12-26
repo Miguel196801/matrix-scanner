@@ -9,7 +9,16 @@
         "HOOD": "C9_CRYPTO_FINTECH",
         "TEAM": "C2_SW_CLOUD_B2B",
         "GLXY": "C9_CRYPTO_FINTECH",
-        "GNRC": "C6_ENERGIA_RETI"
+        "GNRC": "C6_ENERGIA_RETI",
+        "STLD": "C5_MINERALI_ACCIAIO",
+        "FCX": "C5_MINERALI_ACCIAIO",
+        "VST": "C6_ENERGIA_RETI",
+        "VRT": "C6_ENERGIA_RETI",
+        "AVAV": "C7_SPAZIO_DRONI",
+        "VRNS": "C2_SW_CLOUD_B2B",
+        "GKOS": "C8_HEALTH_MEDTECH"
     },
-    "surfisti": []
+    "surfisti": [
+        "GKOS"
+    ]
 }
