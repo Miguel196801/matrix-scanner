@@ -1046,11 +1046,11 @@ def esamina_nuovi_titoli_ufficio_collocamento(
         net_cp = 0.0
         if _cp is not None and hasattr(_cp, "valuta_semaforo_cavallo_24m"):
             try:
-                df_cp_ind = _cp._calcola_indicatori_cavallo(df.copy())
-                pag = _cp.valuta_semaforo_cavallo_24m(df_cp_ind, taglia_slot=3000.0, comm_per_ordine=12.95)
+                pag = _cp.valuta_semaforo_cavallo_24m(tk, budget_sim=3000.0, commissione_sim=12.95)
                 if isinstance(pag, dict):
-                    sem_cp = str(pag.get("stato") or pag.get("semaforo") or "GIALLO").upper()
-                    net_cp = float(pag.get("gain_netto") or pag.get("netto_usd") or 0.0)
+                    sem_cp = str(pag.get("semaforo") or pag.get("stato") or "GIALLO").upper()
+                    _p24 = pag.get("pagella_24m") or {}
+                    net_cp = float(_p24.get("pnl_netto") or pag.get("gain_netto") or pag.get("netto_usd") or 0.0)
             except Exception:
                 pass
 
@@ -1118,6 +1118,11 @@ def esamina_nuovi_titoli_ufficio_collocamento(
                             verdetto = "RIFIUTATO_MARGINE"
                             azione_sa = "MARGINE_INSUFFICIENTE"
                             esito_sa = f"⏸️ Cluster pieno ({len(tks_cl_attuali)}/{cap_cl}): {voto_sa:.1f} vs {sost_tk} {ultimo['voto']:.1f} ({delta_sa:+.1f} < +{DELTA_SOSTITUZIONE_SERIE_A:.1f})"
+                if verdetto == "RIFIUTATO_MARGINE" and ("VERDE" in sem_cp):
+                    verdetto = "PROMOSSO_CAVALLI"
+                    recinto = "Cavalli"
+                    azione_sa = "PROMOSSO_CAVALLI"
+                    esito_sa = "🐎 Promosso Cavalli (Palestra piena • Pagella 24M VERDE)"
         elif (scudo_tn or scudo_vdm) and ("VERDE" in sem_cp or net_cp >= 150.0):
             verdetto = "PROMOSSO_CAVALLI"
             recinto = "Cavalli"
