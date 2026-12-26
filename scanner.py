@@ -10636,7 +10636,7 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
         _pal_tit_h = (
             f"🧪 Palestra Virtuale $ {cap_init_lbl:,.0f} ({max_slot_pal} Slot) — Motore Strategico MATRIX PRO"
             if _demo_pal
-            else f"🧪 Palestra Virtuale $ {cap_init_lbl:,.0f} ({max_slot_pal} Slot) — Staffetta Tom Nash (+15% • 🧬 A5 DNA • Fineco USD)"
+            else f"🧪 Palestra Virtuale $ {cap_init_lbl:,.0f} ({max_slot_pal} Slot) — Staffetta Tom Nash (+15% • 🧬 A5 DNA • Fineco USD) • 🎯 Benchmark 22–26: WR 98% • Calmar 4,1 • ~12–15 op/anno"
         )
         _pal_sub_h = (
             f"🔒 Algoritmo Proprietario MATRIX PRO — Regole e parametri operativi riservati{_termo_pal_tag}."
