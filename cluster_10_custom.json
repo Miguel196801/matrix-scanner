@@ -5,7 +5,10 @@
         "NBIS": "C1_CHIP_AI",
         "GLW": "C1_CHIP_AI",
         "APP": "C2_SW_CLOUD_B2B",
-        "ROST": "C2_SW_CLOUD_B2B"
+        "ROST": "C2_SW_CLOUD_B2B",
+        "HOOD": "C9_CRYPTO_FINTECH",
+        "TEAM": "C2_SW_CLOUD_B2B",
+        "GLXY": "C9_CRYPTO_FINTECH"
     },
     "surfisti": []
 }
