@@ -7,8 +7,27 @@ Motore condiviso dei 10 Cluster Operativi 2027 per MATRIX PRO:
 - Heatmap visiva Plotly Treemap dei 10 Cluster (pavimento minimo size >= 25)
 """
 
+import json
+import os
+import time
 import numpy as np
 import pandas as pd
+
+CLUSTER_CUSTOM_FILE = "cluster_10_custom.json"
+
+# Titoli lenti/consumi/legacy che restano visibili nella watchlist e nella Treemap,
+# ma vengono esclusi dal calcolo % > EMA 20 e RS 20gg del termometro per non sfalsare i Cluster AI/Tech
+CLUSTER_10_TERMOMETRO_ESCLUSI = {
+    "NKE", "MCD", "SBUX", "PEP", "DIS", "COST", "GM", "INTC", "TXN", "SHAK", "CELH",
+}
+
+# Rinforzo puro per il termometro Quantum (5 titoli anziché 3 per evitare salti da 33% alla volta)
+CLUSTER_10_TERMOMETRO_EXTRA = {
+    "C4_QUANTUM": ["QUBT", "LAES"],
+}
+
+# Badge base Surfisti EMA 20 (si sommano quelli salvati in cluster_10_custom.json)
+SURFISTI_DEFAULT = {"HNGE", "CVLT", "VLO", "ATEN"}
 
 # Metadati visivi dei 10 Cluster Operativi
 CLUSTER_10_META = {
@@ -57,11 +76,78 @@ for _cl_cod, _tks_cl in CLUSTER_10_TICKERS.items():
         _TICKER_TO_CLUSTER[str(_tk_cl).strip().upper()] = _cl_cod
 
 
+def _path_custom_cluster():
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), CLUSTER_CUSTOM_FILE)
+
+
+def carica_custom_cluster_10():
+    """Carica eventuali assegnazioni Cluster e badge Surfisti aggiunti da Ufficio Collocamento 1-Click."""
+    p = _path_custom_cluster()
+    if not os.path.exists(p):
+        return {"custom_clusters": {}, "surfisti": sorted(SURFISTI_DEFAULT)}
+    try:
+        with open(p, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+        if not isinstance(raw, dict):
+            return {"custom_clusters": {}, "surfisti": sorted(SURFISTI_DEFAULT)}
+        cc = {str(k).strip().upper(): str(v).strip() for k, v in (raw.get("custom_clusters") or {}).items()}
+        sf = sorted(set(SURFISTI_DEFAULT) | {str(x).strip().upper() for x in (raw.get("surfisti") or []) if str(x).strip()})
+        return {"custom_clusters": cc, "surfisti": sf}
+    except Exception:
+        return {"custom_clusters": {}, "surfisti": sorted(SURFISTI_DEFAULT)}
+
+
+def salva_custom_cluster_10(data):
+    """Salva in modo sicuro cluster_10_custom.json."""
+    try:
+        with open(_path_custom_cluster(), "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+        return True
+    except Exception:
+        return False
+
+
+def registra_titolo_cluster_custom(ticker, cluster_cod, is_surf=False):
+    """Registra dinamicamente un nuovo ticker nel suo Cluster e opzionalmente nel registro Surfisti EMA 20."""
+    tk_u = str(ticker or "").strip().upper()
+    if not tk_u or not cluster_cod:
+        return False
+    data = carica_custom_cluster_10()
+    data["custom_clusters"][tk_u] = str(cluster_cod).strip()
+    if is_surf and tk_u not in data["surfisti"]:
+        data["surfisti"].append(tk_u)
+        data["surfisti"] = sorted(set(data["surfisti"]))
+    return salva_custom_cluster_10(data)
+
+
+def is_surfista_ema20(ticker):
+    """Restituisce True se il ticker ha il badge 🏄 SURF."""
+    tk_u = str(ticker or "").strip().upper()
+    if not tk_u:
+        return False
+    if tk_u in SURFISTI_DEFAULT:
+        return True
+    return tk_u in set(carica_custom_cluster_10().get("surfisti") or [])
+
+
+def get_mappa_cluster_10_effettiva():
+    """Restituisce la mappa {cluster_cod: [tickers]} unendo quella base + cluster_10_custom.json."""
+    mappa = {k: list(v) for k, v in CLUSTER_10_TICKERS.items()}
+    custom_cc = carica_custom_cluster_10().get("custom_clusters") or {}
+    for tk_c, cl_c in custom_cc.items():
+        if cl_c in mappa and tk_c not in mappa[cl_c]:
+            mappa[cl_c].append(tk_c)
+    return mappa
+
+
 def risolvi_cluster_10(ticker):
-    """Restituisce il codice Cluster (es. 'C3_CYBER') per un ticker, oppure None."""
+    """Restituisce il codice Cluster (es. 'C3_CYBER') per un ticker (base o custom), oppure None."""
     tk_u = str(ticker or "").strip().upper()
     if not tk_u:
         return None
+    custom_cc = carica_custom_cluster_10().get("custom_clusters") or {}
+    if tk_u in custom_cc:
+        return custom_cc[tk_u]
     return _TICKER_TO_CLUSTER.get(tk_u)
 
 
@@ -96,13 +182,16 @@ def calcola_semaforo_10_cluster(ohlc_map, s_score_map=None):
             spy_ret20 = ((float(sc.iloc[-1]) / float(sc.iloc[-21])) - 1.0) * 100.0
 
     out = {}
-    for cl_cod, tks in CLUSTER_10_TICKERS.items():
+    mappa_eff = get_mappa_cluster_10_effettiva()
+    for cl_cod, tks in mappa_eff.items():
         meta = CLUSTER_10_META.get(cl_cod, {"nome": cl_cod, "emoji": "📦"})
         sopra_ema = 0
         tot = 0
         rets = []
         titoli_det = []
-        for tk in tks:
+        extra_termo = set(CLUSTER_10_TERMOMETRO_EXTRA.get(cl_cod) or [])
+        tks_calcolo = list(dict.fromkeys(list(tks) + list(extra_termo)))
+        for tk in tks_calcolo:
             df = ohlc.get(tk)
             if not isinstance(df, pd.DataFrame) or df.empty or "Close" not in df.columns:
                 continue
@@ -121,19 +210,23 @@ def calcola_semaforo_10_cluster(ohlc_map, s_score_map=None):
             s_sc_raw = s_map.get(tk)
             s_sc_val = int(s_sc_raw) if isinstance(s_sc_raw, (int, float)) and not np.isnan(s_sc_raw) else None
 
-            tot += 1
-            if is_up_ema:
-                sopra_ema += 1
-            if float(c.iloc[-21]) > 0:
-                rets.append(ret20_tk)
-            titoli_det.append({
-                "ticker": tk,
-                "var_1g_pct": var_1g,
-                "dist_ema20_pct": dist_ema20,
-                "rs20": rs20_tk,
-                "sopra_ema20": is_up_ema,
-                "s_score": s_sc_val,
-            })
+            # Nel termometro (%, RS20) esclude i titoli consumi/lenti/legacy per confronto mele-con-mele
+            if tk not in CLUSTER_10_TERMOMETRO_ESCLUSI:
+                tot += 1
+                if is_up_ema:
+                    sopra_ema += 1
+                if float(c.iloc[-21]) > 0:
+                    rets.append(ret20_tk)
+            # Nella Treemap restano visibili tutti i titoli propri del Cluster
+            if tk in tks:
+                titoli_det.append({
+                    "ticker": tk,
+                    "var_1g_pct": var_1g,
+                    "dist_ema20_pct": dist_ema20,
+                    "rs20": rs20_tk,
+                    "sopra_ema20": is_up_ema,
+                    "s_score": s_sc_val,
+                })
 
         # Ordina i titoli dal più caldo al più freddo
         titoli_det.sort(key=lambda x: (1 if x["sopra_ema20"] else 0, x["rs20"], x["dist_ema20_pct"]), reverse=True)
@@ -166,11 +259,12 @@ def calcola_semaforo_10_cluster(ohlc_map, s_score_map=None):
 
 def rileva_doppio_minimo_wdb(df):
     """
-    Rilevatore oggettivo puramente informativo di Uscita da Doppio Minimo (W-DB) sull'ultima seduta:
-    - Due minimi negli ultimi 60gg distanti 8..35 sedute entro +/- 3.5%
+    Rilevatore oggettivo puramente informativo di Uscita da Doppio Minimo (W-DB) tarato sul punto d'oro:
+    - 2° minimo fresco: tra 2 e 10 sedute fa (non più 20)
+    - 1° minimo tra 8..35 sedute prima del 2° minimo (allineati entro +/- 3.5%)
     - Neckline centrale >= +8% sopra min(Min1, Min2)
     - Volume medio attorno a Min2 inferiore a Min1
-    - Prezzo attuale tra -0.5*ATR14 e +1.0*ATR14 attorno a Neckline o EMA20
+    - Prezzo appena sopra la EMA 10 verde (0% .. +4.5%), mai già tirato contro la MA 50
     """
     try:
         if not isinstance(df, pd.DataFrame) or len(df) < 62:
@@ -182,15 +276,9 @@ def rileva_doppio_minimo_wdb(df):
         c_now = float(closes[-1])
         if c_now <= 0 or np.isnan(c_now):
             return False
-        tr = np.maximum(
-            highs[1:] - lows[1:],
-            np.maximum(np.abs(highs[1:] - closes[:-1]), np.abs(lows[1:] - closes[:-1])),
-        )
-        atr14 = float(np.nanmean(tr[-14:])) if len(tr) >= 14 else c_now * 0.03
-        if atr14 <= 0 or np.isnan(atr14):
-            return False
-        i2_rel = int(np.argmin(lows[-20:-1]))
-        i2 = len(lows) - 20 + i2_rel
+        # Finestra stretta 2..10 sedute fa per il 2° minimo
+        i2_rel = int(np.argmin(lows[-11:-1]))
+        i2 = len(lows) - 11 + i2_rel
         if i2 < 12:
             return False
         start1 = max(2, i2 - 35)
@@ -208,10 +296,11 @@ def rileva_doppio_minimo_wdb(df):
         v2 = float(np.nanmean(vols[max(0, i2 - 2) : i2 + 3]))
         if v2 >= v1:
             return False
-        ema20 = float(pd.Series(closes).ewm(span=20, adjust=False).mean().iloc[-1])
-        in_neck = (neck - 0.5 * atr14) <= c_now <= (neck + 1.0 * atr14)
-        in_ema = (ema20 - 0.5 * atr14) <= c_now <= (ema20 + 1.0 * atr14) and c_now >= min2 * 1.04
-        return bool(in_neck or in_ema)
+        ema10 = float(pd.Series(closes).ewm(span=10, adjust=False).mean().iloc[-1])
+        if ema10 <= 0:
+            return False
+        dist_ema10 = (c_now / ema10) - 1.0
+        return bool(0.0 <= dist_ema10 <= 0.045 and c_now >= min2 * 1.02)
     except Exception:
         return False
 
@@ -384,7 +473,7 @@ def scarica_stato_10_cluster_veloce(s_score_map=None):
     try:
         import yfinance as yf
 
-        tks = sorted(set(_TICKER_TO_CLUSTER.keys()) | {"SPY"})
+        tks = sorted(set(k for lst in get_mappa_cluster_10_effettiva().values() for k in lst) | {"SPY"})
         if not tks:
             return {}
         raw = yf.download(
@@ -409,3 +498,278 @@ def scarica_stato_10_cluster_veloce(s_score_map=None):
         return calcola_semaforo_10_cluster(ohlc_map, s_score_map=s_score_map)
     except Exception:
         return {}
+
+
+def classifica_cluster_10_da_info(ticker, info, prezzo=0.0):
+    """
+    Assegna automaticamente il codice Cluster (C1..C10) a un nuovo ticker
+    usando prezzo, sector, industry e shortName da Yahoo Finance.
+    """
+    tk_u = str(ticker or "").strip().upper()
+    esist = risolvi_cluster_10(tk_u)
+    if esist:
+        return esist
+    p_val = float(prezzo or 0.0)
+    if 0.0 < p_val < 10.0:
+        return "C10_SMALLCAP_UNDER10"
+    inf = info if isinstance(info, dict) else {}
+    txt = " ".join([
+        str(inf.get("sector") or ""),
+        str(inf.get("industry") or ""),
+        str(inf.get("shortName") or ""),
+    ]).lower()
+    if any(k in txt for k in ("cyber", "security", "identity", "firewall")):
+        return "C3_CYBER"
+    if "quantum" in txt:
+        return "C4_QUANTUM"
+    if any(k in txt for k in ("semiconductor", "chip", "memory", "data center", "computer hardware", "electronic components")):
+        return "C1_CHIP_AI"
+    if any(k in txt for k in ("uranium", "lithium", "steel", "copper", "mining", "metal", "oil", "refin", "materials")):
+        return "C5_MINERALI_ACCIAIO"
+    if any(k in txt for k in ("nuclear", "electric", "power", "grid", "fuel cell", "utilities", "energy equipment")):
+        return "C6_ENERGIA_RETI"
+    if any(k in txt for k in ("aerospace", "defense", "drone", "space", "satellite", "robot", "automation")):
+        return "C7_SPAZIO_DRONI"
+    if any(k in txt for k in ("health", "medical", "surgical", "diagnostic", "biotech", "pharma", "life sciences")):
+        return "C8_HEALTH_MEDTECH"
+    if any(k in txt for k in ("crypto", "bitcoin", "fintech", "capital markets", "payment", "blockchain", "broker")):
+        return "C9_CRYPTO_FINTECH"
+    return "C2_SW_CLOUD_B2B"
+
+
+def _calcola_s_score_ufficio(info):
+    """Calcola uno S-Score 0-100 rapido dai fondamentali .info."""
+    if not isinstance(info, dict) or not info:
+        return 50
+    score = 50
+    rev_g = info.get("revenueGrowth")
+    earn_g = info.get("earningsGrowth")
+    op_m = info.get("operatingMargins")
+    roe = info.get("returnOnEquity")
+    fcf = info.get("freeCashflow")
+    cash = info.get("totalCash")
+    debt = info.get("totalDebt")
+    fpe = info.get("forwardPE")
+    if isinstance(rev_g, (int, float)):
+        score += 15 if rev_g >= 0.25 else (10 if rev_g >= 0.12 else (5 if rev_g >= 0.05 else (-10 if rev_g < -0.05 else 0)))
+    if isinstance(earn_g, (int, float)):
+        score += 12 if earn_g >= 0.25 else (7 if earn_g >= 0.10 else (-8 if earn_g < -0.10 else 0))
+    if isinstance(op_m, (int, float)):
+        score += 10 if op_m >= 0.20 else (6 if op_m >= 0.10 else (-10 if op_m < 0 else 0))
+    if isinstance(roe, (int, float)):
+        score += 7 if roe >= 0.20 else (3 if roe >= 0.10 else (-5 if roe < 0 else 0))
+    if isinstance(fcf, (int, float)):
+        score += 6 if fcf > 0 else (-6 if fcf < 0 else 0)
+    if isinstance(cash, (int, float)) and isinstance(debt, (int, float)):
+        score += 5 if cash > debt else (-4 if (debt > 0 and cash < debt * 0.2) else 0)
+    if isinstance(fpe, (int, float)) and 0 < fpe < 35:
+        score += 4
+    return int(max(0, min(100, round(score))))
+
+
+def esamina_nuovi_titoli_ufficio_collocamento(tickers_list, wl_palestra_set=None, scuderia_cavalli_set=None):
+    """
+    Esamina 1 o più ticker USA per l'Ufficio Collocamento 1-Click:
+    - Controlla duplicati (se già in Palestra o Cavalli non fa nulla)
+    - Scarica OHLC 2y + SPY (1 batch) + fondamentali .info (sequenziale con 1 retry)
+    - Valuta Scudo Tom Nash, S-Score, Scudo Via di Mezzo, Surf EMA 20 % e Pagella Cavalli 24M
+    - Assegna automaticamente il Cluster (C1..C10) e il verdetto finale
+    """
+    import yfinance as yf
+    try:
+        import staffetta_tom_nash as _stn
+    except Exception:
+        _stn = None
+    try:
+        import cavalli_pazzi as _cp
+    except Exception:
+        _cp = None
+
+    wl_pal = {str(x).strip().upper() for x in (wl_palestra_set or set()) if str(x).strip()}
+    sc_cp = {str(x).strip().upper() for x in (scuderia_cavalli_set or set()) if str(x).strip()}
+
+    richiesti = []
+    visti = set()
+    for t_raw in (tickers_list or []):
+        tk = str(t_raw or "").strip().upper().lstrip("$")
+        if tk and tk not in visti:
+            visti.add(tk)
+            richiesti.append(tk)
+
+    risultati = []
+    nuovi_da_testare = []
+    for tk in richiesti:
+        dove = []
+        if tk in wl_pal:
+            dove.append("Palestra")
+        if tk in sc_cp:
+            dove.append("Cavalli")
+        if dove:
+            risultati.append({
+                "ticker": tk,
+                "stato": "GIA_PRESENTE",
+                "verdetto": "GIA_PRESENTE",
+                "recinto": " + ".join(dove),
+                "cluster_cod": risolvi_cluster_10(tk) or "",
+                "cluster_lbl": formatta_badge_cluster_10(tk) or "-",
+                "prezzo": 0.0,
+                "s_score": None,
+                "surf_ema20_pct": None,
+                "is_surf": is_surfista_ema20(tk),
+                "motivo": f"Già presente in {' e '.join(dove)} — nessuna modifica.",
+            })
+        else:
+            nuovi_da_testare.append(tk)
+
+    if not nuovi_da_testare:
+        return risultati
+
+    # Batch OHLC 2y + SPY
+    tks_dl = sorted(set(nuovi_da_testare) | {"SPY"})
+    ohlc_map = {}
+    try:
+        raw = yf.download(
+            tks_dl if len(tks_dl) > 1 else tks_dl[0],
+            period="2y",
+            interval="1d",
+            group_by="ticker" if len(tks_dl) > 1 else "column",
+            threads=True,
+            progress=False,
+            auto_adjust=False,
+        )
+        if raw is not None and not raw.empty:
+            if isinstance(raw.columns, pd.MultiIndex):
+                lvl0 = set(raw.columns.get_level_values(0))
+                for tk in tks_dl:
+                    if tk in lvl0:
+                        sub = raw[tk].dropna(subset=["Open", "High", "Low", "Close", "Volume"]).copy()
+                        if not sub.empty:
+                            if getattr(sub.index, "tz", None) is not None:
+                                sub.index = sub.index.tz_localize(None)
+                            ohlc_map[tk] = sub
+            elif len(tks_dl) == 1:
+                sub = raw.dropna(subset=["Open", "High", "Low", "Close", "Volume"]).copy()
+                if not sub.empty:
+                    ohlc_map[tks_dl[0]] = sub
+    except Exception:
+        pass
+
+    df_spy = ohlc_map.get("SPY")
+
+    for tk in nuovi_da_testare:
+        df = ohlc_map.get(tk)
+        if df is None or len(df) < 30:
+            risultati.append({
+                "ticker": tk,
+                "stato": "ERRORE",
+                "verdetto": "SCARTATO",
+                "recinto": "-",
+                "cluster_cod": "",
+                "cluster_lbl": "-",
+                "prezzo": 0.0,
+                "s_score": None,
+                "surf_ema20_pct": None,
+                "is_surf": False,
+                "motivo": "Dati storici Yahoo insufficienti (< 30 sedute).",
+            })
+            continue
+
+        prezzo = round(float(df["Close"].iloc[-1]), 2)
+        inf = {}
+        for tent in range(2):
+            try:
+                inf = yf.Ticker(tk).info or {}
+                if isinstance(inf, dict) and len(inf) > 3:
+                    break
+            except Exception:
+                inf = {}
+            if tent == 0:
+                time.sleep(0.8)
+        time.sleep(0.35)
+
+        s_score = _calcola_s_score_ufficio(inf)
+        scudo_tn = False
+        if _stn is not None and hasattr(_stn, "valuta_fondamentali_tom_nash_standalone"):
+            try:
+                scudo_tn = bool(_stn.valuta_fondamentali_tom_nash_standalone(inf, s_score=s_score).get("scudo_tom_nash"))
+            except Exception:
+                scudo_tn = False
+
+        rev_g = inf.get("revenueGrowth")
+        fcf = inf.get("freeCashflow")
+        cash = inf.get("totalCash")
+        rev_ok = isinstance(rev_g, (int, float)) and rev_g >= 0.25
+        if isinstance(fcf, (int, float)) and fcf >= 0:
+            runway_ok = True
+        elif isinstance(fcf, (int, float)) and fcf < 0 and isinstance(cash, (int, float)):
+            runway_ok = ((cash / abs(fcf)) * 12.0) >= 18.0
+        else:
+            runway_ok = False
+        sma50_ok = False
+        if len(df) >= 62:
+            s50 = df["Close"].rolling(50).mean()
+            sma50_ok = bool(float(df["Close"].iloc[-1]) > float(s50.iloc[-1]) and float(s50.iloc[-1]) > float(s50.iloc[-11]))
+        scudo_vdm = bool(rev_ok and runway_ok and sma50_ok)
+
+        # Surf EMA 20 % ultimi 12 mesi a Borsa sana (SPY >= SMA 50)
+        surf_pct = None
+        try:
+            if df_spy is not None and len(df_spy) >= 60 and len(df) >= 60:
+                c = pd.to_numeric(df["Close"], errors="coerce")
+                e20 = c.ewm(span=20, adjust=False).mean()
+                sc = pd.to_numeric(df_spy["Close"], errors="coerce")
+                s50_spy = sc.rolling(50).mean()
+                j = pd.DataFrame({"c": c, "e20": e20, "spy": sc, "s50": s50_spy}).dropna().tail(252)
+                bs = j[j["spy"] >= j["s50"]]
+                if len(bs) >= 20:
+                    surf_pct = round(float((bs["c"] > bs["e20"]).mean() * 100.0), 1)
+        except Exception:
+            surf_pct = None
+        is_surf = bool(surf_pct is not None and surf_pct >= 75.0)
+
+        # Pagella Cavalli 24M
+        sem_cp = "GIALLO"
+        net_cp = 0.0
+        if _cp is not None and hasattr(_cp, "valuta_semaforo_cavallo_24m"):
+            try:
+                df_cp_ind = _cp._calcola_indicatori_cavallo(df.copy())
+                pag = _cp.valuta_semaforo_cavallo_24m(df_cp_ind, taglia_slot=3000.0, comm_per_ordine=12.95)
+                if isinstance(pag, dict):
+                    sem_cp = str(pag.get("stato") or pag.get("semaforo") or "GIALLO").upper()
+                    net_cp = float(pag.get("gain_netto") or pag.get("netto_usd") or 0.0)
+            except Exception:
+                pass
+
+        cl_cod = classifica_cluster_10_da_info(tk, inf, prezzo)
+        meta_cl = CLUSTER_10_META.get(cl_cod) or {}
+        cl_lbl = f"{meta_cl.get('emoji', '📦')} {cl_cod.split('_', 1)[0]} • {meta_cl.get('nome', cl_cod)}"
+
+        # Verdetto oggettivo
+        if scudo_tn and s_score >= 70 and 0 < prezzo <= 987.05:
+            verdetto = "PROMOSSO_PALESTRA"
+            recinto = "Palestra"
+            motivo = f"Scudo Tom Nash ON • S-Score {s_score}/100 • Prezzo ${prezzo:.2f}"
+        elif (scudo_tn or scudo_vdm) and ("VERDE" in sem_cp or net_cp >= 150.0):
+            verdetto = "PROMOSSO_CAVALLI"
+            recinto = "Cavalli"
+            motivo = f"Scudo {'TN' if scudo_tn else 'VdM'} ON • Pagella 24M {sem_cp} (${net_cp:+.0f})"
+        else:
+            verdetto = "SCARTATO"
+            recinto = "-"
+            motivo = f"S-Score {s_score}/100 • TN={'SI' if scudo_tn else 'NO'} • VdM={'SI' if scudo_vdm else 'NO'} • Pagella CP {sem_cp}"
+
+        risultati.append({
+            "ticker": tk,
+            "stato": "NUOVO",
+            "verdetto": verdetto,
+            "recinto": recinto,
+            "cluster_cod": cl_cod,
+            "cluster_lbl": cl_lbl,
+            "prezzo": prezzo,
+            "s_score": s_score,
+            "surf_ema20_pct": surf_pct,
+            "is_surf": is_surf,
+            "motivo": motivo,
+        })
+
+    return risultati

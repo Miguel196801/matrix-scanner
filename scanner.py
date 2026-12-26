@@ -10735,6 +10735,88 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                     st.rerun()
         except Exception as _e_tm_pal:
             st.warning(f"⚠️ Errore visualizzazione Mappa Termica: {_e_tm_pal}")
+
+    # 🏢 Ufficio Collocamento 1-Click (singolo ticker o lista separata da virgola)
+    with st.expander("🏢 Ufficio Collocamento 1-Click (Esamina & Aggiungi Nuovi Titoli)", expanded=False):
+        _in_uc_raw = st.text_input(
+            "Digita uno o più ticker USA separati da virgola (es. OKTA, RBRK, HAE, SQM)",
+            key="in_ufficio_collocamento_tks",
+        )
+        if st.button("🔍 Esamina Titoli", key="btn_esamina_ufficio_collocamento", use_container_width=True):
+            _tks_uc = [x.strip().upper() for x in str(_in_uc_raw or "").replace(";", ",").split(",") if x.strip()]
+            if not _tks_uc:
+                st.warning("Inserisci almeno un ticker valido.")
+            else:
+                with st.spinner("Esame fondamentali, Scudo Tom Nash, Surf EMA 20 e Pagella 24M in corso..."):
+                    import cluster_10_engine as _c10_uc
+                    _wl_pal_set = {
+                        x.strip().upper()
+                        for x in re.split(r"[,;\s\n]+", str((impostazioni or {}).get("lista_ticker_default") or ""))
+                        if x.strip()
+                    }
+                    _cp_st_uc = carica_json("cavalli_pazzi_tracker.json", default={}) or {}
+                    _sc_cp_set = {str(k).strip().upper() for k in (_cp_st_uc.get("scuderia") or {}).keys()}
+                    st.session_state["ufficio_collocamento_res"] = _c10_uc.esamina_nuovi_titoli_ufficio_collocamento(
+                        _tks_uc,
+                        wl_palestra_set=_wl_pal_set,
+                        scuderia_cavalli_set=_sc_cp_set,
+                    )
+        _uc_res = st.session_state.get("ufficio_collocamento_res") or []
+        if _uc_res:
+            _rows_uc = []
+            for _it_uc in _uc_res:
+                _rows_uc.append({
+                    "Ticker": _it_uc.get("ticker"),
+                    "Verdetto": _it_uc.get("verdetto"),
+                    "Recinto": _it_uc.get("recinto"),
+                    "Cluster": _it_uc.get("cluster_lbl"),
+                    "S-Score": _it_uc.get("s_score") if _it_uc.get("s_score") is not None else "-",
+                    "Surf20%": f"{_it_uc['surf_ema20_pct']:.0f}%" if _it_uc.get("surf_ema20_pct") is not None else "-",
+                    "Motivo": _it_uc.get("motivo"),
+                })
+            st.dataframe(pd.DataFrame(_rows_uc), use_container_width=True, hide_index=True)
+            _prom_uc = [x for x in _uc_res if x.get("verdetto") in ("PROMOSSO_PALESTRA", "PROMOSSO_CAVALLI")]
+            if _prom_uc:
+                if st.button(f"✅ Conferma e Inserisci i Promossi ({len(_prom_uc)})", type="primary", use_container_width=True, key="btn_conferma_ufficio_collocamento"):
+                    import cluster_10_engine as _c10_uc_s
+                    _imp_uc = carica_json("impostazioni.json", default={}) or {}
+                    _wl_list = [x.strip().upper() for x in str(_imp_uc.get("lista_ticker_default") or "").split(",") if x.strip()]
+                    _cp_tr_uc = carica_json("cavalli_pazzi_tracker.json", default={}) or {}
+                    _sc_map_uc = dict(_cp_tr_uc.get("scuderia") or {})
+                    _ft_uc = carica_json(FONTI_TITOLI_FILE, default={}) or {}
+                    _oggi_uc = datetime.now().strftime("%Y-%m-%d")
+                    _aggiunti_pal, _aggiunti_cp = [], []
+                    for _p_uc in _prom_uc:
+                        _tk_p = _p_uc["ticker"]
+                        _cl_p = _p_uc.get("cluster_cod") or "C2_SW_CLOUD_B2B"
+                        if _p_uc["verdetto"] == "PROMOSSO_PALESTRA" and _tk_p not in _wl_list:
+                            _wl_list.append(_tk_p)
+                            _aggiunti_pal.append(_tk_p)
+                        elif _p_uc["verdetto"] == "PROMOSSO_CAVALLI" and _tk_p not in _sc_map_uc:
+                            _sc_map_uc[_tk_p] = "Batterie / Next-Gen" if "C8_" in _cl_p else "AI / Data Center"
+                            _aggiunti_cp.append(_tk_p)
+                        _c10_uc_s.registra_titolo_cluster_custom(_tk_p, _cl_p, is_surf=bool(_p_uc.get("is_surf")))
+                        _ft_uc[_tk_p] = {
+                            "fonte": "Ufficio Collocamento 1-Click",
+                            "data_inserimento": _oggi_uc,
+                            "note": _p_uc.get("motivo", ""),
+                            "aggiornato_il": _oggi_uc,
+                        }
+                    if _aggiunti_pal:
+                        _imp_uc["lista_ticker_default"] = ", ".join(_wl_list)
+                        salva_json("impostazioni.json", _imp_uc)
+                    if _aggiunti_cp:
+                        _cp_tr_uc["scuderia"] = _sc_map_uc
+                        salva_json("cavalli_pazzi_tracker.json", _cp_tr_uc)
+                    salva_json(FONTI_TITOLI_FILE, _ft_uc)
+                    st.session_state.pop("stato_clusters_10_live", None)
+                    st.session_state.pop("ufficio_collocamento_res", None)
+                    try:
+                        _get_stato_10_cluster_fallback_cached.clear()
+                    except Exception:
+                        pass
+                    st.success(f"✅ Inseriti — Palestra: {', '.join(_aggiunti_pal) or 'nessuno'} | Cavalli: {', '.join(_aggiunti_cp) or 'nessuno'}")
+                    st.rerun()
     ohlc_trade = {}
     _slots_open_raw = list(tracker_pal.get("slots_attivi") or [])
     if (not _slots_open_raw) and isinstance(tracker_pal.get("trade_attivo"), dict) and tracker_pal["trade_attivo"].get("ticker"):
@@ -11045,7 +11127,17 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                     "font-weight:800; padding:1px 7px; border-radius:6px; font-size:0.74rem;'>📐 W-DB</span>"
                     if cand.get("badge_wdb") else ""
                 )
-                elite_pill = elite_pill + _cl_pill_p + _wdb_pill_p
+                _surf_pill_p = ""
+                try:
+                    import cluster_10_engine as _c10_sf
+                    if _c10_sf.is_surfista_ema20(cand.get("ticker")):
+                        _surf_pill_p = (
+                            " &nbsp;<span style='background:#0F766E; color:#CCFBF1; border:1px solid #14B8A6; "
+                            "font-weight:800; padding:1px 7px; border-radius:6px; font-size:0.74rem;'>🏄 SURF</span>"
+                        )
+                except Exception:
+                    _surf_pill_p = ""
+                elite_pill = elite_pill + _cl_pill_p + _wdb_pill_p + _surf_pill_p
                 _tk_p_u = str(cand.get("ticker", "")).strip().upper()
                 _lv_p = (_live_panch_map.get(_tk_p_u) or {}) if isinstance(_live_panch_map, dict) else {}
                 _p_live_p = float(_lv_p.get("prezzo_nat")) if (_lv_p.get("prezzo_nat") is not None) else None
