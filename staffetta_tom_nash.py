@@ -768,6 +768,7 @@ def valuta_staffetta_tom_nash(
                 "giorni_utili": int(gg_ut) if gg_ut is not None else None,
                 "cluster_10": _cl_tk_pal,
                 "badge_wdb": bool(_c10.rileva_doppio_minimo_wdb(d)) if _c10 is not None else False,
+                "is_surf": bool(_c10.is_surfista_ema20(tk)) if (_c10 is not None and hasattr(_c10, "is_surfista_ema20")) else False,
                 # Alias retrocompatibili per eventuali componenti legacy
                 "max_entry_nat": round(p_now * 1.03, 2),
                 "stop_nat": 0.0,
@@ -801,7 +802,14 @@ def valuta_staffetta_tom_nash(
                 "motivo": ev_a5["motivo_attesa"] or "In sconto reale — attende candela verde sopra EMA 10",
             })
 
-    campioni.sort(key=lambda x: (-x["score_raw"], -x["s_score"], x["ticker"]))
+    # Bonus moderato solo per l'ordinamento della coda: +6 pt SURF + +6 pt W-DB (max +12 pt)
+    campioni.sort(
+        key=lambda x: (
+            -(float(x["score_raw"]) + (6.0 if x.get("is_surf") else 0.0) + (6.0 if x.get("badge_wdb") else 0.0)),
+            -x["s_score"],
+            x["ticker"],
+        )
+    )
     in_avvicinamento.sort(key=lambda x: (-x["rampa_score"], -x["s_score"], x["ticker"]))
 
     campione_top = campioni[0] if campioni else None
