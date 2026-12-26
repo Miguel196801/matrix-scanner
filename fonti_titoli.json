@@ -412,5 +412,59 @@
         "data_inserimento": "2026-12-26",
         "note": "🟢 Posto libero (3/5)",
         "aggiornato_il": "2026-12-26"
+    },
+    "CR": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-26",
+        "note": "🟢 Posto libero (3/8)",
+        "aggiornato_il": "2026-12-26"
+    },
+    "CW": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-26",
+        "note": "🟢 Posto libero (3/8)",
+        "aggiornato_il": "2026-12-26"
+    },
+    "MOG-A": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-26",
+        "note": "🟢 Posto libero (3/8)",
+        "aggiornato_il": "2026-12-26"
+    },
+    "WWD": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-26",
+        "note": "🟢 Posto libero (3/8)",
+        "aggiornato_il": "2026-12-26"
+    },
+    "PH": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-26",
+        "note": "🟢 Posto libero (3/8)",
+        "aggiornato_il": "2026-12-26"
+    },
+    "NTNX": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-26",
+        "note": "🟢 Posto libero (6/8)",
+        "aggiornato_il": "2026-12-26"
+    },
+    "GEN": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-26",
+        "note": "🟢 Posto libero (6/8)",
+        "aggiornato_il": "2026-12-26"
+    },
+    "HALO": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-26",
+        "note": "🟢 Posto libero (7/8)",
+        "aggiornato_il": "2026-12-26"
+    },
+    "URI": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-26",
+        "note": "🐎 Promosso Cavalli (Pagella 24M VERDE)",
+        "aggiornato_il": "2026-12-26"
     }
 }
