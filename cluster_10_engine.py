@@ -76,7 +76,7 @@ CLUSTER_10_TICKERS = {
     "C3_CYBER": ["CRWD", "FTNT", "PANW", "ZS", "ATEN", "CVLT", "QLYS"],
     "C4_QUANTUM": ["IONQ", "RGTI", "QBTS"],
     "C5_MINERALI_ACCIAIO": ["UUUU", "CCJ", "UEC", "LAC", "ALB", "FCX", "MP", "NUE", "STLD", "MT", "CLF", "VLO", "ATI", "WPM", "SQM"],
-    "C6_ENERGIA_RETI": ["CEG", "VST", "OKLO", "SMR", "GEV", "BE", "POWL", "FIX", "BMI", "ETN", "AGX", "NVT"],
+    "C6_ENERGIA_RETI": ["CEG", "VST", "OKLO", "SMR", "GEV", "BE", "POWL", "FIX", "BMI", "ETN", "AGX", "NVT", "GNRC"],
     "C7_SPAZIO_DRONI": ["RKLB", "ASTS", "SYM", "AVAV", "BLBD", "HWM", "RDW", "MRCY", "SPCX", "HEI"],
     "C8_HEALTH_MEDTECH": [
         "LLY", "ISRG", "STVN", "TEM", "HNGE", "LMAT", "GMED", "ABT", "SYK", "RPRX", "TCMD",
