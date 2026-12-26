@@ -317,5 +317,16 @@
         "surf20": 31.2,
         "data_uscita": "2026-12-26",
         "motivo": "Eccedenza Serie A (35/18)"
+    },
+    "GOOGL": {
+        "ticker": "GOOGL",
+        "cluster_cod": "C2_SW_CLOUD_B2B",
+        "cluster_lbl": "☁️ C2 • SW, Cloud & B2B",
+        "voto": 37.1,
+        "wf_netto": 274.37,
+        "wf_maxdd": -196.42,
+        "surf20": 60.0,
+        "data_uscita": "2026-12-26",
+        "motivo": "Sostituito da TEAM (+18.7 pt)"
     }
 }
