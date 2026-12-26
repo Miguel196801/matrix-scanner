@@ -42,11 +42,10 @@
         "aggiornato_il": "2026-12-13"
     },
     "APH": {
-        "fonte": "Screening MATRIX",
-        "data_inserimento": "2026-12-13",
-        "prezzo_inserimento_usd": 74.54,
-        "note": "Promosso Palestra Torneo 128 Fortezze (S-Score 70, DNA 9.1%, 100% WR 2025+2026)",
-        "aggiornato_il": "2026-12-13"
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-26",
+        "note": "🐎 Promosso Cavalli (Palestra piena • Pagella 24M VERDE)",
+        "aggiornato_il": "2026-12-26"
     },
     "CDNS": {
         "fonte": "Screening MATRIX",
@@ -217,10 +216,10 @@
         "aggiornato_il": "2026-12-25"
     },
     "ROST": {
-        "fonte": "Ufficio Collocamento 2027",
-        "data_inserimento": "2026-12-25",
-        "note": "Promosso Palestra (C2 SW/Cloud/B2B, S-Score 85, +$1.152 5Y)",
-        "aggiornato_il": "2026-12-25"
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-26",
+        "note": "🐎 Promosso Cavalli (Palestra piena • Pagella 24M VERDE)",
+        "aggiornato_il": "2026-12-26"
     },
     "MANH": {
         "fonte": "Ufficio Collocamento 2027",
@@ -310,6 +309,30 @@
         "fonte": "Ufficio Collocamento 1-Click",
         "data_inserimento": "2026-12-26",
         "note": "Scudo Tom Nash ON • S-Score 100/100 • Prezzo $48.90",
+        "aggiornato_il": "2026-12-26"
+    },
+    "WDC": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-26",
+        "note": "🐎 Promosso Cavalli (Palestra piena • Pagella 24M VERDE)",
+        "aggiornato_il": "2026-12-26"
+    },
+    "NBIS": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-26",
+        "note": "🐎 Promosso Cavalli (Pagella 24M VERDE)",
+        "aggiornato_il": "2026-12-26"
+    },
+    "GLW": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-26",
+        "note": "🐎 Promosso Cavalli (Palestra piena • Pagella 24M VERDE)",
+        "aggiornato_il": "2026-12-26"
+    },
+    "APP": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-26",
+        "note": "🐎 Promosso Cavalli (Palestra piena • Pagella 24M VERDE)",
         "aggiornato_il": "2026-12-26"
     }
 }
