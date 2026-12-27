@@ -29,11 +29,13 @@
         "HALO": "C8_HEALTH_MEDTECH",
         "URI": "C7_SPAZIO_DRONI",
         "RCAT": "C10_SMALLCAP_UNDER10",
-        "HL": "C5_MINERALI_ACCIAIO"
+        "HL": "C5_MINERALI_ACCIAIO",
+        "RPRX": "C8_HEALTH_MEDTECH"
     },
     "surfisti": [
         "GKOS",
         "HALO",
+        "RPRX",
         "URI"
     ]
 }
