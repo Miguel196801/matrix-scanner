@@ -8,7 +8,7 @@
             "stato": "APERTO",
             "data_segnale": "2026-12-27",
             "prezzo_segnale": 247.49,
-            "prezzo_attuale": 247.49,
+            "prezzo_attuale": 243.21,
             "trigger_y": 247.49,
             "stop_loss": 227.73,
             "target": 287.0,
@@ -18,7 +18,7 @@
             "motivazione": "⏳ PRE-BREAKOUT (In Preparazione) — Flat Base (Confidenza 83%, R/R 1:2.00). Base piatta ordinata (escursione 7.3%) sopra supporti chiave",
             "simbolo": "$",
             "data_chiusura": "",
-            "rendimento_pct": 0.0
+            "rendimento_pct": -1.73
         }
     ],
     "chiusi": [
