@@ -52,12 +52,11 @@
         "VRNS": "AI / Data Center",
         "GKOS": "Batterie / Next-Gen",
         "URI": "AI / Data Center",
-        "RCAT": "AI / Data Center",
-        "RPRX": "Batterie / Next-Gen"
+        "RCAT": "AI / Data Center"
     },
     "ultima_data_eod": "2026-12-24",
     "ultima_revisione_semestre": "",
-    "aggiornato_il": "27/12/2026 20:39",
+    "aggiornato_il": "27/12/2026 20:46",
     "radar_eod": {
         "spy_stato": "VERDE (VIX 14.8)",
         "termometro_watchlist": {
@@ -748,7 +747,7 @@
                 "Stato": "⚪ Sopra SMA10"
             }
         ],
-        "aggiornato_il": "27/12/2026 20:39"
+        "aggiornato_il": "27/12/2026 20:46"
     },
     "zavorre_2027_rimosse": true,
     "upgrade_2027_a1": true,
