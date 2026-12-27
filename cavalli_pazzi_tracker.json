@@ -52,26 +52,25 @@
         "VRNS": "AI / Data Center",
         "GKOS": "Batterie / Next-Gen",
         "URI": "AI / Data Center",
-        "RCAT": "AI / Data Center",
-        "RPRX": "Batterie / Next-Gen"
+        "RCAT": "AI / Data Center"
     },
     "ultima_data_eod": "2026-12-24",
     "ultima_revisione_semestre": "",
-    "aggiornato_il": "25/12/2026 21:37",
+    "aggiornato_il": "27/12/2026 20:39",
     "radar_eod": {
         "spy_stato": "VERDE (VIX 14.8)",
         "termometro_watchlist": {
             "disponibile": true,
-            "n_validi": 89,
-            "n_sopra_sma50": 45,
-            "pct_oggi": 50.6,
+            "n_validi": 42,
+            "n_sopra_sma50": 20,
+            "pct_oggi": 47.6,
             "pct_ma10": 36.4,
-            "n_sconto_15": 52,
-            "n_crollo_25": 34,
+            "n_sconto_15": 31,
+            "n_crollo_25": 26,
             "soglia_gelo": 30.0,
             "in_gelo": false,
             "zona": "selettivo",
-            "badge": "🟡 SELETTIVO 51% (MA10 36%)",
+            "badge": "🟡 SELETTIVO 48% (MA10 36%)",
             "soglia_uscita": 35.0
         },
         "rampa_lancio": [
@@ -105,6 +104,54 @@
                 "DTC": "—",
                 "Opzioni": "—",
                 "Score": 23,
+                "Stato": "⚪ Sopra SMA10"
+            },
+            {
+                "Ticker": "GLXY",
+                "Tema": "AI / Data Center",
+                "Prezzo $": 10.7,
+                "Oggi %": 8.85,
+                "Trigger DNA": "+8.4%",
+                "vs SMA10 %": 9.5,
+                "Vol 10gg": 0.67,
+                "RSI": 52.2,
+                "DNA Stop": "-15.3%",
+                "Short %": null,
+                "DTC": "—",
+                "Opzioni": "—",
+                "Score": 19,
+                "Stato": "⚪ Sopra SMA10"
+            },
+            {
+                "Ticker": "RCAT",
+                "Tema": "AI / Data Center",
+                "Prezzo $": 2.44,
+                "Oggi %": 7.96,
+                "Trigger DNA": "+10.5%",
+                "vs SMA10 %": 10.7,
+                "Vol 10gg": 0.66,
+                "RSI": 52.2,
+                "DNA Stop": "-19.1%",
+                "Short %": null,
+                "DTC": "—",
+                "Opzioni": "—",
+                "Score": 17,
+                "Stato": "⚪ Sopra SMA10"
+            },
+            {
+                "Ticker": "VRNS",
+                "Tema": "AI / Data Center",
+                "Prezzo $": 49.73,
+                "Oggi %": -0.02,
+                "Trigger DNA": "+6.6%",
+                "vs SMA10 %": 0.0,
+                "Vol 10gg": 1.62,
+                "RSI": 48.3,
+                "DNA Stop": "-12.0%",
+                "Short %": null,
+                "DTC": "—",
+                "Opzioni": "—",
+                "Score": 13,
                 "Stato": "⚪ Sopra SMA10"
             },
             {
@@ -154,6 +201,22 @@
                 "Opzioni": "—",
                 "Score": 7,
                 "Stato": "💤 Riposo"
+            },
+            {
+                "Ticker": "APP",
+                "Tema": "AI / Data Center",
+                "Prezzo $": 505.65,
+                "Oggi %": 1.84,
+                "Trigger DNA": "+6.6%",
+                "vs SMA10 %": 7.6,
+                "Vol 10gg": 0.36,
+                "RSI": 88.5,
+                "DNA Stop": "-12.0%",
+                "Short %": null,
+                "DTC": "—",
+                "Opzioni": "—",
+                "Score": 6,
+                "Stato": "⚪ Sopra SMA10"
             },
             {
                 "Ticker": "APLD",
@@ -332,6 +395,22 @@
                 "Stato": "⚪ Sopra SMA10"
             },
             {
+                "Ticker": "ROST",
+                "Tema": "AI / Data Center",
+                "Prezzo $": 193.74,
+                "Oggi %": -1.23,
+                "Trigger DNA": "+6.6%",
+                "vs SMA10 %": -0.8,
+                "Vol 10gg": 0.45,
+                "RSI": 33.7,
+                "DNA Stop": "-12.0%",
+                "Short %": null,
+                "DTC": "—",
+                "Opzioni": "—",
+                "Score": 4,
+                "Stato": "💤 Riposo"
+            },
+            {
                 "Ticker": "ASTS",
                 "Tema": "Droni / Spazio",
                 "Prezzo $": 27.83,
@@ -362,6 +441,22 @@
                 "Opzioni": "—",
                 "Score": 4,
                 "Stato": "💤 Riposo"
+            },
+            {
+                "Ticker": "URI",
+                "Tema": "AI / Data Center",
+                "Prezzo $": 1139.31,
+                "Oggi %": 0.7,
+                "Trigger DNA": "+6.6%",
+                "vs SMA10 %": 5.5,
+                "Vol 10gg": 0.24,
+                "RSI": 50.2,
+                "DNA Stop": "-12.0%",
+                "Short %": null,
+                "DTC": "—",
+                "Opzioni": "—",
+                "Score": 3,
+                "Stato": "⚪ Sopra SMA10"
             },
             {
                 "Ticker": "HUT",
@@ -412,6 +507,22 @@
                 "Stato": "⚪ Sopra SMA10"
             },
             {
+                "Ticker": "NBIS",
+                "Tema": "AI / Data Center",
+                "Prezzo $": 95.17,
+                "Oggi %": -0.15,
+                "Trigger DNA": "+10.2%",
+                "vs SMA10 %": 1.3,
+                "Vol 10gg": 0.35,
+                "RSI": 45.4,
+                "DNA Stop": "-18.6%",
+                "Short %": null,
+                "DTC": "—",
+                "Opzioni": "—",
+                "Score": 3,
+                "Stato": "⚪ Sopra SMA10"
+            },
+            {
                 "Ticker": "JOBY",
                 "Tema": "Batterie / Next-Gen",
                 "Prezzo $": 3.6,
@@ -442,6 +553,22 @@
                 "Opzioni": "—",
                 "Score": 3,
                 "Stato": "💤 Riposo"
+            },
+            {
+                "Ticker": "WDC",
+                "Tema": "AI / Data Center",
+                "Prezzo $": 359.77,
+                "Oggi %": -0.79,
+                "Trigger DNA": "+7.5%",
+                "vs SMA10 %": 3.8,
+                "Vol 10gg": 0.39,
+                "RSI": 61.9,
+                "DNA Stop": "-13.6%",
+                "Short %": null,
+                "DTC": "—",
+                "Opzioni": "—",
+                "Score": 3,
+                "Stato": "⚪ Sopra SMA10"
             },
             {
                 "Ticker": "RKLB",
@@ -524,6 +651,22 @@
                 "Stato": "💤 Riposo"
             },
             {
+                "Ticker": "APH",
+                "Tema": "AI / Data Center",
+                "Prezzo $": 78.47,
+                "Oggi %": 0.2,
+                "Trigger DNA": "+6.6%",
+                "vs SMA10 %": 3.1,
+                "Vol 10gg": 0.22,
+                "RSI": 48.3,
+                "DNA Stop": "-12.0%",
+                "Short %": null,
+                "DTC": "—",
+                "Opzioni": "—",
+                "Score": 2,
+                "Stato": "⚪ Sopra SMA10"
+            },
+            {
                 "Ticker": "MRCY",
                 "Tema": "Droni / Spazio",
                 "Prezzo $": 87.12,
@@ -540,6 +683,38 @@
                 "Stato": "💤 Riposo"
             },
             {
+                "Ticker": "AVAV",
+                "Tema": "AI / Data Center",
+                "Prezzo $": 135.39,
+                "Oggi %": -1.51,
+                "Trigger DNA": "+7.2%",
+                "vs SMA10 %": 0.8,
+                "Vol 10gg": 0.23,
+                "RSI": 67.6,
+                "DNA Stop": "-13.2%",
+                "Short %": null,
+                "DTC": "—",
+                "Opzioni": "—",
+                "Score": 2,
+                "Stato": "⚪ Sopra SMA10"
+            },
+            {
+                "Ticker": "GLW",
+                "Tema": "AI / Data Center",
+                "Prezzo $": 107.11,
+                "Oggi %": -1.82,
+                "Trigger DNA": "+6.6%",
+                "vs SMA10 %": 0.6,
+                "Vol 10gg": 0.31,
+                "RSI": 42.9,
+                "DNA Stop": "-12.0%",
+                "Short %": null,
+                "DTC": "—",
+                "Opzioni": "—",
+                "Score": 2,
+                "Stato": "⚪ Sopra SMA10"
+            },
+            {
                 "Ticker": "PAYS",
                 "Tema": "Batterie / Next-Gen",
                 "Prezzo $": 15.62,
@@ -554,9 +729,25 @@
                 "Opzioni": "—",
                 "Score": 2,
                 "Stato": "⚪ Sopra SMA10"
+            },
+            {
+                "Ticker": "GKOS",
+                "Tema": "Batterie / Next-Gen",
+                "Prezzo $": 279.22,
+                "Oggi %": -0.08,
+                "Trigger DNA": "+6.6%",
+                "vs SMA10 %": 4.0,
+                "Vol 10gg": 0.15,
+                "RSI": 60.2,
+                "DNA Stop": "-12.0%",
+                "Short %": null,
+                "DTC": "—",
+                "Opzioni": "—",
+                "Score": 1,
+                "Stato": "⚪ Sopra SMA10"
             }
         ],
-        "aggiornato_il": "25/12/2026 21:37"
+        "aggiornato_il": "27/12/2026 20:39"
     },
     "zavorre_2027_rimosse": true,
     "upgrade_2027_a1": true,
