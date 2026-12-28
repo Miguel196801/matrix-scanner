@@ -53,7 +53,8 @@
         "GKOS": "Batterie / Next-Gen",
         "URI": "AI / Data Center",
         "RCAT": "AI / Data Center",
-        "RPRX": "Batterie / Next-Gen"
+        "RPRX": "Batterie / Next-Gen",
+        "NLST": "AI / Data Center"
     },
     "ultima_data_eod": "2026-12-24",
     "ultima_revisione_semestre": "",
