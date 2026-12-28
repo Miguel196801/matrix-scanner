@@ -11321,7 +11321,20 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                         )
                 except Exception:
                     _surf_pill_p = ""
-                elite_pill = elite_pill + _cl_pill_p + _wdb_pill_p + _surf_pill_p
+                _car_pill_p = ""
+                if not _demo_pal:
+                    _dna_p_val = float(cand.get("dna_pct") or 10.0)
+                    if _dna_p_val >= 12.0:
+                        _car_pill_p = (
+                            " &nbsp;<span style='background:#78350F; color:#FDE68A; border:1px solid #F59E0B; "
+                            "font-weight:800; padding:1px 7px; border-radius:6px; font-size:0.74rem;'>⚡ Scattante</span>"
+                        )
+                    else:
+                        _car_pill_p = (
+                            " &nbsp;<span style='background:#1E293B; color:#CBD5E1; border:1px solid #64748B; "
+                            "font-weight:700; padding:1px 7px; border-radius:6px; font-size:0.74rem;'>🛡️ Composta</span>"
+                        )
+                elite_pill = elite_pill + _cl_pill_p + _wdb_pill_p + _surf_pill_p + _car_pill_p
                 _tk_p_u = str(cand.get("ticker", "")).strip().upper()
                 _lv_p = (_live_panch_map.get(_tk_p_u) or {}) if isinstance(_live_panch_map, dict) else {}
                 _p_live_p = float(_lv_p.get("prezzo_nat")) if (_lv_p.get("prezzo_nat") is not None) else None
@@ -11431,11 +11444,16 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                     _rsi_html_r = f" • RSI: <b>{float(rsi_r):.0f}</b>" if rsi_r is not None else ""
                     _dd60_r = float(r.get("dd60_pct") or 0.0)
                     _dna_r = float(r.get("dna_pct") or 10.0)
+                    _car_pill_r = (
+                        " <span style='background:#78350F; color:#FDE68A; border:1px solid #F59E0B; font-weight:800; padding:1px 6px; border-radius:6px; font-size:0.72rem;'>⚡ Scattante</span>"
+                        if _dna_r >= 12.0
+                        else " <span style='background:#1E293B; color:#CBD5E1; border:1px solid #64748B; font-weight:700; padding:1px 6px; border-radius:6px; font-size:0.72rem;'>🛡️ Composta</span>"
+                    )
                     _mot_r = str(r.get("motivo") or "In sconto reale — attende svolta sopra EMA 10")
                     righe_r.append(
                         f"<div style='background:#0B0E11; border:1px solid #2A2E39; border-radius:7px; "
                         f"padding:0.55rem 0.85rem; margin-bottom:0.40rem; font-size:0.86rem; color:#E2E8F0;'>"
-                        f"<b>{_tk_r}</b>{el_r} (<b>{simb_r}{p_r_live:.2f}</b>{_var_html_r}){_rsi_html_r} • "
+                        f"<b>{_tk_r}</b>{el_r}{_car_pill_r} (<b>{simb_r}{p_r_live:.2f}</b>{_var_html_r}){_rsi_html_r} • "
                         f"Sconto 60g: <b style='color:#FBBF24;'>{_dd60_r:+.1f}%</b> • 🧬 DNA: <b>{_dna_r:.1f}%</b> • "
                         f"S-Score <b>{r.get('s_score', 70)}</b> • SMA 50: <b>{float(r.get('dist_sma50_pct') or 0):+.1f}%</b><br>"
                         f"<span style='color:#94A3B8;'>↳ {_mot_r}</span></div>"
