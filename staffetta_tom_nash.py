@@ -1104,6 +1104,10 @@ def _normalizza_tracker_palestra(tracker_data):
     else:
         cassa_non_ass = round(max(0.0, out["capitale_attuale"] - impegnato_slots), 2)
 
+    # Salvagente: con 0 slot aperti tutta la cassa deve risultare disponibile per i nuovi ingressi
+    if (not out["slots_attivi"]) and cassa_non_ass <= 0.0 and out["capitale_attuale"] > 0.0:
+        cassa_non_ass = round(max(0.0, out["capitale_attuale"]), 2)
+
     out["cassa_non_assegnata"] = cassa_non_ass
     out["cassa_libera"] = round(riserva_slots_tot + cassa_non_ass, 2)
 
