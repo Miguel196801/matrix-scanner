@@ -72,6 +72,8 @@ SOGLIA_GELO_TERMOMETRO_PCT = 30.0        # Sotto il 30% (MA10 Watchlist > SMA 50
 
 # --- Upgrade 2027 (Audit 2022–2026): regole valide SOLO per i NUOVI ingressi / nuove Corse (mai retroattive) ---
 TETTO_SETTORE_MAX = 2                     # TETTO_2: max 2 slot aperti nello stesso settore (solo nuove T1)
+SOGLIA_DNA_COMPOSTA_PCT = 10.0            # Titoli con DNA < 10% considerati Composti
+MAX_SLOT_DNA_COMPOSTA = 2                 # Con >= 3 slot: max 2 slot Composti, almeno 1 riservato a Scattanti (DNA >= 10%)
 PESI_TRANCHE_2 = (0.5, 0.5)               # TWO_TR_50: 2 tranche 50/50% (senza T3)
 SOGLIA_TWO_TR_MA10_PCT = 50.0             # TWO_TR_50 attiva solo se Termometro MA10 >= 50% E SPY > SMA 200
 ADATTIVA_MIN_GIORNI = 45                  # ADATTIVA_45G: durata minima trade per Pavimento +11% + EMA 20
@@ -1771,6 +1773,14 @@ def aggiorna_palestra_virtuale(
                         if _settore_palestra(x_sl.get("ticker"), info_getter) == sett_new
                     )
                     if n_stesso_sett >= TETTO_SETTORE_MAX:
+                        continue
+                # Tetto Composti: con max_slot >= 3, al massimo 2 slot con DNA < 10% (1 slot riservato a Scattanti)
+                if max_slot >= 3 and float(cand.get("dna_pct") or 10.0) < SOGLIA_DNA_COMPOSTA_PCT:
+                    n_composti_att = sum(
+                        1 for x_sl in nuovi_slots
+                        if float(x_sl.get("dna_pct") or 10.0) < SOGLIA_DNA_COMPOSTA_PCT
+                    )
+                    if n_composti_att >= MAX_SLOT_DNA_COMPOSTA:
                         continue
 
                 n_liberi = max(1, max_slot - len(nuovi_slots))
