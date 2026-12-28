@@ -8,7 +8,7 @@
             "stato": "APERTO",
             "data_segnale": "2026-12-28",
             "prezzo_segnale": 379.18,
-            "prezzo_attuale": 374.09,
+            "prezzo_attuale": 374.71,
             "trigger_y": 379.18,
             "stop_loss": 346.64,
             "target": 444.07,
@@ -18,7 +18,7 @@
             "motivazione": "⏳ PRE-BREAKOUT (In Preparazione) — Bull Flag (Confidenza 85%, R/R 1:1.99). Asta +23.9% + bandiera ordinata (-6.4%)",
             "simbolo": "$",
             "data_chiusura": "",
-            "rendimento_pct": -1.34
+            "rendimento_pct": -1.18
         },
         {
             "id": "ISRG_BREAKOUT_20261221_202512",
@@ -28,7 +28,7 @@
             "stato": "APERTO",
             "data_segnale": "2026-12-21",
             "prezzo_segnale": 436.08,
-            "prezzo_attuale": 437.59,
+            "prezzo_attuale": 436.4,
             "trigger_y": 436.08,
             "stop_loss": 389.88,
             "target": 526.18,
@@ -38,7 +38,7 @@
             "motivazione": "⏳ PRE-BREAKOUT (In Preparazione) — Doppio Minimo (W) (Confidenza 84%, R/R 1:1.95). Doppio minimo confermato ($397.78 / $394.47), neckline $436.08 + divergenza RSI",
             "simbolo": "$",
             "data_chiusura": "",
-            "rendimento_pct": 0.35
+            "rendimento_pct": 0.07
         },
         {
             "id": "TOST_BREAKOUT_20261204_211205",
@@ -48,7 +48,7 @@
             "stato": "APERTO",
             "data_segnale": "2026-12-04",
             "prezzo_segnale": 36.01,
-            "prezzo_attuale": 34.11,
+            "prezzo_attuale": 34.05,
             "trigger_y": 36.01,
             "stop_loss": 30.35,
             "target": 47.34,
@@ -58,7 +58,7 @@
             "motivazione": "⏳ PRE-BREAKOUT (In Preparazione) — Flat Base (Confidenza 77%, R/R 1:2.00). Base piatta ordinata (escursione 14.4%) sopra supporti chiave",
             "simbolo": "$",
             "data_chiusura": "",
-            "rendimento_pct": -5.28
+            "rendimento_pct": -5.44
         },
         {
             "id": "RMD_BREAKOUT_20261204_150842",
@@ -68,7 +68,7 @@
             "stato": "APERTO",
             "data_segnale": "2026-12-04",
             "prezzo_segnale": 246.14,
-            "prezzo_attuale": 241.84,
+            "prezzo_attuale": 241.24,
             "trigger_y": 246.14,
             "stop_loss": 226.9,
             "target": 283.66,
@@ -78,7 +78,7 @@
             "motivazione": "⏳ PRE-BREAKOUT (In Preparazione) — Doppio Minimo (W) (Confidenza 88%, R/R 1:1.95). Doppio minimo confermato ($229.36 / $233.85), neckline $246.14 + divergenza RSI",
             "simbolo": "$",
             "data_chiusura": "",
-            "rendimento_pct": -1.75
+            "rendimento_pct": -1.99
         },
         {
             "id": "COHR_INSIDER_20261202_215318",
@@ -89,7 +89,7 @@
             "stato": "APERTO",
             "data_segnale": "2026-12-02",
             "prezzo_segnale": 260.64,
-            "prezzo_attuale": 251.65,
+            "prezzo_attuale": 252.0,
             "trigger_y": 260.64,
             "stop_loss": 229.36,
             "target": 367.12,
@@ -99,7 +99,7 @@
             "motivazione": "🏛️ Insider SEC (34 acq / $52,072,868 — ultimo: 25/11/2026) da 1 dirigente (PAGLIUCA STEPHEN G). Target su Fair Value analisti (+40.9%), S-Score: 90/100.",
             "simbolo": "$",
             "data_chiusura": "",
-            "rendimento_pct": -3.45
+            "rendimento_pct": -3.31
         },
         {
             "id": "PLTR_INSIDER_20261202_215318",
@@ -110,7 +110,7 @@
             "stato": "APERTO",
             "data_segnale": "2026-12-02",
             "prezzo_segnale": 183.84,
-            "prezzo_attuale": 206.9,
+            "prezzo_attuale": 206.82,
             "trigger_y": 183.84,
             "stop_loss": 161.78,
             "target": 223.06,
@@ -120,7 +120,7 @@
             "motivazione": "🏛️ Insider SEC (3 acq / $122,253,519 — ultimo: 20/11/2026) da 1 dirigente (THIEL PETER). Target su Fair Value analisti (+21.3%), S-Score: 100/100.",
             "simbolo": "$",
             "data_chiusura": "",
-            "rendimento_pct": 12.54
+            "rendimento_pct": 12.5
         }
     ],
     "chiusi": [
