@@ -394,5 +394,38 @@
         "surf20": 76.1,
         "data_uscita": "2026-12-29",
         "motivo": "Sostituito da SANM (+10.9 pt)"
+    },
+    "WWD": {
+        "ticker": "WWD",
+        "cluster_cod": "C7_SPAZIO_DRONI",
+        "cluster_lbl": "🚀 C7 • Spazio & Droni",
+        "voto": 27.5,
+        "wf_netto": 380.46,
+        "wf_maxdd": -477.72,
+        "surf20": 44.0,
+        "data_uscita": "2026-12-29",
+        "motivo": "Sostituito da ATRO (+59.3 pt)"
+    },
+    "GM": {
+        "ticker": "GM",
+        "cluster_cod": "C2_SW_CLOUD_B2B",
+        "cluster_lbl": "☁️ C2 • SW, Cloud & B2B",
+        "voto": 40.7,
+        "wf_netto": 550.25,
+        "wf_maxdd": -414.51,
+        "surf20": 57.9,
+        "data_uscita": "2026-12-29",
+        "motivo": "Sostituito da DOCN (+35.8 pt)"
+    },
+    "MP": {
+        "ticker": "MP",
+        "cluster_cod": "C5_MINERALI_ACCIAIO",
+        "cluster_lbl": "⛏️ C5 • Minerali & Acciaio",
+        "voto": 42.1,
+        "wf_netto": 1259.16,
+        "wf_maxdd": -1800.63,
+        "surf20": 49.7,
+        "data_uscita": "2026-12-29",
+        "motivo": "Sostituito da AROC (+16.4 pt)"
     }
 }
