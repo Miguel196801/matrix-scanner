@@ -33,6 +33,7 @@ BASE_DIR = Path(__file__).resolve().parent
 STATE_FILE = BASE_DIR / "telegram_monitor_state.json"
 STAFFETTA_TRACKER_FILE = BASE_DIR / "staffetta_tracker.json"
 CAVALLI_TRACKER_FILE = BASE_DIR / "cavalli_pazzi_tracker.json"
+VISION_CACHE_FILE = BASE_DIR / "vision_cache.json"
 
 # Suffissi titoli quotati direttamente in EUR (nessuna conversione EUR/USD)
 _SUFFISSI_EUR = (".DE", ".MI", ".PA", ".AS", ".BR", ".MC", ".LS", ".VI", ".F", ".SW")
@@ -1147,7 +1148,7 @@ def _azione_fineco(testo):
     return f"\n\n👉 <b>AZIONE FINECO:</b> {testo}"
 
 
-def _formatta_msg_palestra_telegram(ev, capitale_att):
+def _formatta_msg_palestra_telegram(ev, capitale_att, vision_map=None):
     """Costruisce il messaggio Telegram pulito e leggibile in 3 secondi per la Palestra Fineco USD (solo Fabio)."""
     tipo = str(ev.get("tipo") or "")
     tk = str(ev.get("ticker") or "")
@@ -1176,6 +1177,17 @@ def _formatta_msg_palestra_telegram(ev, capitale_att):
                 f"• Prossime: T2 <b>{simb}{float(ev.get('livello_t2_nat') or 0):.2f}</b> | T3 <b>{simb}{float(ev.get('livello_t3_nat') or 0):.2f}</b>\n"
                 f"• Riserva T2/T3: <b>{_usd_it(ev.get('cassa_riserva_eur') or 0)}</b>"
             )
+        _riga_vis = ""
+        if isinstance(vision_map, dict):
+            _v_res = vision_map.get(str(tk).upper())
+            if isinstance(_v_res, dict) and _v_res.get("ok"):
+                try:
+                    import vision_advisor as _va_tg
+                    _rv = _va_tg.formatta_riga_vision_telegram(_v_res)
+                    if _rv:
+                        _riga_vis = "\n" + _rv
+                except Exception:
+                    pass
         return (
             f"🟢 <b>PALESTRA — COMPRA T1/{tr_max_ev}{slot_tag}</b>\n"
             f"<b>{tk}</b>{el_tag} • <b>{qty_i} azioni intere</b> @ <b>{simb}{en_p:.2f}</b>\n"
@@ -1183,6 +1195,7 @@ def _formatta_msg_palestra_telegram(ev, capitale_att):
             f"Livelli operativi:\n"
             f"• Target (+15%): <b>{simb}{t15_p:.2f}</b> (Netto stimato: <b>$ {netto_t15:+,.2f}</b> post comm. $ {comm_ar:.2f})\n"
             f"{riga_prossime}"
+            f"{_riga_vis}"
             f"{_azione_fineco(f'COMPRA {qty_i} azioni intere @ {simb}{en_p:.2f} (ordine a mercato). Nessuno stop sul prezzo: serve solo se ti avviso io.')}"
         )
     if tipo in ("MEDIAZIONE_T2", "MEDIAZIONE_T3"):
@@ -1431,13 +1444,27 @@ def esegui_palestra_staffetta_eod(bot_token, profili_attivi, forza=False, data_r
     else:
         print(f"[PALESTRA] Nessuna variazione da salvare (SPY={spy_stato}).")
 
+    # Passaggio AI Vision fail-safe (zero impatto sul motore matematico se manca chiave o rete)
+    _now_v = _now_italia()
+    _d_v = _now_v.date()
+    _, _orari_rid_v = _get_calendario_nyse_anno(_d_v.year)
+    _soglia_eod_v = (19 * 60 + 5) if (_d_v in _orari_rid_v) else (22 * 60 + 5)
+    _mod_vis = "EOD" if ((_now_v.hour * 60 + _now_v.minute) >= _soglia_eod_v) else "LIVE"
+    vision_map = _aggiorna_vision_cache_da_radar(
+        radar_eod_snap,
+        nuovo_trk,
+        ohlc_map=ohlc_map,
+        modalita=_mod_vis,
+        data_rif_iso=oggi_iso,
+    )
+
     # Invia eventuali notifiche Telegram SOLO a Fabio (mai a Lisi/Alessia)
     inviati_tg = 0
     fabio_entry = (profili_attivi or {}).get("fabio")
     if eventi and bot_token and fabio_entry:
         _, cid_fabio = fabio_entry
         for ev in eventi:
-            msg = _formatta_msg_palestra_telegram(ev, nuovo_trk.get("capitale_attuale", 3000.0))
+            msg = _formatta_msg_palestra_telegram(ev, nuovo_trk.get("capitale_attuale", 3000.0), vision_map=vision_map)
             if msg:
                 ok_tg = _invia_telegram(bot_token, cid_fabio, msg)
                 if ok_tg:
@@ -1662,6 +1689,30 @@ def _invia_heartbeat_serale_tutto_ok(bot_token, state, profili_attivi, target_is
     else:
         cav_riga = "0/2 in corsa (nessun Super-Spark oggi)"
 
+    # Sintesi opzionale AI Vision se presente in vision_cache.json
+    riga_vis_hb = ""
+    try:
+        vis_cache_hb = _carica_json(VISION_CACHE_FILE.name, {})
+        vis_res_hb = (vis_cache_hb or {}).get("risultati") or {}
+        if isinstance(vis_res_hb, dict) and vis_res_hb:
+            tks_hb = []
+            rad_p = (trk_pal or {}).get("radar_eod") or {}
+            for _r in (rad_p.get("panchina_pronta") or []) + (rad_p.get("rampa_lancio") or []):
+                if isinstance(_r, dict) and _r.get("ticker"):
+                    _tk_u = str(_r["ticker"]).upper().strip()
+                    if _tk_u not in tks_hb:
+                        tks_hb.append(_tk_u)
+            pezzi_vis = []
+            for _tk_u in tks_hb[:3]:
+                _vr = vis_res_hb.get(_tk_u)
+                if isinstance(_vr, dict) and _vr.get("ok"):
+                    _em = "🟢" if _vr.get("semaforo") == "VERDE" else ("🔴" if _vr.get("semaforo") == "ROSSO" else "🟠")
+                    pezzi_vis.append(f"<b>{_tk_u}</b> {_em} {int(_vr.get('voto') or 0)}/10")
+            if pezzi_vis:
+                riga_vis_hb = "\n• 👁️ Vision: " + ", ".join(pezzi_vis)
+    except Exception:
+        riga_vis_hb = ""
+
     _, cid_fabio = fabio_entry
     now_lbl = _now_italia().strftime("%d/%m/%Y %H:%M")
     msg_hb = (
@@ -1671,6 +1722,7 @@ def _invia_heartbeat_serale_tutto_ok(bot_token, state, profili_attivi, target_is
         f"• 🌡️ Watchlist: <b>{termo_txt}</b>\n"
         f"• 🧪 Palestra: {pal_riga}\n"
         f"• 🐎 Cavalli Pazzi: {cav_riga}"
+        f"{riga_vis_hb}"
     )
     if _invia_telegram(bot_token, cid_fabio, msg_hb):
         f_st["ultimo_heartbeat_eod"] = target_iso
@@ -1690,22 +1742,138 @@ def _recupera_cavalli_se_mancante(bot_token, profili_attivi, now_it):
     return esegui_stalla_cavalli_eod(bot_token, profili_attivi, forza=False, data_rif_iso=target_iso)
 
 
+def _aggiorna_vision_cache_da_radar(radar_eod_snap, trk_pal, ohlc_map=None, modalita="EOD", max_titoli=12, data_rif_iso=None):
+    """
+    Analizza con AI Vision (vision_advisor.py) i soli titoli caldi della Palestra
+    (Panchina Pronta, Slot attivi e In Avvicinamento) e aggiorna vision_cache.json.
+    100% fail-safe: se manca GEMINI_API_KEY o la rete non risponde, ritorna {}.
+    """
+    try:
+        sys.path.insert(0, str(BASE_DIR))
+        import vision_advisor as va
+        if not va.get_gemini_api_key():
+            print("[VISION] GEMINI_API_KEY assente: salto analisi grafica.")
+            return {}
+
+        candidati = []
+        visti = set()
+
+        def _aggiungi(tk, gruppo, entry=None, target_15=None, t2=None, dna=None):
+            tk_u = str(tk or "").upper().strip()
+            if not tk_u or tk_u in visti or len(candidati) >= max_titoli:
+                return
+            visti.add(tk_u)
+            df_c = ohlc_map.get(tk_u) if isinstance(ohlc_map, dict) else None
+            candidati.append({
+                "ticker": tk_u,
+                "gruppo": gruppo,
+                "df_ohlcv": df_c,
+                "entry": entry,
+                "target_15": target_15,
+                "t2": t2,
+                "dna": dna,
+            })
+
+        rad = radar_eod_snap if isinstance(radar_eod_snap, dict) else {}
+        for r in (rad.get("panchina_pronta") or []):
+            if isinstance(r, dict):
+                _aggiungi(
+                    r.get("ticker"),
+                    "PANCHINA",
+                    entry=r.get("entry_nat") or r.get("prezzo_nat"),
+                    target_15=r.get("target_15_nat"),
+                    t2=r.get("livello_t2_nat"),
+                    dna=r.get("dna_pct"),
+                )
+
+        trk = trk_pal if isinstance(trk_pal, dict) else {}
+        for s in (trk.get("slots_attivi") or []):
+            if isinstance(s, dict):
+                _aggiungi(
+                    s.get("ticker"),
+                    "SLOT_PALESTRA",
+                    entry=s.get("pmc_nat") or s.get("entry_nat"),
+                    target_15=s.get("target_15_nat"),
+                    t2=s.get("livello_t2_nat"),
+                    dna=s.get("dna_pct"),
+                )
+
+        for r in (rad.get("rampa_lancio") or []):
+            if isinstance(r, dict):
+                _aggiungi(
+                    r.get("ticker"),
+                    "AVVICINAMENTO",
+                    dna=r.get("dna_pct"),
+                )
+
+        if not candidati:
+            print("[VISION] Nessun candidato caldo da analizzare.")
+            return {}
+
+        print(f"[VISION] Avvio analisi {modalita} su {len(candidati)} titoli: {[c['ticker'] for c in candidati]}...")
+        res_batch = va.analizza_batch_vision(candidati, max_workers=3, modalita=modalita)
+        ok_map = {k: v for k, v in res_batch.items() if isinstance(v, dict) and v.get("ok")}
+        if ok_map:
+            cache = va.carica_vision_cache(VISION_CACHE_FILE)
+            ris_correnti = cache.get("risultati") or {}
+            ris_correnti.update(ok_map)
+            cache["risultati"] = ris_correnti
+            cache["modalita_ultimo_giro"] = modalita
+            if data_rif_iso:
+                cache["ultima_data_eod"] = str(data_rif_iso)[:10]
+            va.salva_vision_cache(cache, VISION_CACHE_FILE)
+        print(f"[VISION] Completato ({modalita}): {len(ok_map)}/{len(candidati)} verdetti salvati in {VISION_CACHE_FILE.name}.")
+        return ok_map
+    except Exception as ex:
+        print(f"[VISION] Errore non bloccante: {ex}")
+        return {}
+
+
+def _aggiorna_vision_eod_a_bocce_ferme_se_serve(now_it=None):
+    """
+    Secondo passaggio automatico a borsa USA chiusa (dopo 22:05 IT, o 19:05 IT in orario ridotto):
+    se vision_cache.json non ha ancora i verdetti EOD definitivi per la seduta target,
+    aggiorna la cache da staffetta_tracker.json senza inviare Telegram.
+    """
+    dt_cur = now_it if now_it is not None else _now_italia()
+    d_cur = dt_cur.date()
+    hm = dt_cur.hour * 60 + dt_cur.minute
+    _, orari_ridotti = _get_calendario_nyse_anno(d_cur.year)
+    soglia_eod = (19 * 60 + 5) if (d_cur in orari_ridotti) else (22 * 60 + 5)
+    if hm < soglia_eod and d_cur.weekday() < 5:
+        return False
+
+    target_iso = _ultima_seduta_usa_conclusa_iso(dt_cur)
+    cache = _carica_json(VISION_CACHE_FILE.name, {})
+    ult_eod = str((cache or {}).get("ultima_data_eod") or "")[:10] if isinstance(cache, dict) else ""
+    ult_mod = str((cache or {}).get("modalita_ultimo_giro") or "").upper() if isinstance(cache, dict) else ""
+    if ult_eod >= target_iso and ult_mod == "EOD":
+        return False
+
+    trk_pal = _carica_json(STAFFETTA_TRACKER_FILE.name, {})
+    rad = (trk_pal or {}).get("radar_eod") if isinstance(trk_pal, dict) else None
+    if not isinstance(rad, dict):
+        return False
+    res = _aggiorna_vision_cache_da_radar(rad, trk_pal, ohlc_map=None, modalita="EOD", data_rif_iso=target_iso)
+    return bool(res)
+
+
 # ==============================================================================
-# 7. ENTRYPOINT CLI (--mode auto|intraday|sabato|staffetta|test)
+# 7. ENTRYPOINT CLI (--mode auto|intraday|sabato|staffetta|vision|test)
 # ==============================================================================
 
 def main():
     parser = argparse.ArgumentParser(description="MATRIX PRO — Monitor Telegram Headless")
     parser.add_argument(
         "--mode",
-        choices=("auto", "intraday", "sabato", "staffetta", "test"),
+        choices=("auto", "intraday", "sabato", "staffetta", "vision", "test"),
         default="auto",
         help="Modalità di esecuzione (default: auto guidata da Europe/Rome).",
     )
     args = parser.parse_args()
 
     bot_token = str(os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
-    if not bot_token and args.mode != "staffetta":
+    if not bot_token and args.mode not in ("staffetta", "vision"):
         print("[MONITOR] TELEGRAM_BOT_TOKEN non configurato: uscita pulita.")
         return 0
 
@@ -1715,13 +1883,19 @@ def main():
         if cid:
             profili_attivi[u_key] = (prof, cid)
 
-    if not profili_attivi and args.mode != "staffetta":
+    if not profili_attivi and args.mode not in ("staffetta", "vision"):
         print("[MONITOR] Nessun TELEGRAM_CHAT_ID_* configurato: uscita pulita.")
         return 0
 
     now_it = _now_italia()
     oggi_d = now_it.date()
     hm = now_it.hour * 60 + now_it.minute
+
+    if args.mode == "vision":
+        trk_pal = _carica_json(STAFFETTA_TRACKER_FILE.name, {})
+        rad = (trk_pal or {}).get("radar_eod") if isinstance(trk_pal, dict) else None
+        _aggiorna_vision_cache_da_radar(rad, trk_pal, ohlc_map=None, modalita="EOD", data_rif_iso=_ultima_seduta_usa_conclusa_iso(now_it))
+        return 0
 
     if args.mode == "test":
         for u_key, (prof, cid) in profili_attivi.items():
@@ -1797,6 +1971,7 @@ def main():
         if hm >= inizio_eod:
             esegui_palestra_staffetta_eod(bot_token, profili_attivi, forza=False, data_rif_iso=oggi_d.isoformat())
             esegui_stalla_cavalli_eod(bot_token, profili_attivi, forza=False, data_rif_iso=oggi_d.isoformat())
+            _aggiorna_vision_eod_a_bocce_ferme_se_serve(now_it)
             if _invia_heartbeat_serale_tutto_ok(bot_token, state, profili_attivi, oggi_d.isoformat()):
                 mod = True
     elif mode_eff == "sabato":
