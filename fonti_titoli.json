@@ -139,11 +139,10 @@
         "aggiornato_il": "2026-12-20"
     },
     "STRL": {
-        "fonte": "Tom Nash",
-        "data_inserimento": "2026-11-23",
-        "prezzo_inserimento_usd": 278.77,
-        "note": "Sleeping Giants Report (infrastrutture Data Center) — candidato Ufficio Assunzioni Q1 2027",
-        "aggiornato_il": "2026-12-20"
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-29",
+        "note": "🔄 Sostituisce GM (40.7 → 67.0, +26.3 pt)",
+        "aggiornato_il": "2026-12-29"
     },
     "IESC": {
         "fonte": "Ufficio Collocamento 1-Click & Serie A",
@@ -536,6 +535,30 @@
         "fonte": "Ufficio Collocamento 1-Click & Serie A",
         "data_inserimento": "2026-12-29",
         "note": "🔄 Sostituisce TSM (58.2 → 69.1, +10.9 pt)",
+        "aggiornato_il": "2026-12-29"
+    },
+    "ATRO": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-29",
+        "note": "🔄 Sostituisce WWD (27.5 → 86.8, +59.3 pt)",
+        "aggiornato_il": "2026-12-29"
+    },
+    "VSEC": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-29",
+        "note": "🔄 Sostituisce WWD (27.5 → 70.0, +42.5 pt)",
+        "aggiornato_il": "2026-12-29"
+    },
+    "DOCN": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-29",
+        "note": "🔄 Sostituisce GM (40.7 → 76.5, +35.8 pt)",
+        "aggiornato_il": "2026-12-29"
+    },
+    "AROC": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-29",
+        "note": "🔄 Sostituisce MP (42.1 → 58.5, +16.4 pt)",
         "aggiornato_il": "2026-12-29"
     }
 }
