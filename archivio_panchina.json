@@ -460,5 +460,16 @@
         "surf20": 57.2,
         "data_uscita": "2026-12-29",
         "motivo": "Eccedenza Serie A (9/8)"
+    },
+    "GEV": {
+        "ticker": "GEV",
+        "cluster_cod": "C6_ENERGIA_RETI",
+        "cluster_lbl": "⚡ C6 • Energia & Reti AI",
+        "voto": 38.8,
+        "wf_netto": 479.07,
+        "wf_maxdd": -787.09,
+        "surf20": 62.3,
+        "data_uscita": "2026-12-29",
+        "motivo": "Sostituito da NXT (+14.0 pt)"
     }
 }
