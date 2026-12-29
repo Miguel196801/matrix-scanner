@@ -427,5 +427,38 @@
         "surf20": 49.7,
         "data_uscita": "2026-12-29",
         "motivo": "Sostituito da AROC (+16.4 pt)"
+    },
+    "LITE": {
+        "ticker": "LITE",
+        "cluster_cod": "C1_CHIP_AI",
+        "cluster_lbl": "💾 C1 • Chip & DC AI",
+        "voto": 58.7,
+        "wf_netto": 1629.09,
+        "wf_maxdd": -1134.57,
+        "surf20": 65.4,
+        "data_uscita": "2026-12-29",
+        "motivo": "Eccedenza Serie A (19/18)"
+    },
+    "SBUX": {
+        "ticker": "SBUX",
+        "cluster_cod": "C2_SW_CLOUD_B2B",
+        "cluster_lbl": "☁️ C2 • SW, Cloud & B2B",
+        "voto": 40.8,
+        "wf_netto": 261.9,
+        "wf_maxdd": -178.0,
+        "surf20": 66.7,
+        "data_uscita": "2026-12-29",
+        "motivo": "Eccedenza Serie A (19/18)"
+    },
+    "HEI": {
+        "ticker": "HEI",
+        "cluster_cod": "C7_SPAZIO_DRONI",
+        "cluster_lbl": "🚀 C7 • Spazio & Droni",
+        "voto": 33.9,
+        "wf_netto": 228.88,
+        "wf_maxdd": -58.02,
+        "surf20": 57.2,
+        "data_uscita": "2026-12-29",
+        "motivo": "Eccedenza Serie A (9/8)"
     }
 }
