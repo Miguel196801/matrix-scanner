@@ -383,5 +383,16 @@
         "surf20": 74.8,
         "data_uscita": "2026-12-29",
         "motivo": "Sostituito da BELFB (+31.2 pt)"
+    },
+    "TSM": {
+        "ticker": "TSM",
+        "cluster_cod": "C1_CHIP_AI",
+        "cluster_lbl": "💾 C1 • Chip & DC AI",
+        "voto": 58.2,
+        "wf_netto": 934.15,
+        "wf_maxdd": -575.64,
+        "surf20": 76.1,
+        "data_uscita": "2026-12-29",
+        "motivo": "Sostituito da SANM (+10.9 pt)"
     }
 }
