@@ -34,7 +34,8 @@
         "NLST": "C10_SMALLCAP_UNDER10",
         "MITK": "C2_SW_CLOUD_B2B",
         "PL": "C7_SPAZIO_DRONI",
-        "ACLS": "C1_CHIP_AI"
+        "ACLS": "C1_CHIP_AI",
+        "RMBS": "C1_CHIP_AI"
     },
     "surfisti": [
         "GKOS",
