@@ -49,7 +49,8 @@
         "NXT": "C6_ENERGIA_RETI",
         "MEDP": "C8_HEALTH_MEDTECH",
         "NBIX": "C8_HEALTH_MEDTECH",
-        "HLIT": "C2_SW_CLOUD_B2B"
+        "HLIT": "C2_SW_CLOUD_B2B",
+        "OPRA": "C2_SW_CLOUD_B2B"
     },
     "surfisti": [
         "GKOS",
