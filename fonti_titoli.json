@@ -531,5 +531,11 @@
         "data_inserimento": "2026-12-29",
         "note": "🔄 Sostituisce SNDK (56.0 → 87.2, +31.2 pt)",
         "aggiornato_il": "2026-12-29"
+    },
+    "SANM": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-29",
+        "note": "🔄 Sostituisce TSM (58.2 → 69.1, +10.9 pt)",
+        "aggiornato_il": "2026-12-29"
     }
 }
