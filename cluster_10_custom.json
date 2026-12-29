@@ -45,7 +45,8 @@
         "VSEC": "C7_SPAZIO_DRONI",
         "DOCN": "C2_SW_CLOUD_B2B",
         "STRL": "C2_SW_CLOUD_B2B",
-        "AROC": "C5_MINERALI_ACCIAIO"
+        "AROC": "C5_MINERALI_ACCIAIO",
+        "NXT": "C6_ENERGIA_RETI"
     },
     "surfisti": [
         "GKOS",
