@@ -1,7 +1,7 @@
 {
     "aperti": [
         {
-            "id": "SOFI_BREAKOUT_20261229_200417",
+            "id": "SOFI_BREAKOUT_20261229_202507",
             "ticker": "SOFI",
             "fonte": "🎯 BREAKOUT MATRIX",
             "fonte_code": "BREAKOUT",
@@ -15,7 +15,7 @@
             "orizzonte": "3-8 Settimane",
             "rischio": "🌶️🌶️ Medio",
             "fase_attuale": "FASE 4 (Declino Strutturale)",
-            "motivazione": "🟠 BUY MEDIAZIONE (-) — Riconquista SMA 20 + Div. RSI (Confidenza 82%, R/R 1:3.28). Riconquista SMA 20 ($12.97) con divergenza rialzista RSI (25 → 37)",
+            "motivazione": "🟠 BUY MEDIAZIONE (-) — Riconquista SMA 20 + Div. RSI (Confidenza 82%, R/R 1:3.27). Riconquista SMA 20 ($12.97) con divergenza rialzista RSI (25 → 37)",
             "simbolo": "$",
             "data_chiusura": "",
             "rendimento_pct": 0.0
@@ -28,7 +28,7 @@
             "stato": "APERTO",
             "data_segnale": "2026-12-29",
             "prezzo_segnale": 300.34,
-            "prezzo_attuale": 291.46,
+            "prezzo_attuale": 291.31,
             "trigger_y": 300.34,
             "stop_loss": 279.92,
             "target": 367.74,
@@ -38,7 +38,7 @@
             "motivazione": "⏳ PRE-BREAKOUT (In Preparazione) — Cup & Handle (Confidenza 91%, R/R 1:3.30). Tazza (-21.6%) + manico 6gg (-5.5%)",
             "simbolo": "$",
             "data_chiusura": "",
-            "rendimento_pct": -2.96
+            "rendimento_pct": -3.01
         },
         {
             "id": "WWD_BREAKOUT_20261228_161018",
@@ -48,7 +48,7 @@
             "stato": "APERTO",
             "data_segnale": "2026-12-28",
             "prezzo_segnale": 379.18,
-            "prezzo_attuale": 368.99,
+            "prezzo_attuale": 369.39,
             "trigger_y": 379.18,
             "stop_loss": 346.64,
             "target": 444.07,
@@ -58,7 +58,7 @@
             "motivazione": "⏳ PRE-BREAKOUT (In Preparazione) — Bull Flag (Confidenza 85%, R/R 1:1.99). Asta +23.9% + bandiera ordinata (-6.4%)",
             "simbolo": "$",
             "data_chiusura": "",
-            "rendimento_pct": -2.69
+            "rendimento_pct": -2.58
         },
         {
             "id": "ISRG_BREAKOUT_20261221_202512",
@@ -68,7 +68,7 @@
             "stato": "APERTO",
             "data_segnale": "2026-12-21",
             "prezzo_segnale": 436.08,
-            "prezzo_attuale": 431.99,
+            "prezzo_attuale": 432.39,
             "trigger_y": 436.08,
             "stop_loss": 389.88,
             "target": 526.18,
@@ -78,7 +78,7 @@
             "motivazione": "⏳ PRE-BREAKOUT (In Preparazione) — Doppio Minimo (W) (Confidenza 84%, R/R 1:1.95). Doppio minimo confermato ($397.78 / $394.47), neckline $436.08 + divergenza RSI",
             "simbolo": "$",
             "data_chiusura": "",
-            "rendimento_pct": -0.94
+            "rendimento_pct": -0.85
         },
         {
             "id": "TOST_BREAKOUT_20261204_211205",
@@ -108,7 +108,7 @@
             "stato": "APERTO",
             "data_segnale": "2026-12-04",
             "prezzo_segnale": 246.14,
-            "prezzo_attuale": 239.4,
+            "prezzo_attuale": 239.51,
             "trigger_y": 246.14,
             "stop_loss": 226.9,
             "target": 283.66,
@@ -118,7 +118,7 @@
             "motivazione": "⏳ PRE-BREAKOUT (In Preparazione) — Doppio Minimo (W) (Confidenza 88%, R/R 1:1.95). Doppio minimo confermato ($229.36 / $233.85), neckline $246.14 + divergenza RSI",
             "simbolo": "$",
             "data_chiusura": "",
-            "rendimento_pct": -2.74
+            "rendimento_pct": -2.69
         },
         {
             "id": "COHR_INSIDER_20261202_215318",
@@ -129,7 +129,7 @@
             "stato": "APERTO",
             "data_segnale": "2026-12-02",
             "prezzo_segnale": 260.64,
-            "prezzo_attuale": 247.92,
+            "prezzo_attuale": 248.18,
             "trigger_y": 260.64,
             "stop_loss": 229.36,
             "target": 367.12,
@@ -139,7 +139,7 @@
             "motivazione": "🏛️ Insider SEC (34 acq / $52,072,868 — ultimo: 25/11/2026) da 1 dirigente (PAGLIUCA STEPHEN G). Target su Fair Value analisti (+40.9%), S-Score: 90/100.",
             "simbolo": "$",
             "data_chiusura": "",
-            "rendimento_pct": -4.88
+            "rendimento_pct": -4.78
         },
         {
             "id": "PLTR_INSIDER_20261202_215318",
@@ -150,7 +150,7 @@
             "stato": "APERTO",
             "data_segnale": "2026-12-02",
             "prezzo_segnale": 183.84,
-            "prezzo_attuale": 207.35,
+            "prezzo_attuale": 207.58,
             "trigger_y": 183.84,
             "stop_loss": 161.78,
             "target": 223.06,
@@ -160,10 +160,30 @@
             "motivazione": "🏛️ Insider SEC (3 acq / $122,253,519 — ultimo: 20/11/2026) da 1 dirigente (THIEL PETER). Target su Fair Value analisti (+21.3%), S-Score: 100/100.",
             "simbolo": "$",
             "data_chiusura": "",
-            "rendimento_pct": 12.79
+            "rendimento_pct": 12.91
         }
     ],
     "chiusi": [
+        {
+            "id": "SOFI_BREAKOUT_20261229_200417",
+            "ticker": "SOFI",
+            "fonte": "🎯 BREAKOUT MATRIX",
+            "fonte_code": "BREAKOUT",
+            "stato": "CHIUSO_TREND",
+            "data_segnale": "2026-12-29",
+            "prezzo_segnale": 12.97,
+            "prezzo_attuale": 12.81,
+            "trigger_y": 12.97,
+            "stop_loss": 11.51,
+            "target": 17.74,
+            "orizzonte": "3-8 Settimane",
+            "rischio": "🌶️🌶️ Medio",
+            "fase_attuale": "FASE 4 (Declino Strutturale)",
+            "motivazione": "🟠 BUY MEDIAZIONE (-) — Riconquista SMA 20 + Div. RSI (Confidenza 82%, R/R 1:3.28). Riconquista SMA 20 ($12.97) con divergenza rialzista RSI (25 → 37)",
+            "simbolo": "$",
+            "data_chiusura": "2026-12-29",
+            "rendimento_pct": -1.23
+        },
         {
             "id": "SOFI_BREAKOUT_20261229_182259",
             "ticker": "SOFI",
@@ -343,26 +363,6 @@
             "simbolo": "$",
             "data_chiusura": "2026-12-22",
             "rendimento_pct": -0.31
-        },
-        {
-            "id": "COST_BREAKOUT_20261201_222846",
-            "ticker": "COST",
-            "fonte": "🎯 BREAKOUT MATRIX",
-            "fonte_code": "BREAKOUT",
-            "stato": "CHIUSO_STOP",
-            "data_segnale": "2026-12-01",
-            "prezzo_segnale": 1092.97,
-            "prezzo_attuale": 1032.42,
-            "trigger_y": 1092.97,
-            "stop_loss": 1047.51,
-            "target": 1328.23,
-            "orizzonte": "2-4 Mesi",
-            "rischio": "🌶️ Basso-Medio",
-            "fase_attuale": "FASE 2 (Avanzamento)",
-            "motivazione": "⏳ PRE-BREAKOUT (In Preparazione) — Cup & Handle (Confidenza 84%, R/R 1:5.18). Tazza (-21.5%) + manico 9gg (-3.6%)",
-            "simbolo": "$",
-            "data_chiusura": "2026-12-14",
-            "rendimento_pct": -5.54
         }
     ]
 }
