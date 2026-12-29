@@ -31,7 +31,9 @@
         "RCAT": "C10_SMALLCAP_UNDER10",
         "HL": "C5_MINERALI_ACCIAIO",
         "RPRX": "C8_HEALTH_MEDTECH",
-        "NLST": "C10_SMALLCAP_UNDER10"
+        "NLST": "C10_SMALLCAP_UNDER10",
+        "MITK": "C2_SW_CLOUD_B2B",
+        "PL": "C7_SPAZIO_DRONI"
     },
     "surfisti": [
         "GKOS",
