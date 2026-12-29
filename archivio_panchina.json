@@ -504,5 +504,16 @@
         "surf20": 56.0,
         "data_uscita": "2026-12-29",
         "motivo": "Eccedenza Serie A (9/8)"
+    },
+    "SHAK": {
+        "ticker": "SHAK",
+        "cluster_cod": "C2_SW_CLOUD_B2B",
+        "cluster_lbl": "☁️ C2 • SW, Cloud & B2B",
+        "voto": 44.4,
+        "wf_netto": 1367.11,
+        "wf_maxdd": -1570.5,
+        "surf20": 49.7,
+        "data_uscita": "2026-12-29",
+        "motivo": "Sostituito da OPRA (+25.3 pt)"
     }
 }
