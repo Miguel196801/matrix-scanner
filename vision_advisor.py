@@ -18,6 +18,7 @@ import base64
 import io
 import json
 import os
+import time
 import tomllib
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
@@ -35,12 +36,13 @@ from PIL import Image, ImageDraw, ImageFont
 BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_CACHE_PATH = BASE_DIR / "vision_cache.json"
 
-# Endpoint REST ufficiale Google Gemini (3.5-flash-lite primario per velocità ~1-2s)
+# Endpoint REST ufficiale Google Gemini (catena veloce anti-503 / anti-timeout)
 GEMINI_MODEL_PRIMARY = "gemini-3.5-flash-lite"
-GEMINI_MODEL_FALLBACK = "gemini-3.8-flash"
+GEMINI_MODEL_FALLBACK = "gemini-3.5-flash"
 GEMINI_MODELS_CONFIG = [
     (GEMINI_MODEL_PRIMARY, {"thinkingLevel": "MINIMAL"}, 20),
-    (GEMINI_MODEL_FALLBACK, {"thinkingLevel": "LOW"}, 35),
+    ("gemini-3.5-flash", {"thinkingLevel": "LOW"}, 25),
+    ("gemini-3.6-flash", {"thinkingLevel": "LOW"}, 25),
 ]
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 
@@ -536,34 +538,47 @@ def analizza_titolo_vision(
                     "thinkingConfig": thinking_cfg,
                 },
             }
-            try:
-                resp = requests.post(
-                    url,
-                    headers=headers,
-                    json=payload_mod,
-                    timeout=max(int(mod_timeout), int(timeout)),
-                )
-                # Se una chiave restituisce 401/403 con header, riprova una volta via query param
-                if resp.status_code in (401, 403):
+            # Sul modello primario fa fino a 2 tentativi con pausa 2s in caso di picco 503/429/timeout
+            max_tentativi = 2 if modello == GEMINI_MODEL_PRIMARY else 1
+            for tentativo in range(max_tentativi):
+                try:
                     resp = requests.post(
-                        f"{url}?key={api_key}",
-                        headers={"Content-Type": "application/json"},
+                        url,
+                        headers=headers,
                         json=payload_mod,
                         timeout=max(int(mod_timeout), int(timeout)),
                     )
-            except requests.RequestException as e:
-                ultimo_errore = f"Errore rete/timeout su {modello}: {e}"
-                continue
+                    # Se una chiave restituisce 401/403 con header, riprova una volta via query param
+                    if resp.status_code in (401, 403):
+                        resp = requests.post(
+                            f"{url}?key={api_key}",
+                            headers={"Content-Type": "application/json"},
+                            json=payload_mod,
+                            timeout=max(int(mod_timeout), int(timeout)),
+                        )
+                except requests.RequestException as e:
+                    ultimo_errore = f"Errore rete/timeout su {modello}: {e}"
+                    if tentativo + 1 < max_tentativi:
+                        time.sleep(2.0)
+                        continue
+                    break
 
-            if resp.status_code in (400, 404, 429, 503):
-                ultimo_errore = f"HTTP {resp.status_code} su {modello}: {resp.text[:200]}"
-                continue
-            if resp.status_code != 200:
-                ultimo_errore = f"HTTP {resp.status_code}: {resp.text[:240]}"
+                if resp.status_code in (429, 503) and (tentativo + 1 < max_tentativi):
+                    ultimo_errore = f"HTTP {resp.status_code} su {modello}: {resp.text[:200]}"
+                    time.sleep(2.0)
+                    continue
+                if resp.status_code in (400, 404, 429, 503):
+                    ultimo_errore = f"HTTP {resp.status_code} su {modello}: {resp.text[:200]}"
+                    break
+                if resp.status_code != 200:
+                    ultimo_errore = f"HTTP {resp.status_code}: {resp.text[:240]}"
+                    risposta_json = None
+                    break
+                risposta_json = resp.json()
+                modello_usato = modello
                 break
-            risposta_json = resp.json()
-            modello_usato = modello
-            break
+            if risposta_json is not None:
+                break
 
         if not risposta_json:
             return {"ok": False, "ticker": tk, "errore": ultimo_errore or "Nessuna risposta da Gemini."}
