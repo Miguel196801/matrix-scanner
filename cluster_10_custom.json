@@ -39,7 +39,8 @@
         "IDCC": "C2_SW_CLOUD_B2B",
         "UFPT": "C8_HEALTH_MEDTECH",
         "IESC": "C2_SW_CLOUD_B2B",
-        "BELFB": "C1_CHIP_AI"
+        "BELFB": "C1_CHIP_AI",
+        "SANM": "C1_CHIP_AI"
     },
     "surfisti": [
         "GKOS",
