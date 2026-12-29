@@ -493,5 +493,16 @@
         "surf20": 49.1,
         "data_uscita": "2026-12-29",
         "motivo": "Sostituito da HLIT (+11.2 pt)"
+    },
+    "VRTX": {
+        "ticker": "VRTX",
+        "cluster_cod": "C8_HEALTH_MEDTECH",
+        "cluster_lbl": "🏥 C8 • Health & MedTech",
+        "voto": 35.5,
+        "wf_netto": 321.4,
+        "wf_maxdd": -286.94,
+        "surf20": 56.0,
+        "data_uscita": "2026-12-29",
+        "motivo": "Eccedenza Serie A (9/8)"
     }
 }
