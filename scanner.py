@@ -1085,6 +1085,7 @@ def _is_file_sincronizzabile_github(fname):
         "telegram_monitor_state",
         "staffetta_tracker",
         "cavalli_pazzi_tracker",
+        "vision_cache",
         "fonti_titoli",
         "archivio_panchina",
         "cluster_10_custom",
@@ -11247,15 +11248,90 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
             if tr_max_sl == 2
             else f"<b>Prossime tranche:</b> T2 <b>{t2_stato}</b> &nbsp;|&nbsp; T3 <b>{t3_stato}</b>"
         )
+        # Caricamento fail-safe della cache AI Vision (100% nascosta in modalità Demo)
+        _vis_map_pal = {}
+        if not _demo_pal:
+            try:
+                if "vision_cache_palestra" not in st.session_state:
+                    _vc_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vision_cache.json")
+                    _vc_raw = None
+                    if os.path.exists(_vc_path):
+                        with open(_vc_path, "r", encoding="utf-8") as _fv:
+                            _vc_raw = json.load(_fv)
+                    elif not st.session_state.get("_vision_pull_tentato"):
+                        st.session_state["_vision_pull_tentato"] = True
+                        _vc_gh = _sync_github_file("vision_cache.json", "", mode="pull")
+                        if _vc_gh:
+                            _vc_raw = json.loads(_vc_gh)
+                            with open(_vc_path, "w", encoding="utf-8") as _fv:
+                                _fv.write(_vc_gh)
+                    st.session_state["vision_cache_palestra"] = (_vc_raw.get("risultati") or {}) if isinstance(_vc_raw, dict) else {}
+                _vis_map_pal = st.session_state.get("vision_cache_palestra") or {}
+            except Exception:
+                _vis_map_pal = {}
+
+        def _vis_pill_html(_tk_v):
+            if _demo_pal or not isinstance(_vis_map_pal, dict):
+                return ""
+            _vr = _vis_map_pal.get(str(_tk_v or "").upper().strip())
+            if not isinstance(_vr, dict) or not _vr.get("ok"):
+                return ""
+            _sem_v = str(_vr.get("semaforo") or "ARANCIONE").upper().strip()
+            if _sem_v == "VERDE":
+                _bg_v, _fg_v, _bd_v, _em_v = "#064E3B", "#6EE7B7", "#10B981", "🟢"
+            elif _sem_v == "ROSSO":
+                _bg_v, _fg_v, _bd_v, _em_v = "#7F1D1D", "#FCA5A5", "#EF4444", "🔴"
+            else:
+                _bg_v, _fg_v, _bd_v, _em_v = "#78350F", "#FDE68A", "#F59E0B", "🟠"
+            _vt_v = int(_vr.get("voto") or 0)
+            _md_v = str(_vr.get("modalita") or "EOD").upper().strip()
+            return (
+                f" &nbsp;<span style='background:{_bg_v}; color:{_fg_v}; border:1px solid {_bd_v}; "
+                f"font-weight:800; padding:1px 7px; border-radius:6px; font-size:0.74rem;'>"
+                f"👁️ {_em_v} {_vt_v}/10 ({_md_v})</span>"
+            )
+
+        def _vis_nota_html(_tk_v):
+            if _demo_pal or not isinstance(_vis_map_pal, dict):
+                return ""
+            _vr = _vis_map_pal.get(str(_tk_v or "").upper().strip())
+            if not isinstance(_vr, dict) or not _vr.get("ok"):
+                return ""
+            import html as _h_vis
+            _md_v = _h_vis.escape(str(_vr.get("modalita") or "EOD").upper().strip())
+            _dt_v = _h_vis.escape(str(_vr.get("ultima_data_candela") or "")[:10])
+            _pt_v = _h_vis.escape(str(_vr.get("pattern") or "").strip())
+            _os_v = _h_vis.escape(str(_vr.get("ostacoli_target") or _vr.get("sintesi") or "").strip())
+            return (
+                f"<br><span style='color:#CBD5E1; font-size:0.80rem;'>"
+                f"👁️ <b>Vision ({_md_v} {_dt_v}):</b> {_pt_v}"
+                f"{' • <i>' + _os_v + '</i>' if _os_v else ''}</span>"
+            )
+
+        _car_pill_sl = ""
+        if not _demo_pal:
+            _dna_sl_val = float(_sl_cur.get("dna_pct") or 10.0)
+            if _dna_sl_val >= 12.0:
+                _car_pill_sl = (
+                    " &nbsp;<span style='background:#78350F; color:#FDE68A; border:1px solid #F59E0B; "
+                    "font-weight:800; padding:1px 7px; border-radius:6px; font-size:0.74rem;'>⚡ Scattante</span>"
+                )
+            else:
+                _car_pill_sl = (
+                    " &nbsp;<span style='background:#1E293B; color:#CBD5E1; border:1px solid #64748B; "
+                    "font-weight:700; padding:1px 7px; border-radius:6px; font-size:0.74rem;'>🛡️ Composta</span>"
+                )
+        _vis_pill_sl = _vis_pill_html(_sl_cur['ticker'])
+        _vis_nota_sl = _vis_nota_html(_sl_cur['ticker'])
         card_tr = "".join([
             f"<div style='background:#0B0E11; border:1px solid {col_brd_sl}; border-left:5px solid {col_brd_sl}; "
             "border-radius:10px; padding:0.95rem 1.15rem; margin-bottom:0.90rem; color:#F8FAFC;'>",
             f"<div style='font-size:1.05rem; font-weight:800; margin-bottom:0.40rem;'>"
-            f"{_slot_hdr_lbl} • <span style='color:#38BDF8;'>{_sl_cur['ticker']}</span>{el_t}{_f_pill_p} "
+            f"{_slot_hdr_lbl} • <span style='color:#38BDF8;'>{_sl_cur['ticker']}</span>{el_t}{_f_pill_p}{_car_pill_sl} "
             f"&nbsp;|&nbsp; <span style='color:{col_pct_sl};'>{_sl_cur['pnl_live_pct']:+.2f}%</span> "
             f"<span style='color:#64748B;'>•</span> "
             f"<span style='color:{col_net_sl};'>$ {_sl_cur['pnl_live_netto_eur']:+,.2f} netti</span>"
-            f" &nbsp;&nbsp;<span style='color:#94A3B8; font-size:0.84rem;'>T{trn_n}/{tr_max_sl}</span> &nbsp;{scudo_tag}</div>",
+            f" &nbsp;&nbsp;<span style='color:#94A3B8; font-size:0.84rem;'>T{trn_n}/{tr_max_sl}</span> &nbsp;{scudo_tag}{_vis_pill_sl}</div>",
             f"<div style='font-size:0.86rem; color:#CBD5E1; margin-bottom:0.45rem;'>"
             f"{_az_txt_sl}<b>PMC:</b> {simb_t}{_sl_cur['pmc_nat']:.2f}{_prima_ent_txt} • "
             f"<b>Live:</b> {simb_t}{_sl_cur['prezzo_live_nat']:.2f}{_var_sl_html} • "
@@ -11265,12 +11341,136 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
             riga_target_html,
             _riga_tranche_sl,
             f"<span style='color:#94A3B8; font-size:0.80rem;'> &nbsp;•&nbsp; Ingresso {_sl_cur.get('data_ingresso', '')}{_dna_meta_tr}</span>",
+            _vis_nota_sl,
             f"</div>{banner_cambio}</div>",
         ])
         st.markdown(card_tr, unsafe_allow_html=True)
 
     # 3) Panchina Pronta & Radar di Oggi
-    st.markdown("### 🪑 Panchina Pronta & Radar di Oggi" if _demo_pal else "### 🪑 Panchina Pronta & Radar Sconti di Oggi (Modello A5 DNA)")
+    if _demo_pal:
+        st.markdown("### 🪑 Panchina Pronta & Radar di Oggi")
+    else:
+        # Assicura che la cache Vision sia caricata anche quando ci sono 0 slot aperti
+        if "_vis_map_pal" not in locals():
+            try:
+                _vc_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vision_cache.json")
+                if "vision_cache_palestra" not in st.session_state:
+                    _vc_raw = None
+                    if os.path.exists(_vc_path):
+                        with open(_vc_path, "r", encoding="utf-8") as _fv:
+                            _vc_raw = json.load(_fv)
+                    st.session_state["vision_cache_palestra"] = (_vc_raw.get("risultati") or {}) if isinstance(_vc_raw, dict) else {}
+                _vis_map_pal = st.session_state.get("vision_cache_palestra") or {}
+            except Exception:
+                _vis_map_pal = {}
+
+            def _vis_pill_html(_tk_v):
+                if _demo_pal or not isinstance(_vis_map_pal, dict):
+                    return ""
+                _vr = _vis_map_pal.get(str(_tk_v or "").upper().strip())
+                if not isinstance(_vr, dict) or not _vr.get("ok"):
+                    return ""
+                _sem_v = str(_vr.get("semaforo") or "ARANCIONE").upper().strip()
+                if _sem_v == "VERDE":
+                    _bg_v, _fg_v, _bd_v, _em_v = "#064E3B", "#6EE7B7", "#10B981", "🟢"
+                elif _sem_v == "ROSSO":
+                    _bg_v, _fg_v, _bd_v, _em_v = "#7F1D1D", "#FCA5A5", "#EF4444", "🔴"
+                else:
+                    _bg_v, _fg_v, _bd_v, _em_v = "#78350F", "#FDE68A", "#F59E0B", "🟠"
+                _vt_v = int(_vr.get("voto") or 0)
+                _md_v = str(_vr.get("modalita") or "EOD").upper().strip()
+                return (
+                    f" &nbsp;<span style='background:{_bg_v}; color:{_fg_v}; border:1px solid {_bd_v}; "
+                    f"font-weight:800; padding:1px 7px; border-radius:6px; font-size:0.74rem;'>"
+                    f"👁️ {_em_v} {_vt_v}/10 ({_md_v})</span>"
+                )
+
+            def _vis_nota_html(_tk_v):
+                if _demo_pal or not isinstance(_vis_map_pal, dict):
+                    return ""
+                _vr = _vis_map_pal.get(str(_tk_v or "").upper().strip())
+                if not isinstance(_vr, dict) or not _vr.get("ok"):
+                    return ""
+                import html as _h_vis
+                _md_v = _h_vis.escape(str(_vr.get("modalita") or "EOD").upper().strip())
+                _dt_v = _h_vis.escape(str(_vr.get("ultima_data_candela") or "")[:10])
+                _pt_v = _h_vis.escape(str(_vr.get("pattern") or "").strip())
+                _os_v = _h_vis.escape(str(_vr.get("ostacoli_target") or _vr.get("sintesi") or "").strip())
+                return (
+                    f"<br><span style='color:#CBD5E1; font-size:0.80rem;'>"
+                    f"👁️ <b>Vision ({_md_v} {_dt_v}):</b> {_pt_v}"
+                    f"{' • <i>' + _os_v + '</i>' if _os_v else ''}</span>"
+                )
+
+        _col_p_tit, _col_p_btn = st.columns([0.74, 0.26])
+        with _col_p_tit:
+            st.markdown("### 🪑 Panchina Pronta & Radar Sconti di Oggi (Modello A5 DNA)")
+        with _col_p_btn:
+            if st.button(
+                "👁️ Conferma Vision Live",
+                key="btn_vision_live_palestra",
+                use_container_width=True,
+                help="Analizza ora con Gemini AI i grafici di Panchina, Slot attivi e Avvicinamento (~5-10s)",
+            ):
+                try:
+                    import vision_advisor as _va_live
+                    _cand_lv = []
+                    _visti_lv = set()
+                    for _rp in (panchina_top3 or []):
+                        _tk_l = str(_rp.get("ticker") or "").upper().strip()
+                        if _tk_l and _tk_l not in _visti_lv and len(_cand_lv) < 10:
+                            _visti_lv.add(_tk_l)
+                            _cand_lv.append({
+                                "ticker": _tk_l,
+                                "gruppo": "PANCHINA",
+                                "entry": _rp.get("entry_nat") or _rp.get("prezzo_nat"),
+                                "target_15": _rp.get("target_15_nat"),
+                                "t2": _rp.get("livello_t2_nat"),
+                                "dna": _rp.get("dna_pct"),
+                            })
+                    for _sl_l in (slots_attivi_live if "slots_attivi_live" in locals() else []):
+                        _tk_l = str(_sl_l.get("ticker") or "").upper().strip()
+                        if _tk_l and _tk_l not in _visti_lv and len(_cand_lv) < 10:
+                            _visti_lv.add(_tk_l)
+                            _cand_lv.append({
+                                "ticker": _tk_l,
+                                "gruppo": "SLOT_PALESTRA",
+                                "entry": _sl_l.get("pmc_nat") or _sl_l.get("entry_nat"),
+                                "target_15": _sl_l.get("target_15_nat"),
+                                "t2": _sl_l.get("livello_t2_nat"),
+                                "dna": _sl_l.get("dna_pct"),
+                            })
+                    _rampa_lv = (staffetta_res.get("rampa_lancio") or []) if isinstance(staffetta_res, dict) else []
+                    for _rr in _rampa_lv:
+                        _tk_l = str(_rr.get("ticker") or "").upper().strip()
+                        if _tk_l and _tk_l not in _visti_lv and len(_cand_lv) < 10:
+                            _visti_lv.add(_tk_l)
+                            _cand_lv.append({"ticker": _tk_l, "gruppo": "AVVICINAMENTO", "dna": _rr.get("dna_pct")})
+                    if _cand_lv:
+                        with st.spinner(f"👁️ Analisi AI Vision Live su {len(_cand_lv)} grafici in corso..."):
+                            _res_lv = _va_live.analizza_batch_vision(_cand_lv, max_workers=3, modalita="LIVE")
+                        _ok_lv = {k: v for k, v in _res_lv.items() if isinstance(v, dict) and v.get("ok")}
+                        if _ok_lv:
+                            _cache_lv = _va_live.carica_vision_cache()
+                            _ris_c = _cache_lv.get("risultati") or {}
+                            _ris_c.update(_ok_lv)
+                            _cache_lv["risultati"] = _ris_c
+                            _cache_lv["modalita_ultimo_giro"] = "LIVE"
+                            _va_live.salva_vision_cache(_cache_lv)
+                            st.session_state["vision_cache_palestra"] = _ris_c
+                            try:
+                                _sync_github_file(
+                                    str(_va_live.DEFAULT_CACHE_PATH),
+                                    json.dumps(_cache_lv, indent=2, ensure_ascii=False),
+                                    mode="push",
+                                )
+                            except Exception:
+                                pass
+                            st.rerun()
+                        else:
+                            st.warning("Nessun verdetto Vision restituito (verifica GEMINI_API_KEY nei Secrets).")
+                except Exception as _ex_lv:
+                    st.warning(f"Analisi Vision Live non disponibile: {_ex_lv}")
     if isinstance(staffetta_res, dict):
         campione = staffetta_res.get("campione")
         rampa = staffetta_res.get("rampa_lancio") or []
@@ -11334,7 +11534,9 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                             " &nbsp;<span style='background:#1E293B; color:#CBD5E1; border:1px solid #64748B; "
                             "font-weight:700; padding:1px 7px; border-radius:6px; font-size:0.74rem;'>🛡️ Composta</span>"
                         )
-                elite_pill = elite_pill + _cl_pill_p + _wdb_pill_p + _surf_pill_p + _car_pill_p
+                _vis_pill_p = _vis_pill_html(cand.get("ticker")) if (not _demo_pal) else ""
+                _vis_nota_p = _vis_nota_html(cand.get("ticker")) if (not _demo_pal) else ""
+                elite_pill = elite_pill + _cl_pill_p + _wdb_pill_p + _surf_pill_p + _car_pill_p + _vis_pill_p
                 _tk_p_u = str(cand.get("ticker", "")).strip().upper()
                 _lv_p = (_live_panch_map.get(_tk_p_u) or {}) if isinstance(_live_panch_map, dict) else {}
                 _p_live_p = float(_lv_p.get("prezzo_nat")) if (_lv_p.get("prezzo_nat") is not None) else None
@@ -11397,6 +11599,7 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                         f"• Sconto 60gg <b>{float(cand.get('dd60_pct') or 0):+.1f}%</b> "
                         f"• RSI <b>{float(cand.get('rsi') or 50):.0f}</b> "
                         f"• Range DNA <b>{float(cand.get('dna_pct') or 10.0):.1f}%</b></span>",
+                        _vis_nota_p,
                         "</div></div>",
                     ])
                 st.markdown(card_p, unsafe_allow_html=True)
@@ -11449,14 +11652,16 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                         if _dna_r >= 12.0
                         else " <span style='background:#1E293B; color:#CBD5E1; border:1px solid #64748B; font-weight:700; padding:1px 6px; border-radius:6px; font-size:0.72rem;'>🛡️ Composta</span>"
                     )
+                    _vis_pill_r = _vis_pill_html(_tk_r)
+                    _vis_nota_r = _vis_nota_html(_tk_r)
                     _mot_r = str(r.get("motivo") or "In sconto reale — attende svolta sopra EMA 10")
                     righe_r.append(
                         f"<div style='background:#0B0E11; border:1px solid #2A2E39; border-radius:7px; "
                         f"padding:0.55rem 0.85rem; margin-bottom:0.40rem; font-size:0.86rem; color:#E2E8F0;'>"
-                        f"<b>{_tk_r}</b>{el_r}{_car_pill_r} (<b>{simb_r}{p_r_live:.2f}</b>{_var_html_r}){_rsi_html_r} • "
+                        f"<b>{_tk_r}</b>{el_r}{_car_pill_r}{_vis_pill_r} (<b>{simb_r}{p_r_live:.2f}</b>{_var_html_r}){_rsi_html_r} • "
                         f"Sconto 60g: <b style='color:#FBBF24;'>{_dd60_r:+.1f}%</b> • 🧬 DNA: <b>{_dna_r:.1f}%</b> • "
                         f"S-Score <b>{r.get('s_score', 70)}</b> • SMA 50: <b>{float(r.get('dist_sma50_pct') or 0):+.1f}%</b><br>"
-                        f"<span style='color:#94A3B8;'>↳ {_mot_r}</span></div>"
+                        f"<span style='color:#94A3B8;'>↳ {_mot_r}</span>{_vis_nota_r}</div>"
                     )
             st.markdown("".join(righe_r), unsafe_allow_html=True)
 
@@ -11473,6 +11678,38 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                 f"In Sconto reale (≤SMA50+10%): **{_c2_sc}** → "
                 f"Pronti BUY T1: **{stats_c.get('super_segnali_trovati', 0)}**{_u_txt}{_nota_src_rad}"
             )
+
+        if not _demo_pal:
+            with st.expander("👁️ Chiedi giudizio grafico Vision su qualsiasi titolo (es. LAES, ONDS, NVDA)", expanded=False):
+                _cv1, _cv2 = st.columns([0.70, 0.30])
+                with _cv1:
+                    _tk_vis_man = st.text_input(
+                        "Ticker da analizzare",
+                        value="",
+                        placeholder="Es. LAES, ONDS, NVDA...",
+                        key="input_vision_singolo_palestra",
+                        label_visibility="collapsed",
+                    ).strip().upper()
+                with _cv2:
+                    _btn_vis_man = st.button("🔍 Analizza Grafico", key="btn_vision_singolo_palestra", use_container_width=True)
+                if _btn_vis_man and _tk_vis_man:
+                    try:
+                        import vision_advisor as _va_s
+                        with st.spinner(f"👁️ Analisi AI Vision Live su {_tk_vis_man}..."):
+                            _res_s = _va_s.analizza_titolo_vision(_tk_vis_man, gruppo="ON_DEMAND", modalita="LIVE")
+                        if _res_s.get("ok"):
+                            _sem_s = str(_res_s.get("semaforo") or "ARANCIONE").upper()
+                            _em_s = "🟢" if _sem_s == "VERDE" else ("🔴" if _sem_s == "ROSSO" else "🟠")
+                            st.info(
+                                f"**{_em_s} {_tk_vis_man} — Voto Vision: {_res_s.get('voto')}/10 ({_sem_s})**\n\n"
+                                f"- **Pattern:** {_res_s.get('pattern')}\n"
+                                f"- **Ostacoli prima di +15%:** {_res_s.get('ostacoli_target')}\n"
+                                f"- **Sintesi:** {_res_s.get('sintesi')}"
+                            )
+                        else:
+                            st.warning(f"Analisi Vision fallita per {_tk_vis_man}: {_res_s.get('errore')}")
+                    except Exception as _ex_s:
+                        st.warning(f"Errore Vision: {_ex_s}")
     else:
         st.info("ℹ️ Apri prima la Home Reale o clicca '🔄 Aggiorna (0,3s)' per popolare la Panchina Pronta.")
 
