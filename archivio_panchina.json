@@ -350,5 +350,38 @@
         "surf20": 60.6,
         "data_uscita": "2026-12-29",
         "motivo": "Sostituito da MITK (+17.1 pt)"
+    },
+    "ISRG": {
+        "ticker": "ISRG",
+        "cluster_cod": "C8_HEALTH_MEDTECH",
+        "cluster_lbl": "🏥 C8 • Health & MedTech",
+        "voto": 24.3,
+        "wf_netto": 362.6,
+        "wf_maxdd": -445.18,
+        "surf20": 39.0,
+        "data_uscita": "2026-12-29",
+        "motivo": "Sostituito da UFPT (+35.3 pt)"
+    },
+    "META": {
+        "ticker": "META",
+        "cluster_cod": "C2_SW_CLOUD_B2B",
+        "cluster_lbl": "☁️ C2 • SW, Cloud & B2B",
+        "voto": 40.1,
+        "wf_netto": 524.6,
+        "wf_maxdd": -303.33,
+        "surf20": 54.1,
+        "data_uscita": "2026-12-29",
+        "motivo": "Sostituito da IESC (+24.7 pt)"
+    },
+    "SNDK": {
+        "ticker": "SNDK",
+        "cluster_cod": "C1_CHIP_AI",
+        "cluster_lbl": "💾 C1 • Chip & DC AI",
+        "voto": 56.0,
+        "wf_netto": 921.59,
+        "wf_maxdd": -670.55,
+        "surf20": 74.8,
+        "data_uscita": "2026-12-29",
+        "motivo": "Sostituito da BELFB (+31.2 pt)"
     }
 }
