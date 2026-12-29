@@ -146,11 +146,10 @@
         "aggiornato_il": "2026-12-20"
     },
     "IESC": {
-        "fonte": "Tom Nash",
-        "data_inserimento": "2026-11-23",
-        "prezzo_inserimento_usd": 170.92,
-        "note": "Sleeping Giants Report (impianti elettrici Data Center) — candidato Ufficio Assunzioni Q1 2027",
-        "aggiornato_il": "2026-12-20"
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-29",
+        "note": "🔄 Sostituisce META (40.1 → 64.8, +24.7 pt)",
+        "aggiornato_il": "2026-12-29"
     },
     "MLI": {
         "fonte": "Tom Nash",
@@ -513,6 +512,24 @@
         "fonte": "Ufficio Collocamento 1-Click & Serie A",
         "data_inserimento": "2026-12-29",
         "note": "🐎 Promosso Cavalli (Palestra piena • Pagella 24M VERDE)",
+        "aggiornato_il": "2026-12-29"
+    },
+    "IDCC": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-29",
+        "note": "🐎 Promosso Cavalli (Palestra piena • Pagella 24M VERDE)",
+        "aggiornato_il": "2026-12-29"
+    },
+    "UFPT": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-29",
+        "note": "🔄 Sostituisce ISRG (24.3 → 59.6, +35.3 pt)",
+        "aggiornato_il": "2026-12-29"
+    },
+    "BELFB": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-29",
+        "note": "🔄 Sostituisce SNDK (56.0 → 87.2, +31.2 pt)",
         "aggiornato_il": "2026-12-29"
     }
 }
