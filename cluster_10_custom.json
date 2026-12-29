@@ -35,7 +35,11 @@
         "MITK": "C2_SW_CLOUD_B2B",
         "PL": "C7_SPAZIO_DRONI",
         "ACLS": "C1_CHIP_AI",
-        "RMBS": "C1_CHIP_AI"
+        "RMBS": "C1_CHIP_AI",
+        "IDCC": "C2_SW_CLOUD_B2B",
+        "UFPT": "C8_HEALTH_MEDTECH",
+        "IESC": "C2_SW_CLOUD_B2B",
+        "BELFB": "C1_CHIP_AI"
     },
     "surfisti": [
         "GKOS",
