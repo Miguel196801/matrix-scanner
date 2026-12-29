@@ -11311,7 +11311,7 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
         _car_pill_sl = ""
         if not _demo_pal:
             _dna_sl_val = float(_sl_cur.get("dna_pct") or 10.0)
-            if _dna_sl_val >= 12.0:
+            if _dna_sl_val >= 10.0:
                 _car_pill_sl = (
                     " &nbsp;<span style='background:#78350F; color:#FDE68A; border:1px solid #F59E0B; "
                     "font-weight:800; padding:1px 7px; border-radius:6px; font-size:0.74rem;'>⚡ Scattante</span>"
@@ -11524,7 +11524,7 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                 _car_pill_p = ""
                 if not _demo_pal:
                     _dna_p_val = float(cand.get("dna_pct") or 10.0)
-                    if _dna_p_val >= 12.0:
+                    if _dna_p_val >= 10.0:
                         _car_pill_p = (
                             " &nbsp;<span style='background:#78350F; color:#FDE68A; border:1px solid #F59E0B; "
                             "font-weight:800; padding:1px 7px; border-radius:6px; font-size:0.74rem;'>⚡ Scattante</span>"
@@ -11649,7 +11649,7 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                     _dna_r = float(r.get("dna_pct") or 10.0)
                     _car_pill_r = (
                         " <span style='background:#78350F; color:#FDE68A; border:1px solid #F59E0B; font-weight:800; padding:1px 6px; border-radius:6px; font-size:0.72rem;'>⚡ Scattante</span>"
-                        if _dna_r >= 12.0
+                        if _dna_r >= 10.0
                         else " <span style='background:#1E293B; color:#CBD5E1; border:1px solid #64748B; font-weight:700; padding:1px 6px; border-radius:6px; font-size:0.72rem;'>🛡️ Composta</span>"
                     )
                     _vis_pill_r = _vis_pill_html(_tk_r)
