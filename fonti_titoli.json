@@ -560,5 +560,11 @@
         "data_inserimento": "2026-12-29",
         "note": "🔄 Sostituisce MP (42.1 → 58.5, +16.4 pt)",
         "aggiornato_il": "2026-12-29"
+    },
+    "NXT": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-29",
+        "note": "🔄 Sostituisce GEV (38.8 → 52.8, +14.0 pt)",
+        "aggiornato_il": "2026-12-29"
     }
 }
