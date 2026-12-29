@@ -471,5 +471,27 @@
         "surf20": 62.3,
         "data_uscita": "2026-12-29",
         "motivo": "Sostituito da NXT (+14.0 pt)"
+    },
+    "STVN": {
+        "ticker": "STVN",
+        "cluster_cod": "C8_HEALTH_MEDTECH",
+        "cluster_lbl": "🏥 C8 • Health & MedTech",
+        "voto": 32.8,
+        "wf_netto": 465.95,
+        "wf_maxdd": -1665.62,
+        "surf20": 55.3,
+        "data_uscita": "2026-12-29",
+        "motivo": "Sostituito da MEDP (+19.8 pt)"
+    },
+    "TOST": {
+        "ticker": "TOST",
+        "cluster_cod": "C2_SW_CLOUD_B2B",
+        "cluster_lbl": "☁️ C2 • SW, Cloud & B2B",
+        "voto": 44.4,
+        "wf_netto": 1382.58,
+        "wf_maxdd": -1518.88,
+        "surf20": 49.1,
+        "data_uscita": "2026-12-29",
+        "motivo": "Sostituito da HLIT (+11.2 pt)"
     }
 }
