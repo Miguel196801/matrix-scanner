@@ -57,7 +57,8 @@
         "NLST": "AI / Data Center",
         "PL": "AI / Data Center",
         "ACLS": "AI / Data Center",
-        "RMBS": "AI / Data Center"
+        "RMBS": "AI / Data Center",
+        "IDCC": "AI / Data Center"
     },
     "ultima_data_eod": "2026-12-28",
     "ultima_revisione_semestre": "",
