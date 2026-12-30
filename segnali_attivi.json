@@ -1,12 +1,12 @@
 {
     "aperti": [
         {
-            "id": "SOFI_BREAKOUT_20261229_220004",
+            "id": "SOFI_BREAKOUT_20261230_075528",
             "ticker": "SOFI",
             "fonte": "🎯 BREAKOUT MATRIX",
             "fonte_code": "BREAKOUT",
             "stato": "APERTO",
-            "data_segnale": "2026-12-29",
+            "data_segnale": "2026-12-30",
             "prezzo_segnale": 12.97,
             "prezzo_attuale": 12.97,
             "trigger_y": 12.97,
@@ -164,6 +164,26 @@
         }
     ],
     "chiusi": [
+        {
+            "id": "SOFI_BREAKOUT_20261229_220004",
+            "ticker": "SOFI",
+            "fonte": "🎯 BREAKOUT MATRIX",
+            "fonte_code": "BREAKOUT",
+            "stato": "CHIUSO_TREND",
+            "data_segnale": "2026-12-29",
+            "prezzo_segnale": 12.97,
+            "prezzo_attuale": 12.78,
+            "trigger_y": 12.97,
+            "stop_loss": 11.51,
+            "target": 17.74,
+            "orizzonte": "3-8 Settimane",
+            "rischio": "🌶️🌶️ Medio",
+            "fase_attuale": "FASE 4 (Declino Strutturale)",
+            "motivazione": "🟠 BUY MEDIAZIONE (-) — Riconquista SMA 20 + Div. RSI (Confidenza 82%, R/R 1:3.28). Riconquista SMA 20 ($12.97) con divergenza rialzista RSI (25 → 37)",
+            "simbolo": "$",
+            "data_chiusura": "2026-12-30",
+            "rendimento_pct": -1.46
+        },
         {
             "id": "SOFI_BREAKOUT_20261229_205734",
             "ticker": "SOFI",
@@ -343,26 +363,6 @@
             "simbolo": "$",
             "data_chiusura": "2026-12-29",
             "rendimento_pct": -0.92
-        },
-        {
-            "id": "SOFI_BREAKOUT_20261222_195816",
-            "ticker": "SOFI",
-            "fonte": "🎯 BREAKOUT MATRIX",
-            "fonte_code": "BREAKOUT",
-            "stato": "CHIUSO_TREND",
-            "data_segnale": "2026-12-22",
-            "prezzo_segnale": 12.98,
-            "prezzo_attuale": 13.06,
-            "trigger_y": 12.98,
-            "stop_loss": 11.51,
-            "target": 17.74,
-            "orizzonte": "3-8 Settimane",
-            "rischio": "🌶️🌶️ Medio",
-            "fase_attuale": "FASE 4 (Declino Strutturale)",
-            "motivazione": "🟠 BUY MEDIAZIONE (-) — Riconquista SMA 20 + Div. RSI (Confidenza 86%, R/R 1:3.23). Riconquista SMA 20 ($12.98) con divergenza rialzista RSI (25 → 37)",
-            "simbolo": "$",
-            "data_chiusura": "2026-12-23",
-            "rendimento_pct": 0.62
         }
     ]
 }
