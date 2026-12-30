@@ -50,7 +50,12 @@
         "MEDP": "C8_HEALTH_MEDTECH",
         "NBIX": "C8_HEALTH_MEDTECH",
         "HLIT": "C2_SW_CLOUD_B2B",
-        "OPRA": "C2_SW_CLOUD_B2B"
+        "OPRA": "C2_SW_CLOUD_B2B",
+        "UEC": "C5_MINERALI_ACCIAIO",
+        "UUUU": "C5_MINERALI_ACCIAIO",
+        "LAC": "C5_MINERALI_ACCIAIO",
+        "MP": "C5_MINERALI_ACCIAIO",
+        "LITE": "C1_CHIP_AI"
     },
     "surfisti": [
         "GKOS",
