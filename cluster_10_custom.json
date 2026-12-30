@@ -56,7 +56,8 @@
         "LAC": "C5_MINERALI_ACCIAIO",
         "MP": "C5_MINERALI_ACCIAIO",
         "LITE": "C1_CHIP_AI",
-        "IOT": "C2_SW_CLOUD_B2B"
+        "IOT": "C2_SW_CLOUD_B2B",
+        "CVNA": "C2_SW_CLOUD_B2B"
     },
     "surfisti": [
         "GKOS",
