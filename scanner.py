@@ -11321,13 +11321,39 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                     " &nbsp;<span style='background:#1E293B; color:#CBD5E1; border:1px solid #64748B; "
                     "font-weight:700; padding:1px 7px; border-radius:6px; font-size:0.74rem;'>🛡️ Composta</span>"
                 )
+        def _earnings_pill_html(_tk_e):
+            if _demo_pal or not _tk_e:
+                return ""
+            try:
+                import staffetta_tom_nash as _stn_ep
+                _inf_ep = _get_info_cached(str(_tk_e).upper().strip()) or {}
+                _gg_ep = _stn_ep._estrai_giorni_utili_info(_inf_ep)
+                if _gg_ep is None:
+                    return ""
+                _gg_i = int(_gg_ep)
+                if 0 <= _gg_i <= 7:
+                    _lbl_ep = "⚠️ EARNINGS OGGI" if _gg_i == 0 else f"⚠️ EARNINGS TRA {_gg_i} GG"
+                    return (
+                        " &nbsp;<span style='background:#7F1D1D; color:#FCA5A5; border:1px solid #EF4444; "
+                        f"font-weight:800; padding:1px 7px; border-radius:6px; font-size:0.74rem;'>{_lbl_ep}</span>"
+                    )
+                if 8 <= _gg_i <= 14:
+                    return (
+                        " &nbsp;<span style='background:#78350F; color:#FDE68A; border:1px solid #F59E0B; "
+                        f"font-weight:700; padding:1px 7px; border-radius:6px; font-size:0.74rem;'>📅 Utili tra {_gg_i} gg</span>"
+                    )
+            except Exception:
+                return ""
+            return ""
+
         _vis_pill_sl = _vis_pill_html(_sl_cur['ticker'])
         _vis_nota_sl = _vis_nota_html(_sl_cur['ticker'])
+        _ep_pill_sl = _earnings_pill_html(_sl_cur['ticker'])
         card_tr = "".join([
             f"<div style='background:#0B0E11; border:1px solid {col_brd_sl}; border-left:5px solid {col_brd_sl}; "
             "border-radius:10px; padding:0.95rem 1.15rem; margin-bottom:0.90rem; color:#F8FAFC;'>",
             f"<div style='font-size:1.05rem; font-weight:800; margin-bottom:0.40rem;'>"
-            f"{_slot_hdr_lbl} • <span style='color:#38BDF8;'>{_sl_cur['ticker']}</span>{el_t}{_f_pill_p}{_car_pill_sl} "
+            f"{_slot_hdr_lbl} • <span style='color:#38BDF8;'>{_sl_cur['ticker']}</span>{el_t}{_f_pill_p}{_car_pill_sl}{_ep_pill_sl} "
             f"&nbsp;|&nbsp; <span style='color:{col_pct_sl};'>{_sl_cur['pnl_live_pct']:+.2f}%</span> "
             f"<span style='color:#64748B;'>•</span> "
             f"<span style='color:{col_net_sl};'>$ {_sl_cur['pnl_live_netto_eur']:+,.2f} netti</span>"
@@ -11401,6 +11427,31 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                     f"👁️ <b>Vision ({_md_v} {_dt_v}):</b> {_pt_v}"
                     f"{' • <i>' + _os_v + '</i>' if _os_v else ''}</span>"
                 )
+
+            def _earnings_pill_html(_tk_e):
+                if _demo_pal or not _tk_e:
+                    return ""
+                try:
+                    import staffetta_tom_nash as _stn_ep
+                    _inf_ep = _get_info_cached(str(_tk_e).upper().strip()) or {}
+                    _gg_ep = _stn_ep._estrai_giorni_utili_info(_inf_ep)
+                    if _gg_ep is None:
+                        return ""
+                    _gg_i = int(_gg_ep)
+                    if 0 <= _gg_i <= 7:
+                        _lbl_ep = "⚠️ EARNINGS OGGI" if _gg_i == 0 else f"⚠️ EARNINGS TRA {_gg_i} GG"
+                        return (
+                            " &nbsp;<span style='background:#7F1D1D; color:#FCA5A5; border:1px solid #EF4444; "
+                            f"font-weight:800; padding:1px 7px; border-radius:6px; font-size:0.74rem;'>{_lbl_ep}</span>"
+                        )
+                    if 8 <= _gg_i <= 14:
+                        return (
+                            " &nbsp;<span style='background:#78350F; color:#FDE68A; border:1px solid #F59E0B; "
+                            f"font-weight:700; padding:1px 7px; border-radius:6px; font-size:0.74rem;'>📅 Utili tra {_gg_i} gg</span>"
+                        )
+                except Exception:
+                    return ""
+                return ""
 
         _col_p_tit, _col_p_btn = st.columns([0.74, 0.26])
         with _col_p_tit:
@@ -11536,7 +11587,8 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                         )
                 _vis_pill_p = _vis_pill_html(cand.get("ticker")) if (not _demo_pal) else ""
                 _vis_nota_p = _vis_nota_html(cand.get("ticker")) if (not _demo_pal) else ""
-                elite_pill = elite_pill + _cl_pill_p + _wdb_pill_p + _surf_pill_p + _car_pill_p + _vis_pill_p
+                _ep_pill_p = _earnings_pill_html(cand.get("ticker")) if (not _demo_pal) else ""
+                elite_pill = elite_pill + _cl_pill_p + _wdb_pill_p + _surf_pill_p + _car_pill_p + _ep_pill_p + _vis_pill_p
                 _tk_p_u = str(cand.get("ticker", "")).strip().upper()
                 _lv_p = (_live_panch_map.get(_tk_p_u) or {}) if isinstance(_live_panch_map, dict) else {}
                 _p_live_p = float(_lv_p.get("prezzo_nat")) if (_lv_p.get("prezzo_nat") is not None) else None
@@ -11654,11 +11706,12 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                     )
                     _vis_pill_r = _vis_pill_html(_tk_r)
                     _vis_nota_r = _vis_nota_html(_tk_r)
+                    _ep_pill_r = _earnings_pill_html(_tk_r)
                     _mot_r = str(r.get("motivo") or "In sconto reale — attende svolta sopra EMA 10")
                     righe_r.append(
                         f"<div style='background:#0B0E11; border:1px solid #2A2E39; border-radius:7px; "
                         f"padding:0.55rem 0.85rem; margin-bottom:0.40rem; font-size:0.86rem; color:#E2E8F0;'>"
-                        f"<b>{_tk_r}</b>{el_r}{_car_pill_r}{_vis_pill_r} (<b>{simb_r}{p_r_live:.2f}</b>{_var_html_r}){_rsi_html_r} • "
+                        f"<b>{_tk_r}</b>{el_r}{_car_pill_r}{_ep_pill_r}{_vis_pill_r} (<b>{simb_r}{p_r_live:.2f}</b>{_var_html_r}){_rsi_html_r} • "
                         f"Sconto 60g: <b style='color:#FBBF24;'>{_dd60_r:+.1f}%</b> • 🧬 DNA: <b>{_dna_r:.1f}%</b> • "
                         f"S-Score <b>{r.get('s_score', 70)}</b> • SMA 50: <b>{float(r.get('dist_sma50_pct') or 0):+.1f}%</b><br>"
                         f"<span style='color:#94A3B8;'>↳ {_mot_r}</span>{_vis_nota_r}</div>"
@@ -11698,6 +11751,7 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                         with st.spinner(f"👁️ Analisi AI Vision Live su {_tk_vis_man}..."):
                             _res_s = _va_s.analizza_titolo_vision(_tk_vis_man, gruppo="ON_DEMAND", modalita="LIVE")
                         if _res_s.get("ok"):
+                            st.session_state.setdefault("vision_cache_palestra", {})[_tk_vis_man] = _res_s
                             _sem_s = str(_res_s.get("semaforo") or "ARANCIONE").upper()
                             _em_s = "🟢" if _sem_s == "VERDE" else ("🔴" if _sem_s == "ROSSO" else "🟠")
                             st.info(
