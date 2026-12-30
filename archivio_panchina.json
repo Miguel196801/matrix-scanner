@@ -526,5 +526,16 @@
         "surf20": 55.3,
         "data_uscita": "2026-12-30",
         "motivo": "Sostituito da IOT (+27.5 pt)"
+    },
+    "CELH": {
+        "ticker": "CELH",
+        "cluster_cod": "C2_SW_CLOUD_B2B",
+        "cluster_lbl": "☁️ C2 • SW, Cloud & B2B",
+        "voto": 46.9,
+        "wf_netto": 1861.01,
+        "wf_maxdd": -1193.41,
+        "surf20": 37.1,
+        "data_uscita": "2026-12-30",
+        "motivo": "Sostituito da CVNA (+33.0 pt)"
     }
 }
