@@ -590,5 +590,35 @@
         "data_inserimento": "2026-12-29",
         "note": "🔄 Sostituisce SHAK (44.4 → 69.7, +25.3 pt)",
         "aggiornato_il": "2026-12-29"
+    },
+    "UEC": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-30",
+        "note": "🐎 Promosso Cavalli (Pagella 24M VERDE)",
+        "aggiornato_il": "2026-12-30"
+    },
+    "UUUU": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-30",
+        "note": "🐎 Promosso Cavalli (Pagella 24M VERDE)",
+        "aggiornato_il": "2026-12-30"
+    },
+    "LAC": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-30",
+        "note": "🐎 Promosso Cavalli (Pagella 24M VERDE)",
+        "aggiornato_il": "2026-12-30"
+    },
+    "MP": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-30",
+        "note": "🐎 Promosso Cavalli (Pagella 24M VERDE)",
+        "aggiornato_il": "2026-12-30"
+    },
+    "LITE": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-30",
+        "note": "🐎 Promosso Cavalli (Palestra piena • Pagella 24M VERDE)",
+        "aggiornato_il": "2026-12-30"
     }
 }
