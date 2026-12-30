@@ -620,5 +620,11 @@
         "data_inserimento": "2026-12-30",
         "note": "🐎 Promosso Cavalli (Palestra piena • Pagella 24M VERDE)",
         "aggiornato_il": "2026-12-30"
+    },
+    "IOT": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-30",
+        "note": "🔄 Sostituisce CDNS (44.5 → 72.0, +27.5 pt)",
+        "aggiornato_il": "2026-12-30"
     }
 }
