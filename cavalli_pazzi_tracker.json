@@ -58,7 +58,12 @@
         "PL": "AI / Data Center",
         "ACLS": "AI / Data Center",
         "RMBS": "AI / Data Center",
-        "IDCC": "AI / Data Center"
+        "IDCC": "AI / Data Center",
+        "UEC": "AI / Data Center",
+        "UUUU": "AI / Data Center",
+        "LAC": "AI / Data Center",
+        "MP": "AI / Data Center",
+        "LITE": "AI / Data Center"
     },
     "ultima_data_eod": "2026-12-29",
     "ultima_revisione_semestre": "",
