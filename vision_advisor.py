@@ -428,6 +428,46 @@ def genera_grafico_vision_png(df_ohlcv: pd.DataFrame, meta: dict) -> bytes:
     return buf.getvalue()
 
 
+def _scarica_news_recenti_yf(ticker: str, max_news: int = 5, max_giorni: int = 14) -> List[str]:
+    """
+    Recupera gratuitamente fino a 5 titoli news recenti (ultimi 14gg) da Yahoo Finance.
+    100% fail-safe: in caso di errore o assenza dati ritorna [].
+    """
+    try:
+        raw_news = yf.Ticker(ticker).news or []
+        if not isinstance(raw_news, list) or not raw_news:
+            return []
+        oggi = datetime.now().date()
+        risultato: List[str] = []
+        for item in raw_news:
+            if not isinstance(item, dict):
+                continue
+            content = item.get("content") if isinstance(item.get("content"), dict) else {}
+            titolo = str(content.get("title") or item.get("title") or "").strip()
+            if not titolo:
+                continue
+            data_str = ""
+            raw_pub = content.get("pubDate") or item.get("providerPublishTime")
+            if raw_pub is not None:
+                try:
+                    if isinstance(raw_pub, (int, float)):
+                        dt_pub = datetime.fromtimestamp(float(raw_pub)).date()
+                    else:
+                        dt_pub = datetime.fromisoformat(str(raw_pub).replace("Z", "+00:00")).date()
+                    if (oggi - dt_pub).days > max_giorni:
+                        continue
+                    data_str = dt_pub.strftime("%Y-%m-%d")
+                except Exception:
+                    data_str = ""
+            tit_clip = titolo[:95]
+            risultato.append(f"[{data_str}] {tit_clip}" if data_str else tit_clip)
+            if len(risultato) >= max_news:
+                break
+        return risultato
+    except Exception:
+        return []
+
+
 def _costruisci_prompt_vision(meta: dict) -> str:
     """Costruisce il prompt tecnico severo e selettivo per Gemini Vision."""
     dati_testo = json.dumps(
@@ -451,6 +491,7 @@ def _costruisci_prompt_vision(meta: dict) -> str:
             "target_15": meta.get("target_15"),
             "t2": meta.get("t2"),
             "ostacoli_medie_prima_target": meta.get("ostacoli_medie_prima_target"),
+            "news_recenti": meta.get("news_recenti") or [],
         },
         ensure_ascii=False,
     )
@@ -464,7 +505,10 @@ def _costruisci_prompt_vision(meta: dict) -> str:
         "1. Struttura 6 mesi: trend sano / doppio minimo / base pulita vs downtrend o massimi decrescenti.\n"
         "2. Ultime 3-5 candele: corpi pieni verdi / minimi crescenti vs shadow di rifiuto o candele rosse pesanti.\n"
         "3. Volumi: espansione su candele verdi o asciugatura sui ribassi vs scarico (considera RVOL basso se < 0.8x).\n"
-        "4. Ostacoli tra Entry e Target +15%: SMA 50/200 discendenti, resistenze statiche o gap ribassisti.\n\n"
+        "4. Ostacoli tra Entry e Target +15%: SMA 50/200 discendenti, resistenze statiche o gap ribassisti.\n"
+        "5. News recenti (ultimi 14gg): se nei titoli compaiono eventi gravi (offering/diluizione azioni, taglio guidance, "
+        "indagini legali/SEC, downgrade pesanti), abbassa il semaforo a ROSSO (1-4) o ARANCIONE (5-6) segnalandolo in sintesi; "
+        "se non ci sono news critiche, valuta normalmente grafico e numeri.\n\n"
         "Scala voti SEVERA (evita voti buonisti uguali per tutti):\n"
         "- 8-10 (VERDE): base molto pulita, candela di conferma forte con RVOL >= 0.9x, strada libera verso +15%.\n"
         "- 5-7 (ARANCIONE): rimbalzo valido o base in formazione ma con medie/resistenze vicine o volumi bassi.\n"
@@ -500,6 +544,8 @@ def analizza_titolo_vision(
         meta = calcola_metriche_vision(df_ohlcv, entry=entry, target_15=target_15, t2=t2, dna=dna)
         meta["ticker"] = tk
         meta["gruppo"] = gruppo
+        news_recenti = _scarica_news_recenti_yf(tk, max_news=5, max_giorni=14)
+        meta["news_recenti"] = news_recenti
 
         png_bytes = genera_grafico_vision_png(df_ohlcv, meta)
         img_b64 = base64.b64encode(png_bytes).decode("ascii")
@@ -615,6 +661,7 @@ def analizza_titolo_vision(
             "t2": meta["t2"],
             "rvol": meta["rvol"],
             "ostacoli_medie_prima_target": meta["ostacoli_medie_prima_target"],
+            "n_news_analizzate": len(news_recenti),
             "modello": modello_usato,
             "token_input": int(usage.get("promptTokenCount", 0) or 0),
             "token_output": int(usage.get("candidatesTokenCount", 0) or 0),
