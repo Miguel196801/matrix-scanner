@@ -515,5 +515,16 @@
         "surf20": 49.7,
         "data_uscita": "2026-12-29",
         "motivo": "Sostituito da OPRA (+25.3 pt)"
+    },
+    "CDNS": {
+        "ticker": "CDNS",
+        "cluster_cod": "C2_SW_CLOUD_B2B",
+        "cluster_lbl": "☁️ C2 • SW, Cloud & B2B",
+        "voto": 44.5,
+        "wf_netto": 785.64,
+        "wf_maxdd": -445.54,
+        "surf20": 55.3,
+        "data_uscita": "2026-12-30",
+        "motivo": "Sostituito da IOT (+27.5 pt)"
     }
 }
