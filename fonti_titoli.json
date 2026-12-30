@@ -626,5 +626,11 @@
         "data_inserimento": "2026-12-30",
         "note": "🔄 Sostituisce CDNS (44.5 → 72.0, +27.5 pt)",
         "aggiornato_il": "2026-12-30"
+    },
+    "CVNA": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-30",
+        "note": "🔄 Sostituisce CELH (46.9 → 79.9, +33.0 pt)",
+        "aggiornato_il": "2026-12-30"
     }
 }
