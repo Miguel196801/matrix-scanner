@@ -1629,6 +1629,8 @@ def aggiorna_palestra_virtuale(
                     "esito": esito_code,
                     "motivo_uscita": mot_lbl,
                 }
+                if isinstance(tr.get("vision_ingresso"), dict):
+                    chiuso_rec["vision_ingresso"] = tr["vision_ingresso"]
                 st["storico"].insert(0, chiuso_rec)
                 chiusi_oggi_tks.add(tk)
                 slot_chiuso = True
