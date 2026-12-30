@@ -1458,6 +1458,19 @@ def esegui_palestra_staffetta_eod(bot_token, profili_attivi, forza=False, data_r
         data_rif_iso=oggi_iso,
     )
 
+    # Salva lo snapshot vision_ingresso sui nuovi slot Palestra privi di fotografia Vision
+    if isinstance(vision_map, dict) and vision_map:
+        _vis_salvato_pal = False
+        for _sl_v in (nuovo_trk.get("slots_attivi") or []):
+            if isinstance(_sl_v, dict) and not isinstance(_sl_v.get("vision_ingresso"), dict):
+                _tk_sl_v = str(_sl_v.get("ticker") or "").upper().strip()
+                _snap_v = _estrai_snapshot_vision(vision_map.get(_tk_sl_v))
+                if _snap_v:
+                    _sl_v["vision_ingresso"] = _snap_v
+                    _vis_salvato_pal = True
+        if _vis_salvato_pal:
+            _salva_staffetta_tracker(nuovo_trk)
+
     # Invia eventuali notifiche Telegram SOLO a Fabio (mai a Lisi/Alessia)
     inviati_tg = 0
     fabio_entry = (profili_attivi or {}).get("fabio")
@@ -1496,7 +1509,25 @@ def _salva_cavalli_tracker(data_dict):
         return False
 
 
-def _formatta_msg_cavalli_telegram(ev, val_tot_stalla):
+def _estrai_snapshot_vision(v_res):
+    """Estrae una fotografia compatta del verdetto AI Vision da salvare nello storico trade."""
+    if not isinstance(v_res, dict) or not v_res.get("ok"):
+        return None
+    return {
+        "voto": int(v_res.get("voto") or 0),
+        "semaforo": str(v_res.get("semaforo") or ""),
+        "pattern": str(v_res.get("pattern") or ""),
+        "ostacoli_target": str(v_res.get("ostacoli_target") or ""),
+        "sintesi": str(v_res.get("sintesi") or ""),
+        "modalita": str(v_res.get("modalita") or ""),
+        "rvol": v_res.get("rvol"),
+        "n_news_analizzate": int(v_res.get("n_news_analizzate") or 0),
+        "modello": str(v_res.get("modello") or ""),
+        "data_candela": str(v_res.get("ultima_data_candela") or ""),
+    }
+
+
+def _formatta_msg_cavalli_telegram(ev, val_tot_stalla, vision_map=None):
     """Formatta la notifica Telegram pulita e leggibile in 3 secondi per la Stalla Cavalli Pazzi."""
     tp = str(ev.get("tipo") or "").upper()
     tk = str(ev.get("ticker") or "").upper()
@@ -1515,6 +1546,16 @@ def _formatta_msg_cavalli_telegram(ev, val_tot_stalla):
         _gu = ev.get("giorni_utili")
         if _gu is not None and 0 <= int(_gu) <= 14:
             righe_extra.append(f"• ⚠️ Utili tra <b>{int(_gu)} gg</b> (informativo, non blocca il segnale)")
+        if isinstance(vision_map, dict):
+            _v_cp = vision_map.get(tk)
+            if isinstance(_v_cp, dict) and _v_cp.get("ok"):
+                try:
+                    import vision_advisor as _va_cp
+                    _rv_cp = _va_cp.formatta_riga_vision_telegram(_v_cp)
+                    if _rv_cp:
+                        righe_extra.append(_rv_cp)
+                except Exception:
+                    pass
         blocco_extra = ("\n" + "\n".join(righe_extra)) if righe_extra else ""
         _stp_c = float(ev.get('stop') or 0)
         _az_c = _azione_fineco(f"COMPRA {qty_c} azioni intere @ ${pr_c:.2f} (ordine a mercato), poi imposta Ordine Stop su {qty_c} azioni a ${_stp_c:.2f}.")
@@ -1578,13 +1619,42 @@ def esegui_stalla_cavalli_eod(bot_token, profili_attivi, forza=False, data_rif_i
     else:
         print("[CAVALLI] Nessuna variazione da salvare.")
 
+    # Scatta una fotografia AI Vision SOLO quando Cavalli Pazzi esegue un BUY (~2 volte/mese, costo ~0)
+    vision_map_cp = {}
+    buy_events_cp = [ev for ev in (eventi or []) if str(ev.get("tipo") or "").upper() == "BUY" and ev.get("ticker")]
+    if buy_events_cp:
+        try:
+            sys.path.insert(0, str(BASE_DIR))
+            import vision_advisor as _va_cp_in
+            if _va_cp_in.get_gemini_api_key():
+                _salva_cp_vis = False
+                for _ev_b in buy_events_cp:
+                    _tk_b = str(_ev_b.get("ticker") or "").upper().strip()
+                    _v_res = _va_cp_in.analizza_titolo_vision(
+                        _tk_b,
+                        entry=_ev_b.get("prezzo"),
+                        gruppo="CAVALLI_PAZZI",
+                        modalita="LIVE",
+                    )
+                    if isinstance(_v_res, dict) and _v_res.get("ok"):
+                        vision_map_cp[_tk_b] = _v_res
+                        _pos_b = (nuovo_s.get("posizioni_aperte") or {}).get(_tk_b)
+                        _snap_b = _estrai_snapshot_vision(_v_res)
+                        if isinstance(_pos_b, dict) and _snap_b:
+                            _pos_b["vision_ingresso"] = _snap_b
+                            _salva_cp_vis = True
+                if _salva_cp_vis:
+                    _salva_cavalli_tracker(nuovo_s)
+        except Exception as _ex_vcp:
+            print(f"[VISION CAVALLI] Errore non bloccante: {_ex_vcp}")
+
     inviati_cp = 0
     fabio_entry = (profili_attivi or {}).get("fabio")
     if eventi and bot_token and fabio_entry:
         _, cid_fabio = fabio_entry
         val_tot, _, _, _, _ = cp.calcola_valore_totale_stalla(nuovo_s)
         for ev in eventi:
-            msg = _formatta_msg_cavalli_telegram(ev, val_tot)
+            msg = _formatta_msg_cavalli_telegram(ev, val_tot, vision_map=vision_map_cp)
             if msg:
                 ok_tg = _invia_telegram(bot_token, cid_fabio, msg)
                 if ok_tg:
