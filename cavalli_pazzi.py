@@ -1371,6 +1371,7 @@ def esegui_giro_stalla_eod(stato_raw, data_rif_iso=None, forza=False, info_fn=No
                     "pnl_netto_eur": pnl_tot_netto,
                     "half_tp": bool(p.get("half_done")),
                     **({"vision_ingresso": p["vision_ingresso"]} if isinstance(p.get("vision_ingresso"), dict) else {}),
+                    **({"insider_ingresso": p["insider_ingresso"]} if isinstance(p.get("insider_ingresso"), dict) else {}),
                 })
                 eventi.append({
                     "tipo": "SELL",
