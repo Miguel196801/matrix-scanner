@@ -22,5 +22,20 @@
         "ultimo_evento_eod_data": "2026-12-28",
         "ultimo_heartbeat_eod": "2026-12-30",
         "ultimo_report_sabato_tg": "2026-W50"
-    }
+    },
+    "insider_notificati": {
+        "GLXY|2026-12-07|novogratz michael": "2026-12-31",
+        "GLXY|2026-12-08|novogratz michael": "2026-12-31",
+        "HOOD|2026-12-11|malka meyer": "2026-12-31",
+        "IESC|2026-12-07|fouts john louis": "2026-12-31",
+        "IESC|2026-12-16|fouts john louis": "2026-12-31",
+        "STRL|2026-12-23|rose b andrew": "2026-12-31",
+        "SYM|2026-12-11|pagliuca stephen g": "2026-12-31",
+        "TEAM|2026-12-24|cannon-brookes michael": "2026-12-31",
+        "TEAM|2026-12-28|cannon-brookes michael": "2026-12-31",
+        "TEAM|2026-12-29|cannon-brookes michael": "2026-12-31",
+        "UEC|2026-12-11|adnani amir": "2026-12-31",
+        "UEC|2026-12-17|abraham spencer": "2026-12-31"
+    },
+    "ultimo_check_insider_iso": "2026-12-31"
 }
