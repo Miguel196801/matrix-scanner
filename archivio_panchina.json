@@ -537,5 +537,16 @@
         "surf20": 37.1,
         "data_uscita": "2026-12-30",
         "motivo": "Sostituito da CVNA (+33.0 pt)"
+    },
+    "WPM": {
+        "ticker": "WPM",
+        "cluster_cod": "C5_MINERALI_ACCIAIO",
+        "cluster_lbl": "⛏️ C5 • Minerali & Acciaio",
+        "voto": 47.7,
+        "wf_netto": 1090.4,
+        "wf_maxdd": -614.48,
+        "surf20": 53.8,
+        "data_uscita": "2026-12-31",
+        "motivo": "Sostituito da HBM (+26.1 pt)"
     }
 }
