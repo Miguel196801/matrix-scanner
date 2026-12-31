@@ -28,6 +28,7 @@ on:
           - sabato
           - staffetta
           - vision
+          - insider
 
 permissions:
   contents: write
