@@ -5124,7 +5124,7 @@ def render_scheda_titolo_pro(r, eurusd_rate=1.12):
                 _det_sec = _sec_scheda.get("dettagli") or []
                 if _det_sec:
                     with st.expander(f"📋 Dettaglio Acquisti Insider SEC Form 4 — {tk} ({len(_det_sec)} op.)", expanded=False):
-                        st.dataframe(pd.DataFrame(_det_sec), use_container_width=True, hide_index=True)
+                        st.dataframe(pd.DataFrame(_normalizza_dettagli_insider(_det_sec)), use_container_width=True, hide_index=True)
             else:
                 st.caption("🕵️ SEC Form 4 (90gg): nessun acquisto sul mercato aperto (codice P) rilevato.")
         except Exception:
@@ -5580,6 +5580,43 @@ def get_sec_insider_buys_90gg(ticker, max_docs=14):
     except Exception:
         return vuoto
 
+def _normalizza_dettagli_insider(dettagli):
+    """Normalizza i dettagli insider calcolando il prezzo medio ponderato (Importo / Azioni)
+    quando Yahoo Finance o altre fonti lasciano 'Prezzo $' vuoto, 'N/D', '--' o <= 0."""
+    if not dettagli:
+        return []
+
+    def _to_float_sicuro(val):
+        if val is None:
+            return 0.0
+        if isinstance(val, (int, float, np.number)):
+            f = float(val)
+            return f if np.isfinite(f) else 0.0
+        s = str(val).strip()
+        if not s or s.upper() in ("N/D", "ND", "-", "--", "NAN", "NONE"):
+            return 0.0
+        s = s.replace("$", "").replace("€", "").replace(",", "").replace(" ", "")
+        try:
+            f = float(s)
+            return f if np.isfinite(f) else 0.0
+        except Exception:
+            return 0.0
+
+    out = []
+    for row in dettagli:
+        if not isinstance(row, dict):
+            continue
+        r = dict(row)
+        prezzo_num = _to_float_sicuro(r.get("Prezzo $"))
+        if prezzo_num <= 0:
+            imp_num = _to_float_sicuro(r.get("Importo $"))
+            az_num = _to_float_sicuro(r.get("Azioni"))
+            if imp_num > 0 and az_num > 0:
+                r["Prezzo $"] = f"${imp_num / az_num:,.2f}"
+        out.append(r)
+    return out
+
+
 def analizza_insider_e_minimi(ticker):
     try:
         tk = yf.Ticker(ticker)
@@ -5644,8 +5681,20 @@ def analizza_insider_e_minimi(ticker):
                             if dt_val < cutoff:
                                 continue
                         txt = str(row.get('Transaction', '') or row.get('Text', '')).lower()
-                        shares = float(row.get('Shares', 0) or 0)
-                        val = float(row.get('Value', 0) or 0)
+                        try:
+                            _sh_raw = row.get('Shares', 0)
+                            shares = float(_sh_raw) if pd.notna(_sh_raw) else 0.0
+                            if not np.isfinite(shares):
+                                shares = 0.0
+                        except Exception:
+                            shares = 0.0
+                        try:
+                            _val_raw = row.get('Value', 0)
+                            val = float(_val_raw) if pd.notna(_val_raw) else 0.0
+                            if not np.isfinite(val):
+                                val = 0.0
+                        except Exception:
+                            val = 0.0
                         if ('purchase' in txt or 'buy' in txt) and 'sale' not in txt and shares > 0:
                             insider_buys += 1
                             insider_val += val
@@ -5657,14 +5706,17 @@ def analizza_insider_e_minimi(ticker):
                                 if gg < min_days_ago:
                                     min_days_ago = gg
                                     last_buy_dt = dt_val
+                            # Fallback prezzo medio ponderato quando Yahoo aggrega più tranche dello stesso giorno
+                            prezzo_medio_yf = (val / shares) if (val > 0 and shares > 0) else 0.0
                             sec_dettagli.append({
                                 "Data": dt_val.strftime("%Y-%m-%d") if pd.notna(dt_val) else "N/D",
                                 "Insider": nome_yf[:32],
                                 "Ruolo": str(row.get('Position', 'Dirigente'))[:28],
                                 "Azioni": f"{shares:,.0f}" if shares >= 10 else f"{shares:,.2f}",
-                                "Prezzo $": "N/D",
+                                "Prezzo $": f"${prezzo_medio_yf:,.2f}" if prezzo_medio_yf > 0 else "N/D",
                                 "Importo $": f"${val:,.0f}" if val > 0 else "N/D",
                             })
+                    sec_dettagli = _normalizza_dettagli_insider(sec_dettagli)
             except Exception:
                 pass
 
@@ -15882,7 +15934,7 @@ elif _sez_att == "insider":
                 _sec_tab_det = _sec_fb.get("dettagli") or []
         if _sec_tab_det:
             st.markdown(f"**🕵️ Dettaglio Acquisti Insider Ufficiali (SEC Form 4 / 90gg) — {tk_stag}:**")
-            st.dataframe(pd.DataFrame(_sec_tab_det), use_container_width=True, hide_index=True)
+            st.dataframe(pd.DataFrame(_normalizza_dettagli_insider(_sec_tab_det)), use_container_width=True, hide_index=True)
         else:
             st.caption(f"🕵️ SEC Form 4 (90gg): nessun acquisto sul mercato aperto (codice P) rilevato per {tk_stag}.")
         if df_stag_chart is not None and not df_stag_chart.empty:
