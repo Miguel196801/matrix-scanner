@@ -2,7 +2,7 @@
  "descrizione": "Scatola Nera 2027: fotografia giornaliera delle code Palestra e Cavalli (presi / non presi / in avvicinamento).",
  "giorni": {
   "2026-12-31": {
-   "aggiornato_il": "31/12/2026 21:38",
+   "aggiornato_il": "31/12/2026 22:05",
    "cavalli": {
     "cavalli_in_evidenza": [],
     "eventi": [],
@@ -11,7 +11,7 @@
      "occupati": 0,
      "tickers": []
     },
-    "spy_stato": "GIALLO (VIX 17.8)",
+    "spy_stato": "GIALLO (VIX 18.0)",
     "termometro": {
      "badge": "🟢 FAVOREVOLE 46% (MA10 50%)",
      "disponibile": true,
