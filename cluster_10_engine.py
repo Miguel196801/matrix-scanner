@@ -935,10 +935,19 @@ def esamina_nuovi_titoli_ufficio_collocamento(
         if tk in sc_cp:
             dove.append("Cavalli")
         if dove:
+            if "Palestra" in dove and "Cavalli" in dove:
+                vrd_gia = "🏛️ GIÀ IN PALESTRA + 🐎 CAVALLI"
+                esito_gia = "🏛️ Già in Palestra e 🐎 Cavalli"
+            elif "Palestra" in dove:
+                vrd_gia = "🏛️ GIÀ IN PALESTRA"
+                esito_gia = "🏛️ Già presente in Palestra"
+            else:
+                vrd_gia = "🐎 GIÀ IN CAVALLI"
+                esito_gia = "🐎 Già presente in Cavalli Pazzi"
             risultati.append({
                 "ticker": tk,
                 "stato": "GIA_PRESENTE",
-                "verdetto": "GIA_PRESENTE",
+                "verdetto": vrd_gia,
                 "recinto": " + ".join(dove),
                 "cluster_cod": risolvi_cluster_10(tk) or "",
                 "cluster_lbl": formatta_badge_cluster_10(tk) or "-",
@@ -954,8 +963,9 @@ def esamina_nuovi_titoli_ufficio_collocamento(
                 "sostituisce_ticker": "",
                 "sostituisce_info": None,
                 "delta_serie_a": None,
-                "esito_serie_a": "-",
-                "motivo": f"Già presente in {' e '.join(dove)} — nessuna modifica.",
+                "esito_serie_a": esito_gia,
+                "tom_nash_badges": "-",
+                "motivo": esito_gia,
             })
         else:
             nuovi_da_testare.append(tk)
@@ -984,6 +994,7 @@ def esamina_nuovi_titoli_ufficio_collocamento(
                 "s_score": None,
                 "surf_ema20_pct": None,
                 "is_surf": False,
+                "tom_nash_badges": "-",
                 "motivo": "Dati storici Yahoo insufficienti (< 30 sedute).",
             })
             continue
@@ -1024,6 +1035,33 @@ def esamina_nuovi_titoli_ufficio_collocamento(
             s50 = df["Close"].rolling(50).mean()
             sma50_ok = bool(float(df["Close"].iloc[-1]) > float(s50.iloc[-1]) and float(s50.iloc[-1]) > float(s50.iloc[-11]))
         scudo_vdm = bool(rev_ok and runway_ok and sma50_ok)
+
+        # Badge gratuiti Tom Nash: Rule of 40 e Short Interest > 15% (a 0 chiamate API extra)
+        _tn_badges = []
+        try:
+            _rev_g_b = inf.get("revenueGrowth")
+            _tot_rev_b = inf.get("totalRevenue")
+            _fcf_b = inf.get("freeCashflow")
+            _marg_b = None
+            if isinstance(_fcf_b, (int, float)) and isinstance(_tot_rev_b, (int, float)) and _tot_rev_b > 0:
+                _marg_b = float(_fcf_b) / float(_tot_rev_b)
+            elif isinstance(inf.get("operatingMargins"), (int, float)):
+                _marg_b = float(inf.get("operatingMargins"))
+            if isinstance(_rev_g_b, (int, float)) and isinstance(_marg_b, (int, float)):
+                _r40 = round((float(_rev_g_b) + _marg_b) * 100.0, 1)
+                if np.isfinite(_r40):
+                    _tn_badges.append(f"🏆 R40 {_r40:.0f}%" if _r40 >= 40.0 else f"R40 {_r40:.0f}%")
+        except Exception:
+            pass
+        try:
+            _sh_raw = inf.get("shortPercentOfFloat")
+            if isinstance(_sh_raw, (int, float)) and np.isfinite(float(_sh_raw)):
+                _sh_pct = float(_sh_raw) * 100.0 if float(_sh_raw) <= 1.5 else float(_sh_raw)
+                if _sh_pct >= 15.0:
+                    _tn_badges.append(f"⚠️ Short {_sh_pct:.0f}%")
+        except Exception:
+            pass
+        tom_nash_badges_str = " • ".join(_tn_badges) if _tn_badges else "-"
 
         # Surf EMA 20 % ultimi 12 mesi a Borsa sana (SPY >= SMA 50)
         surf_pct = None
@@ -1154,6 +1192,7 @@ def esamina_nuovi_titoli_ufficio_collocamento(
             "sostituisce_info": sost_info,
             "delta_serie_a": delta_sa,
             "esito_serie_a": esito_sa,
+            "tom_nash_badges": tom_nash_badges_str,
             "motivo": motivo,
         })
 
