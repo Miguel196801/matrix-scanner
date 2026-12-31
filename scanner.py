@@ -11278,17 +11278,17 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                 return ""
             _sem_v = str(_vr.get("semaforo") or "ARANCIONE").upper().strip()
             if _sem_v == "VERDE":
-                _bg_v, _fg_v, _bd_v, _em_v = "#064E3B", "#6EE7B7", "#10B981", "🟢"
+                _bg_v, _fg_v, _bd_v = "#10B981", "#0B0E11", "#34D399"
             elif _sem_v == "ROSSO":
-                _bg_v, _fg_v, _bd_v, _em_v = "#7F1D1D", "#FCA5A5", "#EF4444", "🔴"
+                _bg_v, _fg_v, _bd_v = "#EF4444", "#FFFFFF", "#FCA5A5"
             else:
-                _bg_v, _fg_v, _bd_v, _em_v = "#78350F", "#FDE68A", "#F59E0B", "🟠"
+                _bg_v, _fg_v, _bd_v = "#F59E0B", "#0B0E11", "#FDE68A"
             _vt_v = int(_vr.get("voto") or 0)
             _md_v = str(_vr.get("modalita") or "EOD").upper().strip()
             return (
                 f" &nbsp;<span style='background:{_bg_v}; color:{_fg_v}; border:1px solid {_bd_v}; "
-                f"font-weight:800; padding:1px 7px; border-radius:6px; font-size:0.74rem;'>"
-                f"👁️ {_em_v} {_vt_v}/10 ({_md_v})</span>"
+                f"font-weight:900; padding:2px 8px; border-radius:6px; font-size:0.76rem; letter-spacing:0.2px;'>"
+                f"👁️ {_vt_v}/10 ({_md_v})</span>"
             )
 
         def _vis_nota_html(_tk_v):
@@ -11346,14 +11346,33 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                 return ""
             return ""
 
+        def _insider_pill_html(_tk_i):
+            if _demo_pal or not _tk_i:
+                return ""
+            try:
+                _d_ins = get_sec_insider_buys_90gg(str(_tk_i).upper().strip(), max_docs=8) or {}
+                _n_b = int(_d_ins.get("buys") or 0)
+                _val_i = float(_d_ins.get("valore_usd") or 0.0)
+                if _n_b >= 1 and _val_i >= 50000.0:
+                    _lbl_v = f"${_val_i/1e6:.1f}M" if _val_i >= 1e6 else f"${_val_i/1e3:.0f}K"
+                    return (
+                        " &nbsp;<span style='background:#065F46; color:#A7F3D0; border:1px solid #10B981; "
+                        f"font-weight:800; padding:1px 7px; border-radius:6px; font-size:0.74rem;'>"
+                        f"🕵️ INSIDER {_lbl_v}</span>"
+                    )
+            except Exception:
+                return ""
+            return ""
+
         _vis_pill_sl = _vis_pill_html(_sl_cur['ticker'])
         _vis_nota_sl = _vis_nota_html(_sl_cur['ticker'])
         _ep_pill_sl = _earnings_pill_html(_sl_cur['ticker'])
+        _ins_pill_sl = _insider_pill_html(_sl_cur['ticker'])
         card_tr = "".join([
             f"<div style='background:#0B0E11; border:1px solid {col_brd_sl}; border-left:5px solid {col_brd_sl}; "
             "border-radius:10px; padding:0.95rem 1.15rem; margin-bottom:0.90rem; color:#F8FAFC;'>",
             f"<div style='font-size:1.05rem; font-weight:800; margin-bottom:0.40rem;'>"
-            f"{_slot_hdr_lbl} • <span style='color:#38BDF8;'>{_sl_cur['ticker']}</span>{el_t}{_f_pill_p}{_car_pill_sl}{_ep_pill_sl} "
+            f"{_slot_hdr_lbl} • <span style='color:#38BDF8;'>{_sl_cur['ticker']}</span>{el_t}{_f_pill_p}{_car_pill_sl}{_ep_pill_sl}{_ins_pill_sl} "
             f"&nbsp;|&nbsp; <span style='color:{col_pct_sl};'>{_sl_cur['pnl_live_pct']:+.2f}%</span> "
             f"<span style='color:#64748B;'>•</span> "
             f"<span style='color:{col_net_sl};'>$ {_sl_cur['pnl_live_netto_eur']:+,.2f} netti</span>"
@@ -11398,17 +11417,17 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                     return ""
                 _sem_v = str(_vr.get("semaforo") or "ARANCIONE").upper().strip()
                 if _sem_v == "VERDE":
-                    _bg_v, _fg_v, _bd_v, _em_v = "#064E3B", "#6EE7B7", "#10B981", "🟢"
+                    _bg_v, _fg_v, _bd_v = "#10B981", "#0B0E11", "#34D399"
                 elif _sem_v == "ROSSO":
-                    _bg_v, _fg_v, _bd_v, _em_v = "#7F1D1D", "#FCA5A5", "#EF4444", "🔴"
+                    _bg_v, _fg_v, _bd_v = "#EF4444", "#FFFFFF", "#FCA5A5"
                 else:
-                    _bg_v, _fg_v, _bd_v, _em_v = "#78350F", "#FDE68A", "#F59E0B", "🟠"
+                    _bg_v, _fg_v, _bd_v = "#F59E0B", "#0B0E11", "#FDE68A"
                 _vt_v = int(_vr.get("voto") or 0)
                 _md_v = str(_vr.get("modalita") or "EOD").upper().strip()
                 return (
                     f" &nbsp;<span style='background:{_bg_v}; color:{_fg_v}; border:1px solid {_bd_v}; "
-                    f"font-weight:800; padding:1px 7px; border-radius:6px; font-size:0.74rem;'>"
-                    f"👁️ {_em_v} {_vt_v}/10 ({_md_v})</span>"
+                    f"font-weight:900; padding:2px 8px; border-radius:6px; font-size:0.76rem; letter-spacing:0.2px;'>"
+                    f"👁️ {_vt_v}/10 ({_md_v})</span>"
                 )
 
             def _vis_nota_html(_tk_v):
@@ -11448,6 +11467,24 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                         return (
                             " &nbsp;<span style='background:#78350F; color:#FDE68A; border:1px solid #F59E0B; "
                             f"font-weight:700; padding:1px 7px; border-radius:6px; font-size:0.74rem;'>📅 Utili tra {_gg_i} gg</span>"
+                        )
+                except Exception:
+                    return ""
+                return ""
+
+            def _insider_pill_html(_tk_i):
+                if _demo_pal or not _tk_i:
+                    return ""
+                try:
+                    _d_ins = get_sec_insider_buys_90gg(str(_tk_i).upper().strip(), max_docs=8) or {}
+                    _n_b = int(_d_ins.get("buys") or 0)
+                    _val_i = float(_d_ins.get("valore_usd") or 0.0)
+                    if _n_b >= 1 and _val_i >= 50000.0:
+                        _lbl_v = f"${_val_i/1e6:.1f}M" if _val_i >= 1e6 else f"${_val_i/1e3:.0f}K"
+                        return (
+                            " &nbsp;<span style='background:#065F46; color:#A7F3D0; border:1px solid #10B981; "
+                            f"font-weight:800; padding:1px 7px; border-radius:6px; font-size:0.74rem;'>"
+                            f"🕵️ INSIDER {_lbl_v}</span>"
                         )
                 except Exception:
                     return ""
@@ -11588,7 +11625,8 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                 _vis_pill_p = _vis_pill_html(cand.get("ticker")) if (not _demo_pal) else ""
                 _vis_nota_p = _vis_nota_html(cand.get("ticker")) if (not _demo_pal) else ""
                 _ep_pill_p = _earnings_pill_html(cand.get("ticker")) if (not _demo_pal) else ""
-                elite_pill = elite_pill + _cl_pill_p + _wdb_pill_p + _surf_pill_p + _car_pill_p + _ep_pill_p + _vis_pill_p
+                _ins_pill_p = _insider_pill_html(cand.get("ticker")) if (not _demo_pal) else ""
+                elite_pill = elite_pill + _cl_pill_p + _wdb_pill_p + _surf_pill_p + _car_pill_p + _ep_pill_p + _ins_pill_p + _vis_pill_p
                 _tk_p_u = str(cand.get("ticker", "")).strip().upper()
                 _lv_p = (_live_panch_map.get(_tk_p_u) or {}) if isinstance(_live_panch_map, dict) else {}
                 _p_live_p = float(_lv_p.get("prezzo_nat")) if (_lv_p.get("prezzo_nat") is not None) else None
@@ -11707,11 +11745,12 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                     _vis_pill_r = _vis_pill_html(_tk_r)
                     _vis_nota_r = _vis_nota_html(_tk_r)
                     _ep_pill_r = _earnings_pill_html(_tk_r)
+                    _ins_pill_r = _insider_pill_html(_tk_r)
                     _mot_r = str(r.get("motivo") or "In sconto reale — attende svolta sopra EMA 10")
                     righe_r.append(
                         f"<div style='background:#0B0E11; border:1px solid #2A2E39; border-radius:7px; "
                         f"padding:0.55rem 0.85rem; margin-bottom:0.40rem; font-size:0.86rem; color:#E2E8F0;'>"
-                        f"<b>{_tk_r}</b>{el_r}{_car_pill_r}{_ep_pill_r}{_vis_pill_r} (<b>{simb_r}{p_r_live:.2f}</b>{_var_html_r}){_rsi_html_r} • "
+                        f"<b>{_tk_r}</b>{el_r}{_car_pill_r}{_ep_pill_r}{_ins_pill_r}{_vis_pill_r} (<b>{simb_r}{p_r_live:.2f}</b>{_var_html_r}){_rsi_html_r} • "
                         f"Sconto 60g: <b style='color:#FBBF24;'>{_dd60_r:+.1f}%</b> • 🧬 DNA: <b>{_dna_r:.1f}%</b> • "
                         f"S-Score <b>{r.get('s_score', 70)}</b> • SMA 50: <b>{float(r.get('dist_sma50_pct') or 0):+.1f}%</b><br>"
                         f"<span style='color:#94A3B8;'>↳ {_mot_r}</span>{_vis_nota_r}</div>"
