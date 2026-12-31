@@ -1488,6 +1488,12 @@ def esegui_palestra_staffetta_eod(bot_token, profili_attivi, forza=False, data_r
         if _ins_salvato_pal:
             _salva_staffetta_tracker(nuovo_trk)
 
+    # Scatola Nera 2027: registra nel diario la seduta (zero chiamate extra, mai bloccante)
+    try:
+        _registra_diario_palestra(oggi_iso, staff_res, nuovo_trk, eventi, vision_map, _mod_vis)
+    except Exception as _ex_dp:
+        print(f"[DIARIO PALESTRA] Errore non bloccante: {_ex_dp}")
+
     # Invia eventuali notifiche Telegram SOLO a Fabio (mai a Lisi/Alessia)
     inviati_tg = 0
     fabio_entry = (profili_attivi or {}).get("fabio")
@@ -1524,6 +1530,175 @@ def _salva_cavalli_tracker(data_dict):
     except Exception as ex:
         print(f"[CAVALLI] Errore salvataggio {CAVALLI_TRACKER_FILE.name}: {ex}")
         return False
+
+
+# ==============================================================================
+# 5c. SCATOLA NERA 2027 — DIARIO GIORNALIERO DELLE CODE (Palestra & Cavalli)
+# ==============================================================================
+# Una riga di diario per ogni seduta (zero chiamate extra: usa dati già calcolati dai motori)
+# in diario_code_2027.json. Serve alla Revisione Semestrale per giudicare anche chi NON è mai
+# entrato in coda e chi era in coda ma non è stato preso (con il motivo).
+
+DIARIO_CODE_FILE = BASE_DIR / "diario_code_2027.json"
+DIARIO_CODE_MAX_GIORNI = 400
+
+
+def _num_o_none(v, dec=2):
+    """Converte in float arrotondato oppure None (scarta NaN / valori non numerici)."""
+    try:
+        f = float(v)
+        if math.isfinite(f):
+            return round(f, dec)
+    except Exception:
+        pass
+    return None
+
+
+def _scrivi_sezione_diario_code(data_iso, sezione, payload):
+    """Aggiorna (idempotente per data) la sezione 'palestra' o 'cavalli' del diario, con scrittura atomica."""
+    diario = _carica_json(DIARIO_CODE_FILE.name, {})
+    if not isinstance(diario, dict) or not isinstance(diario.get("giorni"), dict):
+        diario = {
+            "schema": 1,
+            "descrizione": "Scatola Nera 2027: fotografia giornaliera delle code Palestra e Cavalli (presi / non presi / in avvicinamento).",
+            "giorni": {},
+        }
+    giorno = diario["giorni"].setdefault(str(data_iso)[:10], {})
+    giorno[sezione] = payload
+    giorno["aggiornato_il"] = _now_italia().strftime("%d/%m/%Y %H:%M")
+    # Pota i giorni più vecchi per tenere il file leggero
+    chiavi = sorted(diario["giorni"].keys())
+    for k_old in chiavi[:-DIARIO_CODE_MAX_GIORNI]:
+        diario["giorni"].pop(k_old, None)
+    tmp = DIARIO_CODE_FILE.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(diario, indent=1, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+    os.replace(tmp, DIARIO_CODE_FILE)
+
+
+def _registra_diario_palestra(data_iso, staff_res, nuovo_trk, eventi, vision_map, modalita):
+    """Registra nel diario la coda Palestra: pronti T1, in avvicinamento, imbuto, slot e motivo dei non presi."""
+    if not isinstance(staff_res, dict):
+        return
+    slots = [s for s in (nuovo_trk.get("slots_attivi") or []) if isinstance(s, dict)]
+    max_slot = int(nuovo_trk.get("max_slot") or 1)
+    tk_slot = {str(s.get("ticker") or "").upper() for s in slots}
+    slot_pieni = len(slots) >= max_slot
+    aperti_oggi = {
+        str(ev.get("ticker") or "").upper()
+        for ev in (eventi or [])
+        if str(ev.get("tipo") or "").upper() == "APERTURA_T1"
+    }
+
+    def _vision_compatta(tk):
+        snap = _estrai_snapshot_vision((vision_map or {}).get(tk)) if isinstance(vision_map, dict) else None
+        if not snap:
+            return None
+        return {"voto": snap.get("voto"), "semaforo": snap.get("semaforo"), "pattern": snap.get("pattern")}
+
+    def _voce(c, e_pronto):
+        tk = str(c.get("ticker") or "").upper()
+        if tk in aperti_oggi:
+            esito = "PRESO"
+        elif tk in tk_slot:
+            esito = "GIA_IN_SLOT"
+        elif e_pronto:
+            esito = "NON_PRESO_SLOT_PIENI" if slot_pieni else "NON_PRESO_REGOLE_PORTAFOGLIO"
+        else:
+            esito = "IN_AVVICINAMENTO"
+        return {
+            "ticker": tk,
+            "esito": esito,
+            "prezzo": _num_o_none(c.get("prezzo_nat")),
+            "score": _num_o_none(c.get("score_raw") if c.get("score_raw") is not None else c.get("rampa_score")),
+            "s_score": c.get("s_score"),
+            "dna_pct": _num_o_none(c.get("dna_pct"), 1),
+            "dd60_pct": _num_o_none(c.get("dd60_pct"), 1),
+            "rsi": _num_o_none(c.get("rsi"), 1),
+            "elite_tn": bool(c.get("elite_tn")),
+            "surf": bool(c.get("is_surf")),
+            "vision": _vision_compatta(tk),
+        }
+
+    pronti = [_voce(c, True) for c in (staff_res.get("panchina_pronta") or []) if isinstance(c, dict)]
+    avvic = [_voce(c, False) for c in (staff_res.get("rampa_lancio") or []) if isinstance(c, dict)]
+    stats = staff_res.get("stats") or {}
+    imbuto = {k: v for k, v in stats.items() if isinstance(v, (int, float))} if isinstance(stats, dict) else {}
+    termo = staff_res.get("termometro_watchlist")
+    try:
+        if len(json.dumps(termo, ensure_ascii=False, default=str)) > 800:
+            termo = None
+    except Exception:
+        termo = None
+
+    payload = {
+        "modalita": str(modalita or ""),
+        "stato_box": staff_res.get("stato_box"),
+        "spy_stato": staff_res.get("spy_stato"),
+        "spy_sopra_sma200": staff_res.get("spy_sopra_sma200"),
+        "vix": _num_o_none(staff_res.get("vix_now")),
+        "termometro": termo,
+        "slot": {"occupati": len(slots), "max": max_slot, "tickers": sorted(t for t in tk_slot if t)},
+        "pronti_totali": (int(staff_res.get("altri_campioni_count") or 0) + 1) if staff_res.get("campione") else 0,
+        "pronti_t1": pronti,
+        "in_avvicinamento": avvic,
+        "imbuto": imbuto,
+        "eventi": [
+            {"tipo": ev.get("tipo"), "ticker": ev.get("ticker"), "pnl_netto": _num_o_none(ev.get("pnl_netto_eur"))}
+            for ev in (eventi or [])
+            if isinstance(ev, dict)
+        ],
+    }
+    _scrivi_sezione_diario_code(data_iso, "palestra", payload)
+    print(f"[DIARIO PALESTRA] {data_iso}: pronti={len(pronti)}, avvicinamento={len(avvic)}, slot={len(slots)}/{max_slot}.")
+
+
+def _registra_diario_cavalli(data_iso, nuovo_s, eventi, vision_map_cp):
+    """Registra nel diario la Stalla Cavalli: chi ha scattato / si scalda / è bloccato (con motivo) e i BUY eseguiti."""
+    if not isinstance(nuovo_s, dict):
+        return
+    radar = nuovo_s.get("radar_eod") or {}
+    aperte = nuovo_s.get("posizioni_aperte") or {}
+    comprati = {
+        str(ev.get("ticker") or "").upper()
+        for ev in (eventi or [])
+        if str(ev.get("tipo") or "").upper() == "BUY"
+    }
+    marcatori = ("SUPER-SPARK", "Si scalda", "Tema Occupato", "Pausa", "IN CORSA")
+    voci = []
+    for r in (radar.get("rampa_lancio") or []):
+        if not isinstance(r, dict):
+            continue
+        stato_r = str(r.get("Stato") or "")
+        if not any(m in stato_r for m in marcatori):
+            continue
+        tk = str(r.get("Ticker") or "").upper()
+        snap = _estrai_snapshot_vision((vision_map_cp or {}).get(tk)) if isinstance(vision_map_cp, dict) else None
+        voci.append({
+            "ticker": tk,
+            "tema": r.get("Tema"),
+            "stato": stato_r,
+            "esito": "PRESO" if tk in comprati else ("IN_CORSA" if tk in aperte else "NON_PRESO"),
+            "oggi_pct": _num_o_none(r.get("Oggi %")),
+            "vol_10gg": _num_o_none(r.get("Vol 10gg")),
+            "rsi": _num_o_none(r.get("RSI"), 1),
+            "score": r.get("Score"),
+            "short_pct": _num_o_none(r.get("Short %"), 1),
+            "vision": ({"voto": snap.get("voto"), "semaforo": snap.get("semaforo")} if snap else None),
+        })
+    payload = {
+        "gelo_attivo": bool((nuovo_s.get("stato") or {}).get("gelo_attivo", nuovo_s.get("gelo_attivo", False))),
+        "spy_stato": radar.get("spy_stato"),
+        "termometro": radar.get("termometro_watchlist") if isinstance(radar.get("termometro_watchlist"), dict) else None,
+        "slot": {"occupati": len(aperte), "tickers": sorted(str(k).upper() for k in aperte.keys())},
+        "cavalli_in_evidenza": voci[:25],
+        "eventi": [
+            {"tipo": ev.get("tipo"), "ticker": ev.get("ticker"), "netto": _num_o_none(ev.get("netto_eur"))}
+            for ev in (eventi or [])
+            if isinstance(ev, dict)
+        ],
+    }
+    _scrivi_sezione_diario_code(data_iso, "cavalli", payload)
+    print(f"[DIARIO CAVALLI] {data_iso}: in_evidenza={len(voci)}, slot={len(aperte)}.")
 
 
 def _estrai_snapshot_vision(v_res):
@@ -1679,6 +1854,12 @@ def esegui_stalla_cavalli_eod(bot_token, profili_attivi, forza=False, data_rif_i
                 _salva_cavalli_tracker(nuovo_s)
         except Exception as _ex_icp:
             print(f"[INSIDER CAVALLI] Errore non bloccante: {_ex_icp}")
+
+    # Scatola Nera 2027: registra nel diario la seduta Cavalli (zero chiamate extra, mai bloccante)
+    try:
+        _registra_diario_cavalli(oggi_iso_cp, nuovo_s, eventi, vision_map_cp)
+    except Exception as _ex_dc:
+        print(f"[DIARIO CAVALLI] Errore non bloccante: {_ex_dc}")
 
     inviati_cp = 0
     fabio_entry = (profili_attivi or {}).get("fabio")
