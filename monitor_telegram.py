@@ -1473,6 +1473,21 @@ def esegui_palestra_staffetta_eod(bot_token, profili_attivi, forza=False, data_r
         if _vis_salvato_pal:
             _salva_staffetta_tracker(nuovo_trk)
 
+    # Salva lo snapshot insider_ingresso sui nuovi slot Palestra privi di fotografia Insider
+    _slots_senza_ins = [
+        _s for _s in (nuovo_trk.get("slots_attivi") or [])
+        if isinstance(_s, dict) and not isinstance(_s.get("insider_ingresso"), dict)
+    ]
+    if _slots_senza_ins:
+        _cik_pal = _scarica_mappa_cik_sec()
+        _ins_salvato_pal = False
+        for _sl_i in _slots_senza_ins:
+            _tk_sl_i = str(_sl_i.get("ticker") or "").upper().strip()
+            _sl_i["insider_ingresso"] = _estrai_snapshot_insider_90gg(_tk_sl_i, cik_map=_cik_pal)
+            _ins_salvato_pal = True
+        if _ins_salvato_pal:
+            _salva_staffetta_tracker(nuovo_trk)
+
     # Invia eventuali notifiche Telegram SOLO a Fabio (mai a Lisi/Alessia)
     inviati_tg = 0
     fabio_entry = (profili_attivi or {}).get("fabio")
@@ -1649,6 +1664,21 @@ def esegui_stalla_cavalli_eod(bot_token, profili_attivi, forza=False, data_rif_i
                     _salva_cavalli_tracker(nuovo_s)
         except Exception as _ex_vcp:
             print(f"[VISION CAVALLI] Errore non bloccante: {_ex_vcp}")
+
+        # Salva lo snapshot insider_ingresso sui nuovi BUY Cavalli privi di fotografia Insider
+        try:
+            _cik_cp = _scarica_mappa_cik_sec()
+            _salva_cp_ins = False
+            for _ev_bi in buy_events_cp:
+                _tk_bi = str(_ev_bi.get("ticker") or "").upper().strip()
+                _pos_bi = (nuovo_s.get("posizioni_aperte") or {}).get(_tk_bi)
+                if isinstance(_pos_bi, dict) and not isinstance(_pos_bi.get("insider_ingresso"), dict):
+                    _pos_bi["insider_ingresso"] = _estrai_snapshot_insider_90gg(_tk_bi, cik_map=_cik_cp)
+                    _salva_cp_ins = True
+            if _salva_cp_ins:
+                _salva_cavalli_tracker(nuovo_s)
+        except Exception as _ex_icp:
+            print(f"[INSIDER CAVALLI] Errore non bloccante: {_ex_icp}")
 
     inviati_cp = 0
     fabio_entry = (profili_attivi or {}).get("fabio")
@@ -2126,6 +2156,35 @@ def _estrai_acquisti_sec_recenti(ticker, cik_10, giorni=GIORNI_FINESTRA_INSIDER,
         return risultati
     except Exception:
         return []
+
+
+def _estrai_snapshot_insider_90gg(ticker, cik_map=None):
+    """Restituisce uno snapshot compatto degli acquisti SEC Form 4 (Codice P >= $50k) negli ultimi 90gg."""
+    vuoto = {"has_insider": False, "buys_90gg": 0, "importo_usd": 0.0, "prezzo_medio": 0.0, "data_ultimo": ""}
+    try:
+        tk_u = str(ticker or "").strip().upper()
+        if not tk_u:
+            return vuoto
+        cmap = cik_map if isinstance(cik_map, dict) else _scarica_mappa_cik_sec()
+        cik_10 = cmap.get(tk_u)
+        if not cik_10:
+            return vuoto
+        acqs = _estrai_acquisti_sec_recenti(tk_u, cik_10, giorni=90, soglia_usd=50000.0, max_docs=6)
+        if not acqs:
+            return vuoto
+        imp_tot = sum(float(x.get("importo_usd") or 0.0) for x in acqs)
+        az_tot = sum(float(x.get("azioni") or 0.0) for x in acqs)
+        px_med = (imp_tot / az_tot) if az_tot > 0 else 0.0
+        dt_ult = max(str(x.get("data") or "") for x in acqs)
+        return {
+            "has_insider": True,
+            "buys_90gg": len(acqs),
+            "importo_usd": round(imp_tot, 2),
+            "prezzo_medio": round(px_med, 4),
+            "data_ultimo": dt_ult,
+        }
+    except Exception:
+        return vuoto
 
 
 def esegui_controllo_insider_palestra_cavalli(bot_token, state, profili_attivi, forza=False, data_rif_iso=None):
