@@ -10864,13 +10864,14 @@ def render_vista_palestra_staffetta(impostazioni, semaforo_header):
                         "MaxDD $": f"${_it_uc['wf_maxdd']:+.0f}" if _it_uc.get("wf_maxdd") is not None else "-",
                         "Surf20%": f"{_it_uc['surf_ema20_pct']:.0f}%" if _it_uc.get("surf_ema20_pct") is not None else "-",
                         "S-Score": _it_uc.get("s_score") if _it_uc.get("s_score") is not None else "-",
+                        "Badge TN": _it_uc.get("tom_nash_badges") or "-",
                         "Esito Serie A": _it_uc.get("esito_serie_a") or _it_uc.get("motivo"),
                     })
                 _df_uc_edit = st.data_editor(
                     pd.DataFrame(_rows_uc),
                     use_container_width=True,
                     hide_index=True,
-                    disabled=[c for c in ["Ticker", "Verdetto", "Cluster", "Voto", "WF 4A $", "MaxDD $", "Surf20%", "S-Score", "Esito Serie A"]],
+                    disabled=[c for c in ["Ticker", "Verdetto", "Cluster", "Voto", "WF 4A $", "MaxDD $", "Surf20%", "S-Score", "Badge TN", "Esito Serie A"]],
                     key="editor_ufficio_collocamento_sa",
                 )
                 _sel_tks = {
