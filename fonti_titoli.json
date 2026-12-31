@@ -632,5 +632,17 @@
         "data_inserimento": "2026-12-30",
         "note": "🔄 Sostituisce CELH (46.9 → 79.9, +33.0 pt)",
         "aggiornato_il": "2026-12-30"
+    },
+    "TGB": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-31",
+        "note": "🟢 Posto libero (1/3)",
+        "aggiornato_il": "2026-12-31"
+    },
+    "HBM": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2026-12-31",
+        "note": "🔄 Sostituisce WPM (47.7 → 73.8, +26.1 pt)",
+        "aggiornato_il": "2026-12-31"
     }
 }
