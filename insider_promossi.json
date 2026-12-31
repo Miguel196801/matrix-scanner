@@ -53,5 +53,10 @@
         "data_acquisto": "2026-11-09",
         "data_promozione": "2026-12-29",
         "dettagli": "2 acq (2 dir.) | $601,150"
+    },
+    "SANM": {
+        "data_acquisto": "2026-11-24",
+        "data_promozione": "2026-12-31",
+        "dettagli": "4 acq (2 dir.) | $201,795"
     }
 }
