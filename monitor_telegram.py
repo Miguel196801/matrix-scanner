@@ -2191,12 +2191,11 @@ def esegui_controllo_insider_palestra_cavalli(bot_token, state, profili_attivi, 
 
     # Scarica il prezzo attuale dei soli titoli con acquisti insider
     tickers_hit = sorted(list({x["ticker"] for x in nuovi}))
-    raw_ohlc = _scarica_batch_ohlc(tickers_hit, period="5d")
+    mappa_ohlc, _ = _scarica_batch_ohlc(tickers_hit, period="5d")
     prezzi_att = {}
-    multi_tk = len(tickers_hit) > 1
     for tk in tickers_hit:
         try:
-            df_tk = _estrai_df_da_batch(raw_ohlc, tk, multi_tk)
+            df_tk = mappa_ohlc.get(tk) if isinstance(mappa_ohlc, dict) else None
             if df_tk is not None and not df_tk.empty and "Close" in df_tk.columns:
                 c_ok = df_tk["Close"].dropna()
                 if not c_ok.empty:
