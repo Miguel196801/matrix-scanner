@@ -2389,6 +2389,26 @@ def render_pagina_cavalli_pazzi(
     with st.expander(_lbl_rampa_exp, expanded=False):
         if rampa_list:
             df_r = pd.DataFrame(rampa_list)
+            if not _demo_cp and "Ticker" in df_r.columns:
+                _ins_col_cp = []
+                try:
+                    import scanner as _sc_ins_cp
+                    _fn_ins_cp = getattr(_sc_ins_cp, "get_sec_insider_buys_90gg", None)
+                except Exception:
+                    _fn_ins_cp = None
+                for _idx_cp, _row_cp in df_r.iterrows():
+                    _lbl_ins_cp = "—"
+                    if _fn_ins_cp is not None and _idx_cp < 10:
+                        try:
+                            _d_icp = _fn_ins_cp(str(_row_cp["Ticker"]).upper().strip(), max_docs=8) or {}
+                            _nb_icp = int(_d_icp.get("buys") or 0)
+                            _vl_icp = float(_d_icp.get("valore_usd") or 0.0)
+                            if _nb_icp >= 1 and _vl_icp >= 50000.0:
+                                _lbl_ins_cp = f"🕵️ ${_vl_icp/1e6:.1f}M" if _vl_icp >= 1e6 else f"🕵️ ${_vl_icp/1e3:.0f}K"
+                        except Exception:
+                            _lbl_ins_cp = "—"
+                    _ins_col_cp.append(_lbl_ins_cp)
+                df_r["Insider 90gg"] = _ins_col_cp
             if _demo_cp:
                 _cols_demo = [c for c in ("Ticker", "Tema", "Prezzo $", "Oggi %", "Score", "Stato") if c in df_r.columns]
                 if _cols_demo:
