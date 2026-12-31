@@ -19,6 +19,8 @@ import math
 import os
 import re
 import sys
+import time
+import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -1929,14 +1931,342 @@ def _aggiorna_vision_eod_a_bocce_ferme_se_serve(now_it=None):
 
 
 # ==============================================================================
-# 7. ENTRYPOINT CLI (--mode auto|intraday|sabato|staffetta|vision|test)
+# 6b. ALERT TELEGRAM ACQUISTI INSIDER SEC FORM 4 (PALESTRA & CAVALLI)
+# ==============================================================================
+
+SEC_INSIDER_HEADERS = {
+    "User-Agent": "MatrixProScanner/1.0 (fabio.matrix.scanner@gmail.com)",
+    "Accept-Encoding": "gzip, deflate",
+}
+SOGLIA_MIN_INSIDER_USD = 100000.0
+GIORNI_FINESTRA_INSIDER = 30
+
+
+def _carica_mappa_ticker_scuderia():
+    """Restituisce {TICKER: ['🏛️ PALESTRA', '🐎 CAVALLI']} dalle scuderie ufficiali."""
+    mappa = {}
+
+    def _aggiungi(tk, label):
+        t = str(tk or "").strip().upper()
+        if not t or t.startswith("^"):
+            return
+        lst = mappa.setdefault(t, [])
+        if label not in lst:
+            lst.append(label)
+
+    # 1) Palestra da impostazioni.json (stringa lista_ticker_default separata da virgole/spazi)
+    imp = _carica_json("impostazioni.json", {})
+    if isinstance(imp, dict):
+        wl_raw = imp.get("lista_ticker_default") or ""
+        if isinstance(wl_raw, str) and wl_raw.strip():
+            for tk in re.split(r"[,;\s\n]+", wl_raw):
+                _aggiungi(tk, "🏛️ PALESTRA")
+        else:
+            lista_pal = imp.get("watchlist_personalizzata") or imp.get("lista_titoli") or []
+            if isinstance(lista_pal, list):
+                for tk in lista_pal:
+                    _aggiungi(tk, "🏛️ PALESTRA")
+
+    # 2) Cavalli Pazzi da cavalli_pazzi_tracker.json (con fallback alla costante del modulo)
+    trk_cav = _carica_json(CAVALLI_TRACKER_FILE.name, {})
+    scuderia = (trk_cav or {}).get("scuderia") if isinstance(trk_cav, dict) else None
+    if isinstance(scuderia, dict) and scuderia:
+        for tk in scuderia.keys():
+            _aggiungi(tk, "🐎 CAVALLI")
+    elif isinstance(scuderia, list) and scuderia:
+        for item in scuderia:
+            if isinstance(item, dict):
+                _aggiungi(item.get("ticker") or item.get("Ticker"), "🐎 CAVALLI")
+            else:
+                _aggiungi(item, "🐎 CAVALLI")
+    else:
+        try:
+            import cavalli_pazzi as _cp_mod
+            for tk in getattr(_cp_mod, "SCUDERIA_CAVALLI_PAZZI", {}).keys():
+                _aggiungi(tk, "🐎 CAVALLI")
+        except Exception:
+            pass
+
+    return mappa
+
+
+def _scarica_mappa_cik_sec():
+    """Scarica la mappa ufficiale ticker -> CIK (10 cifre) da SEC EDGAR."""
+    try:
+        r = requests.get(
+            "https://www.sec.gov/files/company_tickers.json",
+            headers=SEC_INSIDER_HEADERS,
+            timeout=15,
+        )
+        if r.status_code != 200:
+            print(f"[INSIDER] Errore HTTP {r.status_code} su company_tickers.json SEC.")
+            return {}
+        data = r.json() or {}
+        out = {}
+        for _, rec in data.items():
+            tk = str(rec.get("ticker") or "").strip().upper()
+            cik = str(rec.get("cik_str") or "").strip()
+            if tk and cik:
+                out[tk] = cik.zfill(10)
+        return out
+    except Exception as e:
+        print(f"[INSIDER] Errore download mappa CIK SEC: {e}")
+        return {}
+
+
+def _estrai_acquisti_sec_recenti(ticker, cik_10, giorni=GIORNI_FINESTRA_INSIDER, soglia_usd=SOGLIA_MIN_INSIDER_USD, max_docs=6):
+    """Estrae e aggrega per (data, insider) i Form 4 Codice P recenti >= soglia_usd."""
+    tk_up = str(ticker or "").strip().upper()
+    if not tk_up or not cik_10:
+        return []
+    oggi_d = _now_italia().date()
+    cutoff_tx = oggi_d - timedelta(days=int(giorni))
+    cutoff_filing = oggi_d - timedelta(days=int(giorni) + 7)
+    try:
+        time.sleep(0.11)
+        r_sub = requests.get(
+            f"https://data.sec.gov/submissions/CIK{cik_10}.json",
+            headers=SEC_INSIDER_HEADERS,
+            timeout=10,
+        )
+        if r_sub.status_code != 200:
+            return []
+        sub = r_sub.json() or {}
+        recent = (sub.get("filings") or {}).get("recent") or {}
+        forms = recent.get("form") or []
+        f_dates = recent.get("filingDate") or []
+        accs = recent.get("accessionNumber") or []
+        docs = recent.get("primaryDocument") or []
+
+        # Aggrega eventuali tranche multiple dello stesso insider nello stesso giorno
+        aggregati = {}
+        analizzati = 0
+        for form, f_date, acc, doc in zip(forms, f_dates, accs, docs):
+            if str(form or "").strip().upper() != "4":
+                continue
+            try:
+                fd_obj = date.fromisoformat(str(f_date)[:10])
+            except Exception:
+                continue
+            if fd_obj < cutoff_filing:
+                break
+            if analizzati >= max_docs:
+                break
+            doc_clean = str(doc or "").split("/")[-1].strip()
+            if not doc_clean.lower().endswith(".xml"):
+                continue
+            analizzati += 1
+            acc_nodash = str(acc or "").replace("-", "").strip()
+            url_xml = f"https://www.sec.gov/Archives/edgar/data/{int(cik_10)}/{acc_nodash}/{doc_clean}"
+            try:
+                time.sleep(0.11)
+                r_xml = requests.get(url_xml, headers=SEC_INSIDER_HEADERS, timeout=10)
+                if r_xml.status_code != 200:
+                    continue
+                root = ET.fromstring(r_xml.content)
+            except Exception:
+                continue
+
+            nome_ins = (root.findtext(".//reportingOwner/reportingOwnerId/rptOwnerName") or "Insider").strip()
+            ruolo_parts = []
+            officer_title = (root.findtext(".//reportingOwner/reportingOwnerRelationship/officerTitle") or "").strip()
+            is_dir = (root.findtext(".//reportingOwner/reportingOwnerRelationship/isDirector") or "").strip() in ("1", "true", "True")
+            is_10p = (root.findtext(".//reportingOwner/reportingOwnerRelationship/isTenPercentOwner") or "").strip() in ("1", "true", "True")
+            if officer_title:
+                ruolo_parts.append(officer_title)
+            if is_dir and not officer_title:
+                ruolo_parts.append("Director")
+            if is_10p:
+                ruolo_parts.append("10% Owner")
+            ruolo_txt = " / ".join(ruolo_parts) if ruolo_parts else "Insider"
+
+            for tx in root.findall(".//nonDerivativeTransaction"):
+                code = (tx.findtext(".//transactionCoding/transactionCode") or "").strip().upper()
+                if code != "P":
+                    continue
+                tx_date = (tx.findtext(".//transactionDate/value") or "").strip()[:10]
+                if tx_date:
+                    try:
+                        if date.fromisoformat(tx_date) < cutoff_tx:
+                            continue
+                    except Exception:
+                        pass
+                try:
+                    shares = float((tx.findtext(".//transactionAmounts/transactionShares/value") or "0").strip())
+                except Exception:
+                    shares = 0.0
+                try:
+                    price = float((tx.findtext(".//transactionAmounts/transactionPricePerShare/value") or "0").strip())
+                except Exception:
+                    price = 0.0
+                if shares <= 0 or price <= 0:
+                    continue
+                imp_usd = shares * price
+                k_agg = (tx_date or str(f_date)[:10], nome_ins.lower()[:28])
+                if k_agg not in aggregati:
+                    aggregati[k_agg] = {
+                        "ticker": tk_up,
+                        "data": tx_date or str(f_date)[:10],
+                        "insider": nome_ins[:36],
+                        "ruolo": ruolo_txt[:30],
+                        "azioni": 0.0,
+                        "importo_usd": 0.0,
+                    }
+                aggregati[k_agg]["azioni"] += shares
+                aggregati[k_agg]["importo_usd"] += imp_usd
+
+        risultati = []
+        for k_agg, rec in aggregati.items():
+            if rec["importo_usd"] < float(soglia_usd) or rec["azioni"] <= 0:
+                continue
+            p_med = rec["importo_usd"] / rec["azioni"]
+            rec["prezzo_medio"] = round(p_med, 4)
+            rec["chiave"] = f"{tk_up}|{rec['data']}|{k_agg[1]}"
+            risultati.append(rec)
+        return risultati
+    except Exception:
+        return []
+
+
+def esegui_controllo_insider_palestra_cavalli(bot_token, state, profili_attivi, forza=False, data_rif_iso=None):
+    """Invia a Fabio su Telegram i nuovi acquisti reali SEC Form 4 (Codice P >= $100k) su Palestra e Cavalli."""
+    info_fabio = profili_attivi.get("fabio") if isinstance(profili_attivi, dict) else None
+    if not info_fabio:
+        print("[INSIDER] Chat ID Fabio non configurato: uscita.")
+        return False
+    _, cid_fabio = info_fabio
+
+    if not data_rif_iso:
+        data_rif_iso = _now_italia().date().isoformat()
+    if (not forza) and state.get("ultimo_check_insider_iso") == data_rif_iso:
+        return False
+
+    mappa_scuderia = _carica_mappa_ticker_scuderia()
+    if not mappa_scuderia:
+        print("[INSIDER] Nessun titolo trovato in Palestra/Cavalli.")
+        return False
+
+    cik_map = _scarica_mappa_cik_sec()
+    if not cik_map:
+        return False
+
+    notificati = state.get("insider_notificati")
+    if not isinstance(notificati, dict):
+        notificati = {}
+    is_foto_iniziale = len(notificati) == 0
+
+    tickers_da_ctrl = sorted([tk for tk in mappa_scuderia.keys() if tk in cik_map])
+    print(f"[INSIDER] Scansione SEC Form 4 su {len(tickers_da_ctrl)}/{len(mappa_scuderia)} titoli Palestra/Cavalli...")
+
+    nuovi = []
+    for tk in tickers_da_ctrl:
+        acquisti = _estrai_acquisti_sec_recenti(
+            tk,
+            cik_map[tk],
+            giorni=GIORNI_FINESTRA_INSIDER,
+            soglia_usd=SOGLIA_MIN_INSIDER_USD,
+        )
+        for acq in acquisti:
+            if acq["chiave"] not in notificati:
+                acq["scuderie"] = " • ".join(mappa_scuderia.get(tk) or [])
+                nuovi.append(acq)
+
+    # Pota eventuali chiavi più vecchie di 120 giorni dallo stato
+    cutoff_pota = (_now_italia().date() - timedelta(days=120)).isoformat()
+    notificati = {k: v for k, v in notificati.items() if str(v or "") >= cutoff_pota}
+
+    if not nuovi:
+        print("[INSIDER] Nessun nuovo acquisto SEC Form 4 >= $100.000 rilevato.")
+        if forza:
+            msg_vuoto = (
+                "🕵️ <b>FOTOGRAFIA INIZIALE INSIDER SEC</b>\n"
+                f"Nessun acquisto reale (Codice P ≥ $100.000) rilevato negli ultimi {GIORNI_FINESTRA_INSIDER} giorni "
+                f"sui {len(tickers_da_ctrl)} titoli di Palestra e Cavalli.\n\n"
+                "ℹ️ <i>Il controllo resterà attivo ogni sera a mercati chiusi (22:12 IT).</i>"
+            )
+            _invia_telegram(bot_token, cid_fabio, msg_vuoto)
+        state["insider_notificati"] = notificati
+        state["ultimo_check_insider_iso"] = data_rif_iso
+        return True
+
+    # Scarica il prezzo attuale dei soli titoli con acquisti insider
+    tickers_hit = sorted(list({x["ticker"] for x in nuovi}))
+    raw_ohlc = _scarica_batch_ohlc(tickers_hit, period="5d")
+    prezzi_att = {}
+    multi_tk = len(tickers_hit) > 1
+    for tk in tickers_hit:
+        try:
+            df_tk = _estrai_df_da_batch(raw_ohlc, tk, multi_tk)
+            if df_tk is not None and not df_tk.empty and "Close" in df_tk.columns:
+                c_ok = df_tk["Close"].dropna()
+                if not c_ok.empty:
+                    prezzi_att[tk] = float(c_ok.iloc[-1])
+        except Exception:
+            pass
+
+    nuovi.sort(key=lambda x: (x.get("data", ""), float(x.get("importo_usd", 0.0))), reverse=True)
+
+    titolo_msg = (
+        f"🕵️ <b>FOTOGRAFIA INIZIALE INSIDER SEC (ultimi {GIORNI_FINESTRA_INSIDER}gg)</b>"
+        if is_foto_iniziale
+        else "🕵️ <b>NUOVI ACQUISTI INSIDER SEC (Palestra &amp; Cavalli)</b>"
+    )
+    nota_finale = (
+        "\nℹ️ <i>Solo acquisti reali sul mercato aperto (SEC Form 4 Codice P ≥ $100.000). "
+        "Ogni acquisto viene segnalato una sola volta.</i>"
+    )
+
+    blocchi = []
+    for x in nuovi:
+        az_s = f"{x['azioni']:,.0f}" if x["azioni"] >= 10 else f"{x['azioni']:,.2f}"
+        riga_px = ""
+        p_now = prezzi_att.get(x["ticker"])
+        if p_now and p_now > 0 and x["prezzo_medio"] > 0:
+            dist_pct = ((p_now / x["prezzo_medio"]) - 1.0) * 100.0
+            riga_px = f"\n📈 Attuale: <b>${p_now:,.2f}</b> (<code>{dist_pct:+.1f}%</code> dal prezzo insider)"
+        blocco = (
+            f"<b>{x['ticker']}</b> ({x['scuderie']}) • {x['data']}\n"
+            f"👤 {x['insider']} ({x['ruolo']})\n"
+            f"💰 <b>${x['importo_usd']:,.0f}</b> ({az_s} az. @ ${x['prezzo_medio']:,.2f})"
+            f"{riga_px}"
+        )
+        blocchi.append(blocco)
+
+    messaggi = []
+    corrente = titolo_msg + "\n\n"
+    for b in blocchi:
+        if len(corrente) + len(b) + len(nota_finale) + 4 > 3600:
+            messaggi.append(corrente.strip())
+            corrente = titolo_msg + " (segue)\n\n"
+        corrente += b + "\n\n"
+    corrente += nota_finale.strip()
+    messaggi.append(corrente.strip())
+
+    tutti_ok = True
+    for m in messaggi:
+        if not _invia_telegram(bot_token, cid_fabio, m):
+            tutti_ok = False
+
+    if tutti_ok:
+        for x in nuovi:
+            notificati[x["chiave"]] = data_rif_iso
+        state["insider_notificati"] = notificati
+        state["ultimo_check_insider_iso"] = data_rif_iso
+        print(f"[INSIDER] Inviati {len(nuovi)} acquisti insider a Fabio ({len(messaggi)} msg).")
+        return True
+    print("[INSIDER] Errore invio Telegram: chiavi non marcate come notificate.")
+    return False
+
+
+# ==============================================================================
+# 7. ENTRYPOINT CLI (--mode auto|intraday|sabato|staffetta|vision|insider|test)
 # ==============================================================================
 
 def main():
     parser = argparse.ArgumentParser(description="MATRIX PRO — Monitor Telegram Headless")
     parser.add_argument(
         "--mode",
-        choices=("auto", "intraday", "sabato", "staffetta", "vision", "test"),
+        choices=("auto", "intraday", "sabato", "staffetta", "vision", "insider", "test"),
         default="auto",
         help="Modalità di esecuzione (default: auto guidata da Europe/Rome).",
     )
@@ -1976,6 +2306,20 @@ def main():
             )
             ok = _invia_telegram(bot_token, cid, msg_test)
             print(f"[TEST] {u_key}: {'OK' if ok else 'ERRORE'}")
+        return 0
+
+    if args.mode == "insider":
+        state_ins = _carica_json(STATE_FILE.name, {})
+        if not isinstance(state_ins, dict):
+            state_ins = {}
+        if esegui_controllo_insider_palestra_cavalli(
+            bot_token,
+            state_ins,
+            profili_attivi,
+            forza=True,
+            data_rif_iso=oggi_d.isoformat(),
+        ):
+            _salva_stato(state_ins)
         return 0
 
     if args.mode == "staffetta":
@@ -2042,6 +2386,16 @@ def main():
             esegui_palestra_staffetta_eod(bot_token, profili_attivi, forza=False, data_rif_iso=oggi_d.isoformat())
             esegui_stalla_cavalli_eod(bot_token, profili_attivi, forza=False, data_rif_iso=oggi_d.isoformat())
             _aggiorna_vision_eod_a_bocce_ferme_se_serve(now_it)
+            inizio_insider = 19 * 60 + 5 if orario_ridotto_oggi else 22 * 60 + 5
+            if hm >= inizio_insider:
+                if esegui_controllo_insider_palestra_cavalli(
+                    bot_token,
+                    state,
+                    profili_attivi,
+                    forza=False,
+                    data_rif_iso=oggi_d.isoformat(),
+                ):
+                    mod = True
             if _invia_heartbeat_serale_tutto_ok(bot_token, state, profili_attivi, oggi_d.isoformat()):
                 mod = True
     elif mode_eff == "sabato":
