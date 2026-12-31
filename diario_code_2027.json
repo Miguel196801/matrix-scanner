@@ -1,0 +1,169 @@
+{
+ "descrizione": "Scatola Nera 2027: fotografia giornaliera delle code Palestra e Cavalli (presi / non presi / in avvicinamento).",
+ "giorni": {
+  "2026-12-31": {
+   "aggiornato_il": "31/12/2026 21:38",
+   "cavalli": {
+    "cavalli_in_evidenza": [],
+    "eventi": [],
+    "gelo_attivo": false,
+    "slot": {
+     "occupati": 0,
+     "tickers": []
+    },
+    "spy_stato": "GIALLO (VIX 17.8)",
+    "termometro": {
+     "badge": "🟢 FAVOREVOLE 46% (MA10 50%)",
+     "disponibile": true,
+     "in_gelo": false,
+     "n_crollo_25": 38,
+     "n_sconto_15": 49,
+     "n_sopra_sma50": 40,
+     "n_validi": 86,
+     "pct_ma10": 50.3,
+     "pct_oggi": 46.5,
+     "soglia_gelo": 30.0,
+     "soglia_uscita": 35.0,
+     "zona": "favorevole"
+    }
+   },
+   "palestra": {
+    "eventi": [
+     {
+      "pnl_netto": 73.66,
+      "ticker": "FCX",
+      "tipo": "VICINO_TARGET_15"
+     }
+    ],
+    "imbuto": {
+     "esclusi_prezzo_azione": 0,
+     "esclusi_trimestrali": 0,
+     "passa_cancello1_dna": 66,
+     "passa_cancello1_fondamentali": 67,
+     "passa_cancello2_qualita_candela": 43,
+     "passa_cancello2_sconto": 43,
+     "passa_cancello2_sma200": 66,
+     "super_segnali_trovati": 0,
+     "totale_analizzati": 86
+    },
+    "in_avvicinamento": [
+     {
+      "dd60_pct": -61.4,
+      "dna_pct": 15.0,
+      "elite_tn": true,
+      "esito": "IN_AVVICINAMENTO",
+      "prezzo": 87.56,
+      "rsi": 50.7,
+      "s_score": 100,
+      "score": 110.9,
+      "surf": false,
+      "ticker": "CRDO",
+      "vision": {
+       "pattern": "Downtrend pronunciato e massimi decrescenti",
+       "semaforo": "ROSSO",
+       "voto": 4
+      }
+     },
+     {
+      "dd60_pct": -52.2,
+      "dna_pct": 12.7,
+      "elite_tn": true,
+      "esito": "IN_AVVICINAMENTO",
+      "prezzo": 167.88,
+      "rsi": 39.6,
+      "s_score": 100,
+      "score": 102.3,
+      "surf": false,
+      "ticker": "IESC",
+      "vision": {
+       "pattern": "Rimbalzo su supporto",
+       "semaforo": "ARANCIONE",
+       "voto": 6
+      }
+     },
+     {
+      "dd60_pct": -53.2,
+      "dna_pct": 13.0,
+      "elite_tn": true,
+      "esito": "IN_AVVICINAMENTO",
+      "prezzo": 69.39,
+      "rsi": 45.3,
+      "s_score": 100,
+      "score": 98.3,
+      "surf": false,
+      "ticker": "FORM",
+      "vision": {
+       "pattern": "Downtrend pronunciato",
+       "semaforo": "ROSSO",
+       "voto": 4
+      }
+     },
+     {
+      "dd60_pct": -50.4,
+      "dna_pct": 11.1,
+      "elite_tn": true,
+      "esito": "IN_AVVICINAMENTO",
+      "prezzo": 172.0,
+      "rsi": 46.6,
+      "s_score": 100,
+      "score": 95.3,
+      "surf": false,
+      "ticker": "LRCX",
+      "vision": {
+       "pattern": "Base in formazione",
+       "semaforo": "ARANCIONE",
+       "voto": 5
+      }
+     },
+     {
+      "dd60_pct": -50.3,
+      "dna_pct": 12.9,
+      "elite_tn": true,
+      "esito": "IN_AVVICINAMENTO",
+      "prezzo": 163.5,
+      "rsi": 47.6,
+      "s_score": 90,
+      "score": 95.3,
+      "surf": false,
+      "ticker": "ONTO",
+      "vision": {
+       "pattern": "Fase di accumulazione ribassista",
+       "semaforo": "ARANCIONE",
+       "voto": 5
+      }
+     }
+    ],
+    "modalita": "LIVE",
+    "pronti_t1": [],
+    "pronti_totali": 0,
+    "slot": {
+     "max": 3,
+     "occupati": 3,
+     "tickers": [
+      "FCX",
+      "STLD",
+      "VRT"
+     ]
+    },
+    "spy_sopra_sma200": false,
+    "spy_stato": "rosso",
+    "stato_box": "ATTESA_NESSUN_SEGNALE",
+    "termometro": {
+     "badge": "🟢 FAVOREVOLE 46% (MA10 50%)",
+     "disponibile": true,
+     "in_gelo": false,
+     "n_crollo_25": 38,
+     "n_sconto_15": 49,
+     "n_sopra_sma50": 40,
+     "n_validi": 86,
+     "pct_ma10": 50.3,
+     "pct_oggi": 46.5,
+     "soglia_gelo": 30.0,
+     "zona": "favorevole"
+    },
+    "vix": 17.83
+   }
+  }
+ },
+ "schema": 1
+}
