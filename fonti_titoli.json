@@ -644,5 +644,17 @@
         "data_inserimento": "2026-12-31",
         "note": "🔄 Sostituisce WPM (47.7 → 73.8, +26.1 pt)",
         "aggiornato_il": "2026-12-31"
+    },
+    "EXEL": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2027-01-01",
+        "note": "🐎 Promosso Cavalli (Pagella 24M VERDE)",
+        "aggiornato_il": "2027-01-01"
+    },
+    "CIEN": {
+        "fonte": "Ufficio Collocamento 1-Click & Serie A",
+        "data_inserimento": "2027-01-01",
+        "note": "🐎 Promosso Cavalli (Pagella 24M VERDE)",
+        "aggiornato_il": "2027-01-01"
     }
 }
