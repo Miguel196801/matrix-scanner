@@ -59,7 +59,9 @@
         "IOT": "C2_SW_CLOUD_B2B",
         "CVNA": "C2_SW_CLOUD_B2B",
         "TGB": "C10_SMALLCAP_UNDER10",
-        "HBM": "C5_MINERALI_ACCIAIO"
+        "HBM": "C5_MINERALI_ACCIAIO",
+        "EXEL": "C8_HEALTH_MEDTECH",
+        "CIEN": "C2_SW_CLOUD_B2B"
     },
     "surfisti": [
         "GKOS",
