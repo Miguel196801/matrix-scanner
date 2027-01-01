@@ -109,17 +109,6 @@
         "data_uscita": "2026-12-26",
         "motivo": "Eccedenza Serie A (30/18)"
     },
-    "AVGO": {
-        "ticker": "AVGO",
-        "cluster_cod": "C1_CHIP_AI",
-        "cluster_lbl": "💾 C1 • Chip & DC AI",
-        "voto": 42.2,
-        "wf_netto": 1107.68,
-        "wf_maxdd": -757.98,
-        "surf20": 46.9,
-        "data_uscita": "2026-12-26",
-        "motivo": "Eccedenza Serie A (31/18)"
-    },
     "GLW": {
         "ticker": "GLW",
         "cluster_cod": "C1_CHIP_AI",
@@ -548,5 +537,49 @@
         "surf20": 53.8,
         "data_uscita": "2026-12-31",
         "motivo": "Sostituito da HBM (+26.1 pt)"
+    },
+    "MPWR": {
+        "ticker": "MPWR",
+        "cluster_cod": "C1_CHIP_AI",
+        "cluster_lbl": "💾 C1 • Chip & DC AI",
+        "voto": 65.8,
+        "wf_netto": 1494.21,
+        "wf_maxdd": -424.8,
+        "surf20": 60.5,
+        "data_uscita": "2027-01-01",
+        "motivo": "Sostituito da AVGO (prezzo/voto) — console manutenzione"
+    },
+    "LLY": {
+        "ticker": "LLY",
+        "cluster_cod": "C8_HEALTH_MEDTECH",
+        "cluster_lbl": "🏥 C8 • Health & MedTech",
+        "voto": 62.1,
+        "wf_netto": 1338.38,
+        "wf_maxdd": -440.21,
+        "surf20": 61.8,
+        "data_uscita": "2027-01-01",
+        "motivo": "Sostituito da UNH (prezzo/voto) — console manutenzione"
+    },
+    "PH": {
+        "ticker": "PH",
+        "cluster_cod": "C7_SPAZIO_DRONI",
+        "cluster_lbl": "🚀 C7 • Spazio & Droni",
+        "voto": 34.2,
+        "wf_netto": 144.15,
+        "wf_maxdd": -74.71,
+        "surf20": 62.4,
+        "data_uscita": "2027-01-01",
+        "motivo": "Sostituito da ROK (prezzo/voto) — console manutenzione"
+    },
+    "UI": {
+        "ticker": "UI",
+        "cluster_cod": "C2_SW_CLOUD_B2B",
+        "cluster_lbl": "☁️ C2 • SW, Cloud & B2B",
+        "voto": 61.4,
+        "wf_netto": 1638.89,
+        "wf_maxdd": -462.58,
+        "surf20": 49.7,
+        "data_uscita": "2027-01-01",
+        "motivo": "Sostituito da ZBRA (prezzo/voto) — console manutenzione"
     }
 }
