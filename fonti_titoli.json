@@ -656,5 +656,29 @@
         "data_inserimento": "2027-01-01",
         "note": "🐎 Promosso Cavalli (Pagella 24M VERDE)",
         "aggiornato_il": "2027-01-01"
+    },
+    "AVGO": {
+        "fonte": "Console Manutenzione Locale",
+        "data_inserimento": "2027-01-01",
+        "note": "Sostituisce MPWR • 🟢 Posto libero (16/18)",
+        "aggiornato_il": "2027-01-01"
+    },
+    "UNH": {
+        "fonte": "Console Manutenzione Locale",
+        "data_inserimento": "2027-01-01",
+        "note": "Sostituisce LLY • 🟢 Posto libero (4/8)",
+        "aggiornato_il": "2027-01-01"
+    },
+    "ROK": {
+        "fonte": "Console Manutenzione Locale",
+        "data_inserimento": "2027-01-01",
+        "note": "Sostituisce PH • 🟢 Posto libero (5/8)",
+        "aggiornato_il": "2027-01-01"
+    },
+    "ZBRA": {
+        "fonte": "Console Manutenzione Locale",
+        "data_inserimento": "2027-01-01",
+        "note": "Sostituisce UI • 🔄 Sostituisce NBIX (46.7 → 58.7, +12.0 pt)",
+        "aggiornato_il": "2027-01-01"
     }
 }
