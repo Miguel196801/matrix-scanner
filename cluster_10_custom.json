@@ -61,13 +61,18 @@
         "TGB": "C10_SMALLCAP_UNDER10",
         "HBM": "C5_MINERALI_ACCIAIO",
         "EXEL": "C8_HEALTH_MEDTECH",
-        "CIEN": "C2_SW_CLOUD_B2B"
+        "CIEN": "C2_SW_CLOUD_B2B",
+        "AVGO": "C1_CHIP_AI",
+        "UNH": "C8_HEALTH_MEDTECH",
+        "ROK": "C7_SPAZIO_DRONI",
+        "ZBRA": "C2_SW_CLOUD_B2B"
     },
     "surfisti": [
         "GKOS",
         "HALO",
         "NLST",
         "RPRX",
-        "URI"
+        "URI",
+        "ZBRA"
     ]
 }
