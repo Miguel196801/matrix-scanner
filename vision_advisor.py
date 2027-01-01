@@ -61,6 +61,7 @@ COL_ENTRY = "#facc15"
 COL_TARGET = "#4ade80"
 COL_T2 = "#60a5fa"
 COL_VOL_MA = "#f8fafc"
+COL_BOX = "#94a3b8"
 
 # Schema JSON rigoroso per impedire risposte verbose o malformate
 VISION_RESPONSE_SCHEMA = {
@@ -218,12 +219,36 @@ def calcola_metriche_vision(
 
     last = df.iloc[-1]
     prev = df.iloc[-2]
+    open_val = float(last["Open"])
     close = float(last["Close"])
     high = float(last["High"])
     low = float(last["Low"])
     var_1g_pct = (close / float(prev["Close"]) - 1.0) * 100.0
     rng = max(high - low, 1e-9)
     clv_pct = ((close - low) / rng) * 100.0
+    upper_wick_pct = ((high - max(open_val, close)) / rng) * 100.0
+    lower_wick_pct = ((min(open_val, close) - low) / rng) * 100.0
+
+    # Calcolo Box 30 sedute escludendo la barra corrente (anti look-ahead)
+    df_box = df.iloc[-31:-1] if len(df) >= 31 else df.iloc[:-1]
+    if df_box is not None and not df_box.empty:
+        box_30g_high = float(df_box["High"].max())
+        box_30g_low = float(df_box["Low"].min())
+    else:
+        box_30g_high = np.nan
+        box_30g_low = np.nan
+
+    if pd.notna(box_30g_high) and box_30g_high > 0:
+        dist_box_high_pct = round((close / box_30g_high - 1.0) * 100.0, 2)
+        if close > box_30g_high:
+            breakout_box_30g = "ROTTURA_CONFERMATA"
+        elif high > box_30g_high and close <= box_30g_high:
+            breakout_box_30g = "FALSO_BREAKOUT_INTRADAY"
+        else:
+            breakout_box_30g = "DENTRO_BOX"
+    else:
+        dist_box_high_pct = None
+        breakout_box_30g = None
 
     ema10 = float(last["EMA10"])
     sma50 = float(last["SMA50"]) if pd.notna(last["SMA50"]) else np.nan
@@ -277,6 +302,12 @@ def calcola_metriche_vision(
         "entry": round(entry_val, 2),
         "target_15": round(target_val, 2),
         "t2": round(t2_val, 2),
+        "box_30g_high": round(box_30g_high, 2) if pd.notna(box_30g_high) else None,
+        "box_30g_low": round(box_30g_low, 2) if pd.notna(box_30g_low) else None,
+        "dist_box_high_pct": dist_box_high_pct,
+        "breakout_box_30g": breakout_box_30g,
+        "upper_wick_pct": round(upper_wick_pct, 1),
+        "lower_wick_pct": round(lower_wick_pct, 1),
         "ostacoli_medie_prima_target": ostacoli,
     }
 
@@ -319,9 +350,10 @@ def genera_grafico_vision_png(df_ohlcv: pd.DataFrame, meta: dict) -> bytes:
     dna_txt = f"DNA: {meta['dna']:.1f}%" if meta.get("dna") is not None else "DNA: N/D"
     rsi_txt = f"RSI: {meta['rsi14']:.1f}" if meta.get("rsi14") is not None else "RSI: N/D"
     rvol_txt = f"RVOL: {meta['rvol']:.2f}x" if meta.get("rvol") is not None else "RVOL: N/D"
+    clv_txt = f"  |  CLV: {meta['clv_pct']:.0f}%" if meta.get("clv_pct") is not None else ""
     sub_txt = (
         f"Data: {meta['ultima_data_candela']}  |  Close: ${meta['close']:.2f} ({meta['var_1g_pct']:+.2f}%)  |  "
-        f"{dna_txt}  |  {rsi_txt}  |  {rvol_txt}  |  Sconto 60g: {meta['sconto_60g_pct']:.1f}%"
+        f"{dna_txt}  |  {rsi_txt}  |  {rvol_txt}{clv_txt}  |  Sconto 60g: {meta['sconto_60g_pct']:.1f}%"
     )
     draw.text((left, 46), sub_txt, fill=COL_MUTED, font=font_sub)
 
@@ -403,6 +435,19 @@ def genera_grafico_vision_png(df_ohlcv: pd.DataFrame, meta: dict) -> bytes:
             _disegna_linea_tratteggiata(draw, left, yy, right, yy, col, dash=9, gap=6, spessore=2)
             draw.rectangle([right + 3, yy - 8, W - 3, yy + 8], fill=col)
             draw.text((right + 6, yy - 6), f"{etichetta} ${valore:.2f}", fill="#0f172a", font=font_tag)
+
+    # Box 30 sedute: linee tratteggiate sottili con etichetta a sinistra (evita sovrapposizioni coi tag destri)
+    x_box_start = px(max(n - 31, 0))
+    for etichetta_box, chiave_box, offset_y in [
+        ("BOX H", "box_30g_high", -13),
+        ("BOX L", "box_30g_low", 3),
+    ]:
+        val_box = meta.get(chiave_box)
+        if val_box is not None:
+            yy_box = py(float(val_box))
+            if price_top <= yy_box <= price_bottom:
+                _disegna_linea_tratteggiata(draw, x_box_start, yy_box, right, yy_box, COL_BOX, dash=4, gap=5, spessore=1)
+                draw.text((x_box_start + 4, yy_box + offset_y), f"{etichetta_box} ${float(val_box):.2f}", fill=COL_BOX, font=font_axis)
 
     v_max = max(float(df_6m["Volume"].max()), 1.0)
     v_ma_s = df_6m["VOL_MA20"].dropna()
@@ -490,11 +535,42 @@ def _costruisci_prompt_vision(meta: dict) -> str:
             "entry": meta.get("entry"),
             "target_15": meta.get("target_15"),
             "t2": meta.get("t2"),
+            "box_30g_high": meta.get("box_30g_high"),
+            "box_30g_low": meta.get("box_30g_low"),
+            "dist_box_high_pct": meta.get("dist_box_high_pct"),
+            "breakout_box_30g": meta.get("breakout_box_30g"),
+            "upper_wick_pct": meta.get("upper_wick_pct"),
+            "lower_wick_pct": meta.get("lower_wick_pct"),
             "ostacoli_medie_prima_target": meta.get("ostacoli_medie_prima_target"),
             "news_recenti": meta.get("news_recenti") or [],
         },
         ensure_ascii=False,
     )
+    is_cavalli = "CAVALL" in str(meta.get("gruppo") or "").upper()
+    if is_cavalli:
+        return (
+            "Sei un analista tecnico istituzionale severo e selettivo che affianca la strategia "
+            "breakout ad alto momentum 'MATRIX Cavalli Pazzi V5 Super-Spark' (lettura di fine seduta USA ore 21:37 IT).\n"
+            "Esamina il grafico Daily a 6 mesi allegato insieme ai numeri ESATTI qui sotto "
+            "(usa questi numeri, NON indovinare valori dai pixel):\n"
+            f"{dati_testo}\n\n"
+            "Checklist obbligatoria (priorità assoluta al controllo fine seduta):\n"
+            "1. Candela debole / Liquidity Grab (PRIORITARIO): se upper_wick_pct >= 40 oppure clv_pct < 50, DECLASSA il semaforo "
+            "a ROSSO (1-4) o ARANCIONE (5-6) segnalando esplicitamente in 'sintesi': 'Falso breakout / shadow di rifiuto'. "
+            "Se breakout_box_30g == 'FALSO_BREAKOUT_INTRADAY' ma la candela chiude comunque forte (clv_pct >= 50 e upper_wick_pct < 40), "
+            "NON declassare per questo solo motivo: segnalalo come cautela in 'sintesi'.\n"
+            "2. Conferma Breakout: promuovi a VERDE (8-10) solo se il prezzo rompe o spinge con forza sopra il tetto "
+            "del Box 30g (box_30g_high) con chiusura sui massimi (clv_pct >= 65), volumi veri (rvol >= 1.1x) e strada libera verso il target.\n"
+            "3. Struttura 6 mesi e ostacoli: valuta massimi crescenti, compressione prima del breakout e ostacoli "
+            "(SMA 50/200, tetto Box 30g, gap ribassisti) tra Entry e Target.\n"
+            "4. News recenti (ultimi 14gg): se compaiono eventi gravi (offering/diluizione azioni, taglio guidance, "
+            "indagini legali/SEC, downgrade pesanti), abbassa il semaforo a ROSSO (1-4) o ARANCIONE (5-6) segnalandolo in sintesi.\n\n"
+            "Scala voti SEVERA (evita voti buonisti uguali per tutti):\n"
+            "- 8-10 (VERDE): breakout pulito sopra il Box 30g con clv_pct >= 65 e rvol >= 1.1x, strada libera verso il target.\n"
+            "- 5-7 (ARANCIONE): spinta interessante ma ancora dentro il Box, volumi bassi o shadow di rifiuto.\n"
+            "- 1-4 (ROSSO): falso breakout (Liquidity Grab), lunga ombra superiore alle 21:37 o trend compromesso.\n"
+            "Rispondi esclusivamente in italiano rispettando lo schema JSON richiesto."
+        )
     return (
         "Sei un analista tecnico istituzionale severo e selettivo che affianca la strategia "
         "di rimbalzo su azioni di qualità 'MATRIX Palestra A5 DNA'.\n"
